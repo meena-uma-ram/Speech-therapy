@@ -151,7 +151,7 @@
     }
   };
 
-  function region(code) { return REGIONS[code] || REGIONS.IN; }
+  function region(code) { return Object.prototype.hasOwnProperty.call(REGIONS, code) ? REGIONS[code] : REGIONS.IN; }
 
   // When these entries were last checked against the law. Laws change: check again at least once a year.
   const CHECKED = 'October 2026';

@@ -252,3 +252,52 @@ test('the author credit (AGPL section 7(b), NOTICE) is on every screen and in bo
   assert.match(read('NOTICE'), /section 7\(b\)/);
   assert.match(read('js/app.js'), /Created by Meenakshi Ramesh/);
 });
+
+test('maskPhone never shows the whole of a short number', () => {
+  assert.strictEqual(L.maskPhone('123456'), '•••3456');
+  assert.strictEqual(L.maskPhone('12345'), '•••2345');
+  assert.strictEqual(L.maskPhone('+919876543210'), '+91••••••3210');
+});
+
+test('smsParts counts GSM extension characters twice and treats ` as non-GSM', () => {
+  assert.strictEqual(L.smsParts('{'.repeat(80)).parts, 1);
+  assert.strictEqual(L.smsParts('{'.repeat(81)).parts, 2);
+  assert.strictEqual(L.smsParts('a'.repeat(159) + '€').parts, 2);
+  assert.strictEqual(L.smsParts('`').unicode, true);
+  assert.strictEqual(L.smsParts('ΔΩ hello').unicode, false);
+});
+
+test('icsCalendar folds lines at 75 octets, not characters, and never inside a letter', () => {
+  const ics = L.icsCalendar([{ uid: 'x', date: '2026-10-18', time: '10:00', duration: 30, title: 'அ'.repeat(60) + '😀'.repeat(30) }], new Date(Date.UTC(2026, 9, 1)));
+  ics.split('\r\n').forEach((line) => {
+    assert.ok(Buffer.byteLength(line, 'utf8') <= 75, line);
+    assert.ok(!/[\uD800-\uDBFF]$|^ ?[\uDC00-\uDFFF]/.test(line), 'no split surrogate pair');
+  });
+  const unfolded = ics.replace(/\r\n /g, '');
+  assert.ok(unfolded.includes('SUMMARY:' + 'அ'.repeat(60) + '😀'.repeat(30)));
+});
+
+test('retention: a missing, zero or invalid period never makes a record due', () => {
+  const p = { status: 'discharged', dischargedAt: '2018-03-01' };
+  assert.strictEqual(L.isPastRetention(p, 0, '2026-03-01'), false);
+  assert.strictEqual(L.isPastRetention(p, '', '2026-03-01'), false);
+  assert.strictEqual(L.isPastRetention(p, 'abc', '2026-03-01'), false);
+  assert.strictEqual(L.isPastRetention(p, -1, '2026-03-01'), false);
+  assert.strictEqual(L.isPastRetention(p, '8', '2026-03-01'), true);
+});
+
+test('prefillDoc copes with an unknown progress value; coverCandidates with a missing patient', () => {
+  const r = L.prefillDoc('session-report', { goals: [{ id: 'g', title: 'Goal' }], log: { entries: [{ goalId: 'g', progress: 'custom' }] } });
+  assert.strictEqual(r.assessment, 'Goal: custom');
+  const users = [{ id: 's', role: 'student' }, { id: 't', role: 'therapist' }];
+  assert.deepStrictEqual(L.coverCandidates({ id: 'a', patientId: 'gone', date: '2026-10-19', time: '09:00' }, { patientsById: {}, appts: [], users, leaves: [] }).map((u) => u.id), ['t']);
+});
+
+test('mailtoLink keeps only well-formed addresses, so nothing can be smuggled into the link', () => {
+  assert.strictEqual(L.mailtoLink('a@b.in', 'S', 'B'), 'mailto:a@b.in?subject=S&body=B');
+  assert.strictEqual(L.mailtoLink('a@b.in, c@d.org', 'S', ''), 'mailto:a@b.in,c@d.org?subject=S&body=');
+  const evil = L.mailtoLink('x@y.in?cc=spy@evil.com&bcc=z@evil.com', 'S', '');
+  assert.ok(!/cc=|evil/.test(evil), evil);
+  assert.strictEqual(L.mailtoLink('not an address', 'S', ''), 'mailto:?subject=S&body=');
+  assert.deepStrictEqual(L.emailList('a@b.in; bad; "x"@y.z'), ['a@b.in']);
+});

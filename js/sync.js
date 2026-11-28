@@ -7,6 +7,8 @@
 (function (root) {
   'use strict';
   const L = typeof module !== 'undefined' && module.exports ? require('./logic.js') : root.Logic;
+  // consent.js loads after this file in the browser, so it is looked up when first needed.
+  function consentLib() { return typeof module !== 'undefined' && module.exports ? require('./consent.js') : root.Consent; }
 
   // Per-device display preferences: never sent to the server.
   const LOCAL_SETTINGS = ['currentUserId', 'hideNames', 'scheduleView'];
@@ -16,6 +18,24 @@
   const SECRET = ['pwHash', 'pwSalt'];
   const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters'];
   const AUDIT_MAX = 5000;
+
+  // Record ids end up in links and HTML attributes, so only simple tokens are accepted from another device or a file.
+  const SAFE_ID = /^[\w-]{1,128}$/;
+  function safeId(id) { return typeof id === 'string' && SAFE_ID.test(id); }
+  function safeRecord(x) { return !!x && safeId(x.id) && (x.patientId == null || x.patientId === '' || safeId(x.patientId)); }
+  /* Drop records whose id (or patient id) is not a simple token. Returns how many were dropped. */
+  function dropUnsafeIds(state) {
+    let n = 0;
+    Object.keys(state || {}).forEach(function (c) {
+      if (!Array.isArray(state[c])) return;
+      state[c] = state[c].filter(function (x) {
+        const ok = !x || typeof x !== 'object' || x.id === undefined || safeRecord(x);
+        if (!ok) n++;
+        return ok;
+      });
+    });
+    return n;
+  }
 
   function clone(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
   function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
@@ -162,9 +182,17 @@
       if (old && old.busy) return 'Placeholder record';
       if (!op.del && op.v && op.v.busy) return 'Placeholder record';
       if (!op.del && (!op.v || op.v.id !== op.id)) return 'Malformed change';
+      if (!op.del && !safeRecord(op.v)) return 'Record ids may only use letters, digits, _ and -';
       // The consent ledger is append-only: entries are added, never changed. Only erasure (a supervisor) removes them.
       if (op.c === 'consents' && old && !op.del) return 'Consent records cannot be changed; record a new decision instead';
       if (op.c === 'consents' && op.del && !lead) return 'Only a supervisor can erase consent records';
+      // A new entry must be sealed correctly and follow the patient's latest entry, so the chain can never fork.
+      if (op.c === 'consents' && !old && !op.del && consentLib()) {
+        const bad = consentLib().checkAppend(s.consents || [], op.v);
+        if (bad) return bad;
+      }
+      // Deleting a patient erases them everywhere and destroys their key: a supervisor's decision only.
+      if (op.c === 'patients' && op.del && !lead) return 'Only a supervisor can erase a patient';
       if (op.c === 'users') {
         if (!lead) return 'Only a supervisor can change accounts';
         if (op.del && op.id === user.id) return 'You cannot delete your own account';
@@ -210,7 +238,7 @@
         SECRET.forEach(function (k) { if (old) { if (old[k]) op.v[k] = old[k]; else delete op.v[k]; } });
       }
       if (op.c === 'audit' && !op.del) { op.v.userId = user.id; op.v.user = user.name; }
-      if (op.c === 'settings' && op.k === 'nextCaseNo') op.v = Math.max(Number(op.v) || 0, Number(s.settings.nextCaseNo) || 0);
+      if (op.c === 'settings' && op.k === 'nextCaseNo') op.v = Math.max(Number(op.v) || 0, Number((s.settings || {}).nextCaseNo) || 0);
       if (op.c === 'patients' && op.del) erased.push(op.id);
       applyOne(s, op);
       applied++;
@@ -221,7 +249,7 @@
 
   const api = {
     LOCAL_SETTINGS: LOCAL_SETTINGS, clone: clone, diff: diff, apply: apply, ensureIds: ensureIds, viewFor: viewFor, checkWrite: checkWrite,
-    applyFrom: applyFrom, canRead: canRead, visiblePatients: visiblePatients, clinicianOf: clinicianOf, isAttendee: isAttendee, publicUser: publicUser
+    applyFrom: applyFrom, canRead: canRead, safeId: safeId, dropUnsafeIds: dropUnsafeIds, visiblePatients: visiblePatients, clinicianOf: clinicianOf, isAttendee: isAttendee, publicUser: publicUser
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Sync = api;

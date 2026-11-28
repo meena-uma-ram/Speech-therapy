@@ -105,3 +105,65 @@ test('a one-time code is never consent: code-only entries must be asked again; i
   assert.match(text, /How: Signed on screen/);
   assert.match(text, /Identity: One-time code to their registered phone/);
 });
+
+test('sha256 encodes lone surrogates as U+FFFD, like Node and TextEncoder', () => {
+  for (const s of ['a\uD800b', '\uDC00', 'x\uD83D']) assert.strictEqual(C.sha256(s), crypto.createHash('sha256').update(s).digest('hex'));
+});
+
+test('seals are canonical: reordered keys inside an entry (e.g. after Postgres jsonb) still verify; old seals still verify', () => {
+  const L = [C.makeEntry([], { patientId: 'p', decisions: all('grant'), giver, recordedBy: 'u', method: 'signature', evidence: { identity: { method: 'otp', phone: 'x' } } })];
+  const reorder = (o) => Array.isArray(o) ? o.map(reorder) : o && typeof o === 'object' ? Object.keys(o).reverse().reduce((r, k) => { r[k] = reorder(o[k]); return r; }, {}) : o;
+  assert.ok(C.verify([reorder(L[0])], 'p').ok);
+  // An entry sealed the old way (only the top-level keys sorted) is still accepted.
+  const old = JSON.parse(JSON.stringify(L[0])); delete old.hash; const sealed = Object.assign({}, old); delete sealed.evidence;
+  const o = {}; Object.keys(sealed).sort().forEach((k) => { o[k] = sealed[k]; });
+  old.hash = C.sha256(JSON.stringify(o));
+  assert.ok(C.verify([old], 'p').ok);
+  const tampered = Object.assign({}, reorder(L[0]), { decisions: all('refuse') });
+  assert.ok(!C.verify([tampered], 'p').ok);
+});
+
+test('re-consent looks at every entry still relied on, not only the latest one', () => {
+  const p = { id: 'p', dob: '2008-01-01', guardian: 'Lakshmi Iyer' };
+  const L = [C.makeEntry([], { patientId: 'p', decisions: all('grant'), giver, recordedBy: 'u', method: 'signature' })];
+  // At 18 the patient withdraws one purpose; the other purposes still rest on the parent's agreement.
+  L.push(C.makeEntry(L, { patientId: 'p', decisions: [{ purpose: 'teaching', action: 'withdraw' }], giver: { name: 'Patient', relationship: 'self' }, recordedBy: 'u', method: 'in-person' }));
+  assert.deepStrictEqual(C.reviewNeeded(p, L, '2026-02-01').map((r) => r.code), ['adult']);
+  // A code-only agreement stays a problem after a later, properly signed change to a single purpose.
+  const O = [C.makeEntry([], { patientId: 'q', decisions: all('grant'), giver, recordedBy: 'u', method: 'otp' })];
+  O.push(C.makeEntry(O, { patientId: 'q', decisions: [{ purpose: 'teaching', action: 'refuse' }], giver, recordedBy: 'u', method: 'signature' }));
+  assert.ok(C.reviewNeeded({ id: 'q', dob: '2018-01-01', guardian: 'Lakshmi Iyer' }, O, '2026-01-01').some((r) => r.code === 'otp-only'));
+  // Once everything is asked again with a signature, nothing is left to do.
+  O.push(C.makeEntry(O, { patientId: 'q', decisions: all('grant'), giver, recordedBy: 'u', method: 'signature' }));
+  assert.deepStrictEqual(C.reviewNeeded({ id: 'q', dob: '2018-01-01', guardian: 'Lakshmi Iyer' }, O, '2026-01-01'), []);
+});
+
+test('flags.recordedOn is the local calendar date of the entry', () => {
+  const at = '2026-03-01T20:30:00.000Z';
+  const L = [C.makeEntry([], { patientId: 'p', decisions: all('grant'), giver, recordedBy: 'u', method: 'signature', at })];
+  const d = new Date(at), local = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  assert.strictEqual(C.flags(L, 'p').recordedOn, local);
+});
+
+test('server rules: a consent entry must be sealed and follow the chain, so two devices cannot fork it', () => {
+  const s = { settings: {}, users: [{ id: 't', role: 'therapist' }, { id: 's', role: 'supervisor' }], patients: [{ id: 'p', assignedTo: 't' }], appointments: [], consents: [] };
+  const first = C.makeEntry([], { patientId: 'p', decisions: all('grant'), giver, recordedBy: 't', method: 'signature' });
+  // Two devices both build on the same (empty) chain; only the first one to arrive is accepted.
+  const rival = C.makeEntry([], { patientId: 'p', decisions: all('refuse'), giver, recordedBy: 't', method: 'signature' });
+  assert.strictEqual(Sync.applyFrom(s.users[0], s, [{ c: 'consents', id: first.id, v: first }]).applied, 1);
+  assert.match(Sync.applyFrom(s.users[1], s, [{ c: 'consents', id: rival.id, v: rival }]).rejected[0].reason, /same time/);
+  const forged = Object.assign(C.makeEntry(s.consents, { patientId: 'p', decisions: all('refuse'), giver, recordedBy: 't', method: 'signature' }), { method: 'paper' });
+  assert.match(Sync.applyFrom(s.users[0], s, [{ c: 'consents', id: forged.id, v: forged }]).rejected[0].reason, /seal/);
+  const next = C.makeEntry(s.consents, { patientId: 'p', decisions: all('withdraw'), giver, recordedBy: 't', method: 'signature', evidence: { scan: 'data:image/png;base64,AA' } });
+  const swapped = Object.assign({}, next, { evidence: { scan: 'data:image/png;base64,BB' } });
+  assert.match(Sync.applyFrom(s.users[0], s, [{ c: 'consents', id: next.id, v: swapped }]).rejected[0].reason, /evidence/);
+  assert.strictEqual(Sync.applyFrom(s.users[0], s, [{ c: 'consents', id: next.id, v: next }]).applied, 1);
+  assert.ok(C.verify(s.consents, 'p').ok);
+});
+
+test('region lookup ignores inherited property names', () => {
+  const R = require('../js/regions.js');
+  assert.strictEqual(R.region('constructor').name, 'India');
+  assert.strictEqual(R.region('toString').name, 'India');
+  assert.strictEqual(R.region('SE').name, 'Sweden');
+});

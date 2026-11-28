@@ -265,9 +265,14 @@
     return toISODate(new Date(y + n, m - 1, d));
   }
 
-  /* Discharged records whose retention period has run out. */
+  /*
+   * Discharged records whose retention period has run out. Erasure cannot be undone, so a missing, zero or
+   * otherwise invalid period never makes a record due (an empty settings field must not erase everyone discharged).
+   */
   function isPastRetention(p, years, today) {
-    return p.status === 'discharged' && !!p.dischargedAt && addYears(p.dischargedAt, Number(years) || 0) <= (today || todayISO());
+    const y = Number(years);
+    if (!(y > 0) || !isFinite(y)) return false;
+    return p.status === 'discharged' && !!p.dischargedAt && addYears(p.dischargedAt, y) <= (today || todayISO());
   }
 
   const DOC_TYPES = {
@@ -320,7 +325,7 @@
         return '• ' + g.title + ': ' + (e.trials ? e.correct + '/' + e.trials + ' ' : '') + (acc != null ? '(' + acc + '%)' : 'no score') + (e.cueing ? ', ' + e.cueing.toLowerCase() + ' cues' : '') + (e.note ? ' – ' + e.note : '');
       }).filter(Boolean).join('\n') : '';
       const assess = log ? (log.entries || []).filter(function (e) { return e.progress && byId[e.goalId]; })
-        .map(function (e) { return byId[e.goalId].title + ': ' + PROGRESS_LABELS[e.progress].toLowerCase(); }).join('; ') : '';
+        .map(function (e) { return byId[e.goalId].title + ': ' + (PROGRESS_LABELS[e.progress] || String(e.progress)).toLowerCase(); }).join('; ') : '';
       return { subjective: log ? log.notes || '' : '', objective: objective, assessment: assess, plan: log && log.homework ? 'Home practice: ' + log.homework : '' };
     }
     if (type === 'conclusion') {
@@ -407,7 +412,7 @@
     };
     const ranked = ctx.users.filter(function (u) {
       if (u.id === ctx.awayId || (u.role !== 'therapist' && u.role !== 'student')) return false;
-      if (u.role === 'student' && !(p.consent && p.consent.students)) return false;
+      if (u.role === 'student' && !(p && p.consent && p.consent.students)) return false;
       return !onLeave(u.id, appt.date, ctx.leaves) && !busy(u);
     }).map(function (u) {
       return { user: u, day: sessionsFor(u.id, ctx.appts, ctx.patientsById, appt.date, appt.date).length, load: sessionsFor(u.id, ctx.appts, ctx.patientsById).length };
@@ -460,9 +465,17 @@
     return { subject: 'From ' + (c.clinic || 'the clinic'), body: ['Dear ,', '', '', sign].join('\n') };
   }
 
-  /* A mailto: link opens the person's own email program with the draft filled in. Long texts are cut short by some programs. */
+  /*
+   * A mailto: link opens the person's own email program with the draft filled in. Long texts are cut short by some programs.
+   * Only well-formed addresses go in the "to" part (separated by commas or semicolons); anything else, such as
+   * "x@y.in?cc=other@z.in", is left out rather than passed to the email program.
+   */
+  const EMAIL = /^[^\s@,;?&=<>"'()\/\\:%]+@[^\s@,;?&=<>"'()\/\\:%]+\.[^\s@,;?&=<>"'()\/\\:%.][^\s@,;?&=<>"'()\/\\:%]*$/;
+  function emailList(to) {
+    return String(to || '').split(/[,;]/).map(function (x) { return x.trim(); }).filter(function (x) { return EMAIL.test(x); });
+  }
   function mailtoLink(to, subject, body) {
-    return 'mailto:' + encodeURIComponent(to || '').replace(/%40/g, '@') + '?subject=' + encodeURIComponent(subject || '') + '&body=' + encodeURIComponent(String(body || '').replace(/\n/g, '\r\n'));
+    return 'mailto:' + emailList(to).map(function (x) { return encodeURIComponent(x).replace(/%40/g, '@'); }).join(',') + '?subject=' + encodeURIComponent(subject || '') + '&body=' + encodeURIComponent(String(body || '').replace(/\n/g, '\r\n'));
   }
 
   /* ---------- online sessions and calendars ---------- */
@@ -490,11 +503,20 @@
 
   function icsStamp(date, time) { return date.replace(/-/g, '') + 'T' + time.replace(':', '') + '00'; }
   function icsText(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1'); }
-  /* Lines longer than 75 octets are folded, as the iCalendar format requires (counted in characters: close enough for ASCII). */
+  /*
+   * Lines longer than 75 octets are folded, as the iCalendar format requires (RFC 5545 3.1). Counted in UTF-8 octets,
+   * so names in Tamil or Hindi (3 octets a letter) fold correctly, and never inside a character.
+   */
+  function utf8Len(ch) { const c = ch.codePointAt(0); return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; }
   function icsFold(line) {
     const out = [];
-    while (line.length > 75) { out.push(line.slice(0, 75)); line = ' ' + line.slice(75); }
-    out.push(line);
+    let cur = '', octets = 0;
+    for (const ch of line) {
+      const n = utf8Len(ch);
+      if (octets + n > 75) { out.push(cur); cur = ' '; octets = 1; }
+      cur += ch; octets += n;
+    }
+    out.push(cur);
     return out.join('\r\n');
   }
   function endOf(item) {
@@ -634,16 +656,21 @@
     return out;
   }
 
-  /* SMS length: 160 characters per part (70 if any non-GSM character such as Hindi or emoji). */
+  /*
+   * SMS length: 160 GSM characters per part (70 if any non-GSM character such as Hindi or emoji).
+   * ^ { } \\ [ ] ~ | and € are in the GSM extension table and take two places each; ` is not GSM at all.
+   */
   function smsParts(text) {
-    const gsm = /^[\x0A\x0D\x20-\x7E£¥èéùìòÇØøÅå_ÆæßÉ¡ÄÖÑÜ§¿äöñüà]*$/.test(text);
+    text = String(text || '');
+    const gsm = /^[\x0A\x0D\x20-\x5F\x61-\x7E£¥èéùìòÇØøÅå_ÆæßÉ¡ÄÖÑÜ§¿äöñüàΔΦΓΛΩΠΨΣΘΞ€]*$/.test(text);
+    const units = gsm ? text.length + (text.match(/[\^{}\\[\]~|€]/g) || []).length : text.length;
     const single = gsm ? 160 : 70, multi = gsm ? 153 : 67;
-    return { chars: text.length, unicode: !gsm, parts: text.length <= single ? 1 : Math.ceil(text.length / multi) };
+    return { chars: text.length, unicode: !gsm, parts: units <= single ? 1 : Math.ceil(units / multi) };
   }
 
   function maskPhone(phone) {
     const d = String(phone || '').replace(/\s+/g, '');
-    return d.length > 4 ? d.slice(0, d.length - 7).replace(/./g, function (c, i) { return i < 3 ? c : '•'; }) + '•••' + d.slice(-4) : d;
+    return d.length > 4 ? d.slice(0, Math.max(0, d.length - 7)).replace(/./g, function (c, i) { return i < 3 ? c : '•'; }) + '•••' + d.slice(-4) : d;
   }
 
   const PROGRESS_LABELS = {
@@ -713,7 +740,7 @@
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
-    weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink,
+    weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink, emailList: emailList,
     MEETING_APPS: MEETING_APPS, meetingLink: meetingLink, icsCalendar: icsCalendar, calendarLinks: calendarLinks,
     CHANNELS: CHANNELS, reminderChannel: reminderChannel, fillTemplate: fillTemplate, templateWarnings: templateWarnings, smsParts: smsParts, maskPhone: maskPhone
   };

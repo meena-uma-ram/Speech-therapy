@@ -21,7 +21,11 @@
     const out = [];
     for (let i = 0; i < str.length; i++) {
       let c = str.charCodeAt(i);
-      if (c >= 0xd800 && c < 0xdc00 && i + 1 < str.length) { c = 0x10000 + ((c - 0xd800) << 10) + (str.charCodeAt(++i) - 0xdc00); }
+      // A surrogate pair is one character; a lone surrogate becomes U+FFFD, as TextEncoder, Node and Postgres encode it.
+      if (c >= 0xd800 && c < 0xdc00) {
+        const lo = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+        if (lo >= 0xdc00 && lo < 0xe000) { c = 0x10000 + ((c - 0xd800) << 10) + (lo - 0xdc00); i++; } else c = 0xfffd;
+      } else if (c >= 0xdc00 && c < 0xe000) c = 0xfffd;
       if (c < 0x80) out.push(c);
       else if (c < 0x800) out.push(0xc0 | c >> 6, 0x80 | c & 63);
       else if (c < 0x10000) out.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63);
@@ -252,11 +256,34 @@
 
   /* ---------- the ledger ---------- */
 
-  // What the seal covers: everything except the seal itself.
+  /*
+   * What the seal covers: everything except the seal itself, as canonical JSON (keys sorted at every level), so the
+   * seal survives storage that reorders keys inside objects (e.g. Postgres jsonb, other languages' JSON libraries).
+   */
+  function canonical(v) {
+    if (Array.isArray(v)) return v.map(canonical);
+    if (v && typeof v === 'object') {
+      const o = {};
+      Object.keys(v).sort().forEach(function (k) { o[k] = canonical(v[k]); });
+      return o;
+    }
+    return v;
+  }
   function body(e) {
     const o = {};
     Object.keys(e).sort().forEach(function (k) { if (k !== 'hash') o[k] = e[k]; });
+    return JSON.stringify(canonical(o));
+  }
+  // Entries sealed before canonical JSON: only the top-level keys were sorted.
+  function legacyBody(e) {
+    const o = {};
+    Object.keys(e).sort().forEach(function (k) { if (k !== 'hash') o[k] = e[k]; });
     return JSON.stringify(o);
+  }
+  function sealOk(e) {
+    const sealed = Object.assign({}, e);
+    delete sealed.evidence;
+    return sha256(body(sealed)) === e.hash || sha256(legacyBody(sealed)) === e.hash;
   }
   // Pictures (signature, scan) are sealed by their own hash so the chain can be checked without them.
   function evidenceDigest(ev) {
@@ -302,15 +329,27 @@
     const chain = forPatient(entries, pid), problems = [];
     let prev = '';
     chain.forEach(function (e, i) {
-      const sealed = Object.assign({}, e);
-      delete sealed.evidence;
-      if (sha256(body(sealed)) !== e.hash) problems.push('Entry ' + (i + 1) + ' (' + e.receiptId + ') was changed after it was sealed');
+      if (!sealOk(e)) problems.push('Entry ' + (i + 1) + ' (' + e.receiptId + ') was changed after it was sealed');
       if (e.prev !== prev) problems.push('Entry ' + (i + 1) + ' does not follow the one before it');
       const now = evidenceDigest(e.evidence);
       Object.keys(now).forEach(function (k) { if (JSON.stringify(now[k]) !== JSON.stringify((e.evidenceDigest || {})[k])) problems.push('Evidence "' + k + '" in entry ' + (i + 1) + ' was changed'); });
       prev = e.hash;
     });
     return { ok: !problems.length, problems: problems, count: chain.length };
+  }
+
+  /*
+   * Can this entry be added to the ledger as it stands? Its seal must be right and it must follow the last entry
+   * for the patient. Used by the clinic server so two devices cannot fork a patient's chain. Returns '' or the reason.
+   */
+  function checkAppend(entries, e) {
+    if (!e || !e.patientId || typeof e.hash !== 'string' || !Array.isArray(e.decisions)) return 'Malformed consent record';
+    if (!sealOk(e)) return 'Consent record seal does not match its contents';
+    const now = evidenceDigest(e.evidence), sealedDigest = e.evidenceDigest || {};
+    if (Object.keys(now).some(function (k) { return JSON.stringify(now[k]) !== JSON.stringify(sealedDigest[k]); })) return 'Consent evidence does not match its seal';
+    const chain = forPatient(entries, e.patientId), last = chain[chain.length - 1];
+    if (e.seq !== (last ? last.seq + 1 : 1) || e.prev !== (last ? last.hash : '')) return 'Someone else recorded consent for this patient at the same time: reload and record it again';
+    return '';
   }
 
   /* Where each purpose stands now: { purpose: { action, at, entry } }. */
@@ -322,36 +361,55 @@
     return out;
   }
 
+  /* The local calendar date (YYYY-MM-DD) of a moment, or of now: a UTC slice is a day out for part of the day in India. */
+  function localDate(at) {
+    const d = at ? new Date(at) : new Date();
+    if (isNaN(d)) return String(at || '').slice(0, 10);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
   /* The yes/no flags the rest of the app checks (patient.consent). */
   function flags(entries, pid) {
     const cur = current(entries, pid), chain = forPatient(entries, pid), last = chain[chain.length - 1];
-    const f = { recordedOn: last ? last.at.slice(0, 10) : '', givenBy: last ? RELATIONSHIPS[last.giver.relationship] || '' : '', ledger: true };
+    const f = { recordedOn: last ? localDate(last.at) : '', givenBy: last ? RELATIONSHIPS[last.giver.relationship] || '' : '', ledger: true };
     PURPOSES.forEach(function (p) { f[p.flag] = !!cur[p.id] && cur[p.id].action === 'grant'; });
     return f;
   }
 
   function ageOn(dob, iso) {
     if (!dob) return null;
-    const b = new Date(dob + 'T00:00:00'), d = new Date((iso || new Date().toISOString().slice(0, 10)) + 'T00:00:00');
+    const b = new Date(dob + 'T00:00:00'), d = new Date((iso || localDate()) + 'T00:00:00');
     let a = d.getFullYear() - b.getFullYear();
     if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) a--;
     return a;
   }
 
-  /* Reasons to ask again: turned 18, guardian changed, a new purpose, a new notice version, or nothing in the ledger. */
+  /*
+   * Reasons to ask again: turned 18, guardian changed, a new purpose, a new notice version, or nothing in the ledger.
+   * Judged on the entries each purpose currently rests on, not only the latest entry: a later single change (say the
+   * patient withdrawing one purpose) does not make a parent's or a code-only agreement to the other purposes current.
+   */
   function reviewNeeded(p, entries, today, adultAge) {
     const chain = forPatient(entries, p.id), last = chain[chain.length - 1], cur = current(entries, p.id), out = [];
     if (!last) return [{ code: 'none', text: 'No consent recorded in the ledger yet' }];
+    const relied = [], grants = [];
+    Object.keys(cur).forEach(function (k) {
+      const e = cur[k].entry;
+      if (relied.indexOf(e) < 0) relied.push(e);
+      if (cur[k].action === 'grant' && grants.indexOf(e) < 0) grants.push(e);
+    });
     if (chain.every(function (e) { return e.method === 'legacy'; })) out.push({ code: 'legacy', text: 'Recorded before the consent ledger: ask again with a notice' });
-    if (last.method === 'otp') out.push({ code: 'otp-only', text: 'Confirmed only with a one-time code, which is not consent: ask again with a signature or form' });
-    const giverForChild = last.giver.relationship === 'parent' || last.giver.relationship === 'guardian';
+    if (grants.some(function (e) { return e.method === 'otp'; })) out.push({ code: 'otp-only', text: 'Confirmed only with a one-time code, which is not consent: ask again with a signature or form' });
+    const byParent = relied.filter(function (e) { return e.giver && (e.giver.relationship === 'parent' || e.giver.relationship === 'guardian'); });
     const age = ageOn(p.dob, today);
     const adult = adultAge || 18;
-    if (giverForChild && age != null && age >= adult) out.push({ code: 'adult', text: 'Turned ' + adult + ': ask the patient themselves' });
-    if (giverForChild && p.guardian && last.giver.name && p.guardian.trim().toLowerCase() !== last.giver.name.trim().toLowerCase()) out.push({ code: 'guardian', text: 'Guardian changed (consent was given by ' + last.giver.name + ')' });
+    if (byParent.length && age != null && age >= adult) out.push({ code: 'adult', text: 'Turned ' + adult + ': ask the patient themselves' });
+    const other = p.guardian ? byParent.filter(function (e) { return e.giver.name && p.guardian.trim().toLowerCase() !== e.giver.name.trim().toLowerCase(); }) : [];
+    if (other.length) out.push({ code: 'guardian', text: 'Guardian changed (consent was given by ' + other[other.length - 1].giver.name + ')' });
     PURPOSES.forEach(function (pp) { if (!cur[pp.id]) out.push({ code: 'purpose', purpose: pp.id, text: 'Not asked yet: ' + notice('en').purposes[pp.id].label }); });
     const major = function (v) { return Number(String(v || '0').split('.')[0]); };
-    if (major(last.notice && last.notice.version) < major(NOTICES.current)) out.push({ code: 'notice', text: 'Privacy notice updated (v' + last.notice.version + ' → v' + NOTICES.current + ')' });
+    const oldest = (grants.length ? grants : [last]).reduce(function (a, e) { return major(e.notice && e.notice.version) < major(a.notice && a.notice.version) ? e : a; });
+    if (major(oldest.notice && oldest.notice.version) < major(NOTICES.current)) out.push({ code: 'notice', text: 'Privacy notice updated (v' + oldest.notice.version + ' → v' + NOTICES.current + ')' });
     return out;
   }
 
@@ -367,7 +425,7 @@
 
   const api = {
     sha256: sha256, PURPOSES: PURPOSES, RELATIONSHIPS: RELATIONSHIPS, ON_BEHALF: ON_BEHALF, GUARDIAN_BASIS: GUARDIAN_BASIS, METHODS: METHODS, IDENTITY: IDENTITY, ACTIONS: ACTIONS,
-    LANGUAGES: LANGUAGES, NOTICES: NOTICES, notice: notice, makeEntry: makeEntry, verify: verify, current: current, flags: flags, forPatient: forPatient,
+    LANGUAGES: LANGUAGES, NOTICES: NOTICES, notice: notice, makeEntry: makeEntry, verify: verify, checkAppend: checkAppend, current: current, flags: flags, forPatient: forPatient,
     reviewNeeded: reviewNeeded, receiptText: receiptText, ageOn: ageOn
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

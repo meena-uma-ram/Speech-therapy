@@ -93,6 +93,9 @@
     s.settings.messaging = Object.assign({}, EMPTY.settings.messaging, s.settings.messaging);
     ['users', 'assessments', 'referrals', 'documents', 'audit', 'messages', 'leave', 'deletionReceipts', 'reminders', 'events', 'consents', 'attachments', 'letters'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
     Sync.ensureIds(s);
+    // Records from a file, another device or the server whose ids are not simple tokens are never shown (ids go into links and HTML).
+    const dropped = Sync.dropUnsafeIds(s);
+    if (dropped) console.warn('Left out ' + dropped + ' record(s) with unsafe ids');
     s.appointments.forEach(function (a) {
       if (a.status === 'completed') a.status = 'attended';
       if (!a.reschedules) a.reschedules = [];
@@ -184,10 +187,11 @@
     });
   }
 
-  function writeEncrypted(json) {
+  // The key and the salt it was derived from always travel together, so a stored payload can always be opened.
+  function writeEncrypted(json, key, salt) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, cryptoKey, enc.encode(json)).then(function (ct) {
-      localStorage.setItem(ENC_KEY, JSON.stringify({ v: 1, salt: b64(cryptoSalt), iv: b64(iv), ct: b64(new Uint8Array(ct)) }));
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(json)).then(function (ct) {
+      localStorage.setItem(ENC_KEY, JSON.stringify({ v: 1, salt: b64(salt), iv: b64(iv), ct: b64(new Uint8Array(ct)) }));
       localStorage.removeItem(KEY);
     });
   }
@@ -198,7 +202,8 @@
     const json = JSON.stringify(state);
     if (cryptoKey) {
       // Writes are chained so the newest state always lands last.
-      writing = writing.then(function () { return writeEncrypted(json); }).catch(function (e) { console.warn('Could not save', e); });
+      const key = cryptoKey, salt = cryptoSalt;
+      writing = writing.then(function () { return writeEncrypted(json, key, salt); }).catch(function (e) { console.warn('Could not save', e); });
       return;
     }
     try { localStorage.setItem(KEY, json); }
@@ -233,9 +238,10 @@
   }
 
   function setPassphrase(pass) {
-    cryptoSalt = crypto.getRandomValues(new Uint8Array(16));
-    return deriveKey(pass, cryptoSalt).then(function (key) {
-      cryptoKey = key;
+    // Changing the passphrase: until the new key is ready, saves keep using the old key with its own salt.
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    return deriveKey(pass, salt).then(function (key) {
+      cryptoKey = key; cryptoSalt = salt;
       save();
       return persistKeyring();
     });
@@ -723,18 +729,23 @@
     const p = patientId && state.patients.find(function (x) { return x.id === patientId; });
     state.audit.push({ id: L.uid('aud'), at: new Date().toISOString(), userId: u ? u.id : '', user: u ? u.name : '', action: action,
       patientId: patientId || null, target: p ? p.caseCode : '', detail: detail || '' });
-    if (state.audit.length > AUDIT_MAX) state.audit.splice(0, state.audit.length - AUDIT_MAX);
+    // On a clinic server the server keeps (and trims) the access log; trimming here would send deletions of its older entries.
+    if (!REMOTE && state.audit.length > AUDIT_MAX) state.audit.splice(0, state.audit.length - AUDIT_MAX);
     save();
   }
 
-  /* Everything held about one person, for a subject access or portability request. */
+  /*
+   * Everything held about one person, for a subject access or portability request: including the consent ledger
+   * (what they agreed to, and when), letters, reminders and a description of each stored file.
+   */
   function patientRecord(pid) {
-    const pick = function (k) { return state[k].filter(function (x) { return x.patientId === pid; }); };
+    const pick = function (k) { return (state[k] || []).filter(function (x) { return x.patientId === pid; }); };
     return {
       exportedAt: new Date().toISOString(),
       patient: state.patients.find(function (p) { return p.id === pid; }),
       assessments: pick('assessments'), referrals: pick('referrals'), goals: pick('goals'),
       appointments: pick('appointments'), sessionLogs: pick('logs'), documents: pick('documents'),
+      consents: C.forPatient(state.consents, pid), letters: pick('letters'), reminders: pick('reminders'), files: pick('attachments'),
       accessLog: state.audit.filter(function (e) { return e.patientId === pid; })
     };
   }
@@ -762,9 +773,9 @@
       });
     });
   }
-  function passwordKey(password, salt) {
+  function passwordKey(password, salt, iterations) {
     return crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']).then(function (base) {
-      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: BACKUP_ITERATIONS, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iterations || BACKUP_ITERATIONS, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     });
   }
   /* The inside of a backup, for restoring and for the deletion test. */
@@ -772,7 +783,10 @@
     const data = typeof text === 'string' ? JSON.parse(text) : text;
     if (data.format !== 'tjs-backup') return Promise.resolve(data);
     if (!password) return Promise.reject(Object.assign(new Error('This backup needs its backup password.'), { needsPassword: true }));
-    return passwordKey(password, unb64(data.kdf.salt)).then(function (k) {
+    // Open with the work factor the file was written with, so raising BACKUP_ITERATIONS later keeps old backups readable.
+    const iterations = Number(data.kdf && data.kdf.iterations) || BACKUP_ITERATIONS;
+    if (iterations < 100000 || iterations > 10000000) return Promise.reject(new Error('This backup file is damaged or was not made by TJS.'));
+    return passwordKey(password, unb64(data.kdf.salt), iterations).then(function (k) {
       return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(data.iv), additionalData: enc.encode('tjs-backup') }, k, unb64(data.ct));
     }).then(function (pt) { return JSON.parse(dec.decode(pt)); }, function () { throw Object.assign(new Error('That backup password is not correct.'), { needsPassword: true }); });
   }

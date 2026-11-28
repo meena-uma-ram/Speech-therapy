@@ -140,3 +140,33 @@ test('freeSlots finds common gaps around sessions and lunch', () => {
   assert.strictEqual(L.weekStart('2026-10-17'), '2026-10-12');
   assert.strictEqual(L.weekStart('2026-10-12'), '2026-10-12');
 });
+
+test('applyFrom: only a supervisor can erase a patient', () => {
+  const s = clinic();
+  const r = Sync.applyFrom(user(s, 'u_ther'), s, [{ c: 'patients', id: 'p1', del: true }]);
+  assert.match(r.rejected[0].reason, /supervisor/);
+  assert.deepStrictEqual(r.erased, []);
+  assert.ok(s.patients.some((p) => p.id === 'p1'));
+});
+
+test('record ids must be simple tokens (they end up in links and HTML attributes)', () => {
+  const s = clinic();
+  const r = Sync.applyFrom(user(s, 'u_sup'), s, [
+    { c: 'goals', id: 'g"><img src=x onerror=alert(1)>', v: { id: 'g"><img src=x onerror=alert(1)>', patientId: 'p1' } },
+    { c: 'goals', id: 'g3', v: { id: 'g3', patientId: 'p1" onclick="x' } },
+    { c: 'goals', id: 'g4', v: { id: 'g4', patientId: 'p1', title: 'fine' } }
+  ]);
+  assert.deepStrictEqual(r.rejected.map((x) => x.i), [0, 1]);
+  assert.strictEqual(Sync.safeId('aud_20261019_3'), true);
+  assert.strictEqual(Sync.safeId('a b'), false);
+  const st = { goals: [{ id: 'ok' }, { id: 'x"y' }, { id: 'p', patientId: '<b>' }], settings: { a: 1 }, audit: [{ action: 'no id' }] };
+  assert.strictEqual(Sync.dropUnsafeIds(st), 2);
+  assert.deepStrictEqual(st.goals.map((g) => g.id), ['ok']);
+  assert.strictEqual(st.audit.length, 1);
+});
+
+test('applyFrom copes with a state that has no settings yet', () => {
+  const s = clinic(); delete s.settings;
+  assert.strictEqual(Sync.applyFrom(user(s, 'u_ther'), s, [{ c: 'settings', k: 'nextCaseNo', v: 4 }]).applied, 1);
+  assert.strictEqual(s.settings.nextCaseNo, 4);
+});
