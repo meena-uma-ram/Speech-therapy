@@ -7,7 +7,7 @@
  * Share target: when someone shares a file to TJS from another app (WhatsApp, Gmail, Files, Gallery), the phone posts it to ./share.
  * The worker keeps it for a moment in the 'tjs-incoming' inbox and opens TJS, which encrypts it and lists it under "Files to file".
  */
-const CACHE = 'tjs-v8';
+const CACHE = 'tjs-v9';
 const FILES = ['./', './css/styles.css', './js/logic.js', './js/sync.js', './js/regions.js', './js/consent.js', './js/store.js', './js/app.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
 
@@ -48,12 +48,21 @@ self.addEventListener('fetch', function (ev) {
     }, function () { return Response.redirect(new URL('./#/files-to-file?shared=failed', self.registration.scope).href, 303); }));
     return;
   }
-  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.indexOf('/api/') >= 0) return;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.indexOf('/api/') >= 0 || req.headers.has('range')) return;
   ev.respondWith(fetch(req).then(function (res) {
-    const copy = res.clone();
-    caches.open(CACHE).then(function (c) { c.put(req, copy); });
+    // Keep only complete, successful copies of our own files: never an error page, a redirect or a partial (206) response,
+    // which would otherwise be served as the app when offline.
+    if (res.status === 200 && res.type === 'basic' && !/no-store/.test(res.headers.get('cache-control') || '')) {
+      const copy = res.clone();
+      ev.waitUntil(caches.open(CACHE).then(function (c) { return c.put(req, copy); }).catch(function () { /* storage full: still online */ }));
+    }
     return res;
   }).catch(function () {
-    return caches.match(req, { ignoreSearch: true }).then(function (hit) { return hit || caches.match('./'); });
+    // Offline: the cached copy; for a page, the app itself. A missing script or image is a failure, not the app's HTML.
+    return caches.match(req, { ignoreSearch: true }).then(function (hit) {
+      if (hit) return hit;
+      if (req.mode !== 'navigate') return Response.error();
+      return caches.match('./').then(function (app) { return app || Response.error(); });
+    });
   }));
 });

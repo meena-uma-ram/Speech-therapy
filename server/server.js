@@ -26,6 +26,10 @@ const SESSION_MAX_MS = 14 * 60 * 60 * 1000;
 const MAX_BODY = 25 * 1024 * 1024;
 const MAX_FILE = 25 * 1024 * 1024;
 const FILE_TYPES = /^(image\/(jpeg|png|webp|gif)|application\/pdf|audio\/(ogg|mpeg|mp4|aac|wav|x-wav|webm|x-m4a|opus)|video\/(mp4|webm|3gpp|quicktime))$/;
+const FILE_ID = /^fil_[a-z0-9]{6,40}$/;
+const MAX_PASSWORD = 1024; // longer is not a password, just work for the hash function
+const LOGIN_FAILS = 5, LOGIN_HOLD_MS = 5 * 60 * 1000;      // per account
+const IP_FAILS = 30, IP_WINDOW_MS = 15 * 60 * 1000;        // per address, across accounts
 
 /* ---------- options ---------- */
 
@@ -114,7 +118,11 @@ function makeVault(dir, passphrase) {
   // Files (scanned reports, photos, recordings): one file each in files/, encrypted with a key of their own salt.
   const filesDir = path.join(dir, 'files');
   fs.mkdirSync(filesDir, { recursive: true, mode: 0o700 });
-  const fileName = (id) => path.join(filesDir, id + '.bin');
+  // Ids come from records people send, so only the app's own id shape ever becomes a file name (no ../ or other folders).
+  const fileName = (id) => {
+    if (typeof id !== 'string' || !FILE_ID.test(id)) throw Object.assign(new Error('Bad file id'), { status: 400 });
+    return path.join(filesDir, id + '.bin');
+  };
   function writeFile(id, buf) {
     let out;
     if (passphrase) {
@@ -136,9 +144,9 @@ function makeVault(dir, passphrase) {
     d.setAAD(Buffer.from(id)); d.setAuthTag(tag);
     return Buffer.concat([d.update(b.subarray(49)), d.final()]);
   }
-  function hasFile(id) { return fs.existsSync(fileName(id)); }
-  function listFiles() { return fs.readdirSync(filesDir).filter((f) => f.endsWith('.bin')).map((f) => ({ id: f.slice(0, -4), mtime: fs.statSync(path.join(filesDir, f)).mtimeMs })); }
-  function deleteFile(id) { try { fs.unlinkSync(fileName(id)); } catch (e) { /* already gone */ } }
+  function hasFile(id) { return typeof id === 'string' && FILE_ID.test(id) && fs.existsSync(fileName(id)); }
+  function listFiles() { return fs.readdirSync(filesDir).filter((f) => FILE_ID.test(f.slice(0, -4)) && f.endsWith('.bin')).map((f) => ({ id: f.slice(0, -4), mtime: fs.statSync(path.join(filesDir, f)).mtimeMs })); }
+  function deleteFile(id) { try { fs.unlinkSync(fileName(id)); } catch (e) { /* already gone, or not a file id */ } }
   return { read: read, write: write, dir: dir, writeFile: writeFile, readFile: readFile, hasFile: hasFile, listFiles: listFiles, deleteFile: deleteFile };
 }
 
@@ -153,9 +161,50 @@ function checkPassword(u, pass) {
   const h = Buffer.from(hashPassword(pass, u.pwSalt).pwHash, 'base64'), want = Buffer.from(u.pwHash, 'base64');
   return h.length === want.length && crypto.timingSafeEqual(h, want);
 }
+// Unknown accounts cost the same hashing time as known ones, so response time does not tell which emails have accounts.
+const DUMMY_USER = Object.assign({ id: '' }, hashPassword(crypto.randomBytes(16).toString('hex')));
 function tempPassword() {
   const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
   return Array.from(crypto.randomBytes(12), (b) => chars[b % chars.length]).join('').replace(/(.{4})(?!$)/g, '$1-');
+}
+
+/* ---------- shape of incoming records ---------- */
+
+/*
+ * The app writes record ids and links into HTML attributes, and other people's records reach every browser through the server,
+ * so the server refuses records whose ids or links could carry markup. Only values that change are checked: a record already on
+ * disk with an older, odd value can still be edited or deleted. Returns why a change is refused, or ''.
+ */
+const TOKEN = /^[\w-]{1,100}$/;
+// Fields that hold another record's id (not names: erasedBy, givenBy hold people's names; messageId is the mail server's).
+const ID_FIELD = /^(id|(?!message|record)\w+Id|by|addedBy|createdBy|allottedBy|recordedBy|assessedBy|coverBy|assignedTo|allottedTo)$/;
+const ID_LIST = /^(\w*Ids|attendees)$/;
+function unsafeChange(op, s) {
+  if (!op || typeof op !== 'object' || typeof op.c !== 'string') return 'Malformed change';
+  if (op.k !== undefined && (typeof op.k !== 'string' || !op.k || op.k.length > 100)) return 'Malformed change';
+  if (op.id === undefined) return '';
+  if (typeof op.id !== 'string') return 'Malformed change';
+  const list = Array.isArray(s[op.c]) ? s[op.c] : [];
+  const old = list.find((x) => x && x.id === op.id);
+  if (!old && !TOKEN.test(op.id)) return 'Record ids may contain only letters, digits, _ and -';
+  if (op.del) return '';
+  const v = op.v;
+  if (!v || typeof v !== 'object' || Array.isArray(v) || v.id !== op.id) return 'Malformed change';
+  const changed = (k) => !old || JSON.stringify(old[k]) !== JSON.stringify(v[k]);
+  const okId = (x) => x == null || x === '' || (typeof x === 'string' && TOKEN.test(x));
+  for (const k of Object.keys(v)) {
+    if (!changed(k)) continue;
+    const x = v[k];
+    if (ID_FIELD.test(k) && !okId(x)) return 'Malformed reference in ' + k;
+    if (op.c === 'messages' && (k === 'to' || k === 'from') && !okId(x)) return 'Malformed reference in ' + k;
+    if (ID_LIST.test(k) && x != null && !(Array.isArray(x) && x.every(okId))) return 'Malformed reference in ' + k;
+    if (k === 'observers' && x != null && !(Array.isArray(x) && x.every((o) => o && typeof o === 'object' && okId(o.userId)))) return 'Malformed reference in observers';
+    // The same rule as the app's form: an https:// link of a known meeting app.
+    if (k === 'meetingUrl' && x && !(typeof x === 'string' && L.meetingLink(x))) return 'Meeting links must be https:// links of a meeting app';
+    if (op.c === 'messages' && k === 'link' && x && !(typeof x === 'string' && /^#\/[^"'<>\s`]*$/.test(x))) return 'Message links must point inside the app';
+    if (op.c === 'attachments' && k === 'type' && !(typeof x === 'string' && FILE_TYPES.test(x))) return 'Only photos, PDFs, audio and video can be added.';
+  }
+  return '';
 }
 
 /* ---------- the server ---------- */
@@ -171,8 +220,10 @@ function createServer(opts) {
   Sync.ensureIds(db.state);
   ['attachments', 'consents', 'events', 'letters'].forEach((k) => { if (!Array.isArray(db.state[k])) db.state[k] = []; });
   const sessions = new Map(); // token -> { userId, created, seen }
-  const failures = new Map(); // login -> { n, until }
+  const failures = new Map(); // 'u:' + login -> { n, until, last }; 'ip:' + address -> { n, since }
   const streams = new Set();
+  const uploading = new Set(); // file ids being received right now
+  const sending = new Set();   // letter ids being emailed right now
   const secure = !!(opts.tlsCert && opts.tlsKey);
   const logFile = path.join(vault.dir, 'access.log');
 
@@ -183,6 +234,24 @@ function createServer(opts) {
   }
 
   function persist() { vault.write('clinic-data.json', db); }
+
+  /* Erasure (one patient, "delete all" or a clean start sent as a batch): the access log keeps what was done, but each erased
+   * patient's name, and their guardian's, is replaced by the case code. Returns how many entries changed. */
+  function scrubAudit(patients) {
+    let n = 0;
+    patients.forEach((p) => {
+      const code = String(p.caseCode || 'erased patient');
+      const names = [p.name, p.guardian, p.guardianName].filter((x) => typeof x === 'string' && x.trim().length >= 2).map((x) => x.trim());
+      if (!names.length) return;
+      const re = new RegExp(names.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
+      (db.state.audit || []).forEach((e) => {
+        ['detail', 'target', 'action'].forEach((k) => {
+          if (typeof e[k] === 'string' && (re.lastIndex = 0, re.test(e[k]))) { e[k] = e[k].replace(re, code); n++; }
+        });
+      });
+    });
+    return n;
+  }
   function persistKeys() { vault.write('patient-keys.json', keys); }
 
   /* ---------- email: the clinic's own account, kept in its own encrypted file, never sent to browsers ---------- */
@@ -248,6 +317,14 @@ function createServer(opts) {
     emailReminders(now).then(() => { running = false; }, () => { running = false; });
   }, 60000);
   reminderClock.unref();
+  // Forget expired sessions and old failed sign-ins, so neither map grows without end.
+  const housekeeping = setInterval(() => {
+    const now = Date.now();
+    for (const [t, s] of sessions) if (now - s.seen > SESSION_IDLE_MS || now - s.created > SESSION_MAX_MS) { sessions.delete(t); endStreams((st) => st.token === t); }
+    // An account's count of wrong passwords lasts until a good sign-in, or a day without further tries.
+    for (const [k, f] of failures) if (k.startsWith('ip:') ? now - f.since >= IP_WINDOW_MS : now - f.last > 24 * 60 * 60 * 1000) failures.delete(k);
+  }, 60000);
+  housekeeping.unref();
   function userById(id) { return db.state.users.find((u) => u.id === id); }
 
   function sessionFor(req) {
@@ -258,9 +335,13 @@ function createServer(opts) {
     s.seen = now;
     return { token: m[1], user: userById(s.userId) };
   }
-  function endSessionsOf(userId) {
-    for (const [t, s] of sessions) if (s.userId === userId) sessions.delete(t);
-    for (const st of streams) if (st.userId === userId) st.res.end();
+  function endStreams(which) {
+    for (const st of streams) if (which(st)) { streams.delete(st); try { st.res.end(); } catch (e) { /* already closed */ } }
+  }
+  // Sign someone out everywhere (except, optionally, the session they are using now).
+  function endSessionsOf(userId, keepToken) {
+    for (const [t, s] of sessions) if (s.userId === userId && t !== keepToken) sessions.delete(t);
+    endStreams((st) => st.userId === userId && st.token !== keepToken);
   }
   function cookie(token, maxAge) {
     return 'tp_session=' + token + '; Path=/; HttpOnly; SameSite=Strict' + (secure ? '; Secure' : '') + (maxAge === 0 ? '; Max-Age=0' : '');
@@ -276,7 +357,8 @@ function createServer(opts) {
   function headers(type, extra) {
     return Object.assign({
       'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=()', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
       'Cache-Control': 'no-cache'
     }, secure ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}, extra || {});
   }
@@ -294,22 +376,29 @@ function createServer(opts) {
     });
   }
 
-  function readBody(req) {
+  /* The request body, at most `max` bytes. Too large: refused before reading when the length is declared, otherwise as soon as
+   * it passes the limit; the rest is not kept, and the connection is closed once the refusal has been sent (see `fail`). */
+  function readRaw(req, max, tooLarge) {
     return new Promise((resolve, reject) => {
-      let size = 0; const chunks = [];
-      req.on('data', (c) => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error('Too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
-      req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch (e) { reject(Object.assign(new Error('Bad JSON'), { status: 400 })); } });
+      const big = () => Object.assign(new Error(tooLarge || 'Too large'), { status: 413, close: true });
+      if (Number(req.headers['content-length']) > max) { req.resume(); reject(big()); return; }
+      let size = 0, over = false; const chunks = [];
+      req.on('data', (c) => {
+        if (over) return;
+        size += c.length;
+        if (size > max) { over = true; chunks.length = 0; reject(big()); } else chunks.push(c);
+      });
+      req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)); });
       req.on('error', reject);
     });
   }
-
-  function readRaw(req, max) {
-    return new Promise((resolve, reject) => {
-      let size = 0; const chunks = [];
-      req.on('data', (c) => { size += c.length; if (size > max) { reject(Object.assign(new Error('Files can be at most 25 MB.'), { status: 413 })); req.destroy(); } else chunks.push(c); });
-      req.on('end', () => resolve(Buffer.concat(chunks)));
-      req.on('error', reject);
-    });
+  // A JSON object (not an array, a string or null), so handlers can read fields from it.
+  async function readBody(req) {
+    const raw = await readRaw(req, MAX_BODY);
+    let body;
+    try { body = raw.length ? JSON.parse(raw.toString('utf8')) : {}; } catch (e) { throw Object.assign(new Error('Bad JSON'), { status: 400 }); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw Object.assign(new Error('Bad JSON'), { status: 400 });
+    return body;
   }
 
   // A stored file that no record points to (deleted, or its patient erased) is removed; fresh uploads get 15 minutes to be described.
@@ -334,19 +423,22 @@ function createServer(opts) {
 
     if (pathname === '/api/login' && req.method === 'POST') {
       const body = await readBody(req);
-      const login = String(body.login || '').trim().toLowerCase();
-      const f = failures.get(login);
-      if (f && f.until > Date.now()) return json(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
-      const u = db.state.users.find((x) => (x.email || '').toLowerCase() === login || x.name.toLowerCase() === login);
-      // Every account has a password; one without (never set) cannot sign in.
-      const ok = !!(u && u.pwHash && checkPassword(u, body.password || ''));
-      if (!ok) {
+      const login = String(body.login || '').trim().toLowerCase().slice(0, 320), password = String(body.password || '');
+      const ukey = 'u:' + login, ipkey = 'ip:' + (req.socket.remoteAddress || ''), now = Date.now();
+      const f = failures.get(ukey), fi = failures.get(ipkey);
+      if ((f && f.until > now) || (fi && fi.n >= IP_FAILS && now - fi.since < IP_WINDOW_MS)) return json(res, 429, { error: 'Too many attempts. Try again in a few minutes.' });
+      const u = login ? db.state.users.find((x) => (x.email || '').toLowerCase() === login || String(x.name || '').toLowerCase() === login) : null;
+      // Every account has a password; one without (never set) cannot sign in. The hash is always worked out (see DUMMY_USER).
+      const known = !!(u && u.pwHash && u.pwSalt);
+      const match = password.length <= MAX_PASSWORD && checkPassword(known ? u : DUMMY_USER, password);
+      if (!(known && match)) {
         const n = (f ? f.n : 0) + 1;
-        failures.set(login, { n: n, until: n >= 5 ? Date.now() + 5 * 60 * 1000 : 0 });
+        failures.set(ukey, { n: n, until: n >= LOGIN_FAILS ? now + LOGIN_HOLD_MS : 0, last: now });
+        failures.set(ipkey, fi && now - fi.since < IP_WINDOW_MS ? { n: fi.n + 1, since: fi.since } : { n: 1, since: now });
         log(req, null, 'Failed sign-in');
         return json(res, 401, { error: 'Email or password not recognised.' });
       }
-      failures.delete(login);
+      failures.delete(ukey);
       const token = crypto.randomBytes(32).toString('base64url');
       sessions.set(token, { userId: u.id, created: Date.now(), seen: Date.now() });
       log(req, u, 'Signed in');
@@ -356,9 +448,12 @@ function createServer(opts) {
     const sess = sessionFor(req);
     if (!sess) return json(res, 401, { error: 'Not signed in' });
     const me = sess.user;
+    // Someone still on a temporary password may look, but changes nothing (files, email, keys) until they choose their own.
+    if (me.mustChange && req.method !== 'GET' && req.method !== 'HEAD' && pathname !== '/api/password' && pathname !== '/api/logout') return json(res, 403, { error: 'Choose your own password first' });
 
     if (pathname === '/api/logout' && req.method === 'POST') {
       sessions.delete(sess.token);
+      endStreams((st) => st.token === sess.token);
       log(req, me, 'Signed out');
       return json(res, 200, { ok: true }, { 'Set-Cookie': cookie('', 0) });
     }
@@ -370,28 +465,37 @@ function createServer(opts) {
     if (pathname === '/api/changes' && req.method === 'POST') {
       const body = await readBody(req);
       if (!Array.isArray(body.ops)) return json(res, 400, { error: 'No changes' });
-      if (me.mustChange) return json(res, 403, { error: 'Choose your own password first' });
-      // Real patients only once the data on disk is encrypted (the demo is fake data).
-      let ops = body.ops, held = [];
-      if (!process.env.THERAPY_DATA_PASSPHRASE && !db.state.seeded) {
-        held = ops.map((op, i) => op && op.c === 'patients' && !op.del && !db.state.patients.some((p) => p.id === op.id) ? i : -1).filter((i) => i >= 0);
-        ops = ops.map((op, i) => held.indexOf(i) >= 0 ? null : op).filter(Boolean);
-      }
+      const filesBefore = new Set(db.state.attachments.map((a) => a.id));
+      const refused = [], ops = [], at = []; // at[j]: the position in body.ops of ops[j], so refusals name what the browser sent
+      body.ops.forEach((op, i) => {
+        const why = unsafeChange(op, db.state);
+        if (why) refused.push({ i: i, c: op && typeof op.c === 'string' ? op.c : undefined, reason: why });
+        // Real patients only once the data on disk is encrypted (the demo is fake data).
+        else if (!process.env.THERAPY_DATA_PASSPHRASE && !db.state.seeded && op.c === 'patients' && !op.del && !db.state.patients.some((p) => p.id === op.id)) refused.push({ i: i, c: 'patients', reason: 'Set THERAPY_DATA_PASSPHRASE on the server before adding patients' });
+        else { ops.push(op); at.push(i); }
+      });
+      // Who might be erased in this batch, as they were before: their names are taken out of the access log below.
+      const named = {};
+      ops.forEach((op) => { const p = op && op.c === 'patients' && op.del && db.state.patients.find((x) => x.id === op.id); if (p) named[p.id] = p; });
       const r = Sync.applyFrom(me, db.state, ops);
-      held.forEach((i) => r.rejected.push({ i: i, c: 'patients', reason: 'Set THERAPY_DATA_PASSPHRASE on the server before adding patients' }));
+      r.rejected.forEach((x) => { x.i = at[x.i]; });
+      const scrubbed = scrubAudit(r.erased.map((pid) => named[pid]).filter(Boolean));
+      r.rejected = r.rejected.concat(refused).sort((a, b) => a.i - b.i);
       if (r.applied) {
         r.erased.forEach((pid) => { delete keys[pid]; });
         if (r.erased.length) persistKeys();
-        // Files of erased patients, and deleted files, go at once.
-        sweepNow(ops.filter((op) => op && op.c === 'attachments' && op.del).map((op) => op.id).filter((id) => !db.state.attachments.some((a) => a.id === id)));
+        // Files of erased patients, and deleted files, go at once: only those whose record this batch really removed,
+        // so a refused delete (or one for a colleague's fresh, not yet described upload) removes nothing.
         const live = new Set(db.state.attachments.map((a) => a.id));
+        sweepNow([...filesBefore].filter((id) => !live.has(id)));
         sweepNow(vault.listFiles().filter((f) => !live.has(f.id) && Date.now() - f.mtime > 15 * 60 * 1000).map((f) => f.id));
-        db.version++;
+        // A scrubbed log counts as one more version, so the browser that sent the batch reloads it instead of keeping the names.
+        db.version += scrubbed ? 2 : 1;
         persist();
         broadcast();
       }
-      const counts = {};
-      body.ops.forEach((op) => { counts[op.c] = (counts[op.c] || 0) + 1; });
+      const counts = Object.create(null);
+      body.ops.forEach((op) => { const c = op && typeof op.c === 'string' ? op.c.slice(0, 40) : '?'; counts[c] = (counts[c] || 0) + 1; });
       log(req, me, 'Changed records', Object.keys(counts).map((k) => k + '×' + counts[k]).join(' ') + (r.rejected.length ? ' · ' + r.rejected.length + ' refused' : ''));
       return json(res, 200, { version: db.version, applied: r.applied, rejected: r.rejected });
     }
@@ -400,9 +504,11 @@ function createServer(opts) {
       const target = userById(body.userId);
       if (!target) return json(res, 404, { error: 'No such account' });
       if (target.id !== me.id && me.role !== 'supervisor') return json(res, 403, { error: 'Only a supervisor can reset someone else\'s password' });
-      if (String(body.password || '').length < 8) return json(res, 400, { error: 'Use at least 8 characters.' });
+      if (typeof body.password !== 'string' || body.password.length < 8) return json(res, 400, { error: 'Use at least 8 characters.' });
+      if (body.password.length > MAX_PASSWORD) return json(res, 400, { error: 'Use at most ' + MAX_PASSWORD + ' characters.' });
       Object.assign(target, hashPassword(body.password), { mustChange: target.id === me.id ? false : !!body.mustChange });
-      if (target.id !== me.id) endSessionsOf(target.id);
+      // A new password signs out every other session of that account (on your own: all but this one).
+      endSessionsOf(target.id, target.id === me.id ? sess.token : undefined);
       db.version++;
       persist();
       broadcast();
@@ -412,9 +518,14 @@ function createServer(opts) {
     if (fileRoute && req.method === 'PUT') {
       const id = fileRoute[1], type = String(req.headers['content-type'] || '');
       if (!FILE_TYPES.test(type)) return json(res, 415, { error: 'Only photos, PDFs, audio and video can be added.' });
-      if (vault.hasFile(id)) return json(res, 409, { error: 'That file already exists' });
+      // A record may already name this id (its file lost, or the record sent first): only the person who added it may supply the contents.
+      const rec = db.state.attachments.find((a) => a.id === id);
+      if (vault.hasFile(id) || uploading.has(id) || (rec && rec.addedBy !== me.id)) return json(res, 409, { error: 'That file already exists' });
       if (!process.env.THERAPY_DATA_PASSPHRASE && !db.state.seeded) return json(res, 403, { error: 'Set THERAPY_DATA_PASSPHRASE on the server before adding files' });
-      const buf = await readRaw(req, MAX_FILE);
+      uploading.add(id);
+      let buf;
+      try { buf = await readRaw(req, MAX_FILE, 'Files can be at most 25 MB.'); } finally { uploading.delete(id); }
+      if (vault.hasFile(id)) return json(res, 409, { error: 'That file already exists' });
       vault.writeFile(id, buf);
       log(req, me, 'Uploaded file', id + ' · ' + type + ' · ' + buf.length + ' bytes');
       return json(res, 200, { ok: true });
@@ -424,7 +535,10 @@ function createServer(opts) {
       if (!meta || !Sync.canRead(me, 'attachments', meta, db.state) || !vault.hasFile(meta.id)) return json(res, 404, { error: 'Not found' });
       const buf = vault.readFile(meta.id);
       log(req, me, 'Opened file', meta.id);
-      res.writeHead(200, headers(meta.type, { 'Content-Disposition': 'attachment', 'Cache-Control': 'no-store', 'Content-Length': buf.length }));
+      // The type comes from the record, which people write: only the allowed types are sent as they are, and the browser
+      // is told to download, never to run anything (sandbox).
+      const type = FILE_TYPES.test(String(meta.type || '')) ? meta.type : 'application/octet-stream';
+      res.writeHead(200, headers(type, { 'Content-Disposition': 'attachment', 'Cache-Control': 'no-store', 'Content-Length': buf.length, 'Content-Security-Policy': "sandbox; default-src 'none'" }));
       return res.end(buf);
     }
     if (pathname === '/api/mail/settings' && req.method === 'GET') {
@@ -437,13 +551,19 @@ function createServer(opts) {
       const from = String(b.from || '').trim();
       if (from && !Mailer.EMAIL.test(from)) return json(res, 400, { error: 'The sending address does not look right.' });
       if (from && Mailer.PERSONAL_DOMAINS.test(from) && !b.personalOk) return json(res, 400, { error: 'This looks like a personal mailbox. Use the clinic\'s business account (Google Workspace, Microsoft 365), or confirm that you accept the risk.' });
-      if (!['tls', 'starttls', 'none'].includes(b.security || 'tls')) return json(res, 400, { error: 'Unknown security setting' });
+      const security = b.security || 'tls', host = String(b.host || '').trim(), port = Number(b.port) || 587, replyTo = String(b.replyTo || '').trim();
+      if (!['tls', 'starttls', 'none'].includes(security)) return json(res, 400, { error: 'Unknown security setting' });
+      if (host && !/^[a-z0-9.-]{1,253}$/i.test(host) && !/^\[?[0-9a-f:]+\]?$/i.test(host)) return json(res, 400, { error: 'The mail server name does not look right.' });
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return json(res, 400, { error: 'The port must be a number from 1 to 65535.' });
+      if (replyTo && !Mailer.EMAIL.test(replyTo)) return json(res, 400, { error: 'The reply-to address does not look right.' });
+      if (security === 'none' && !/^(localhost|127\.0\.0\.1|::1)$/.test(host)) return json(res, 400, { error: 'Unencrypted connections are allowed only to this computer.' });
+      const rm = b.reminders && typeof b.reminders === 'object' ? b.reminders : {};
+      // Checked in full before anything changes: a refused setting is never left in use until the next restart.
       mail = Object.assign({}, mail, {
-        provider: String(b.provider || 'other'), host: String(b.host || '').trim(), port: Number(b.port) || 587, security: b.security || 'tls',
-        user: String(b.user || '').trim(), from: from, fromName: String(b.fromName || '').slice(0, 80), replyTo: String(b.replyTo || '').trim(), personalOk: !!b.personalOk,
-        reminders: { enabled: !!(b.reminders && b.reminders.enabled), time: /^\d\d:\d\d$/.test((b.reminders || {}).time) ? b.reminders.time : '18:00', daysAhead: Math.min(Math.max(Number((b.reminders || {}).daysAhead) || 1, 1), 3) }
+        provider: String(b.provider || 'other').slice(0, 40), host: host, port: port, security: security,
+        user: String(b.user || '').trim().slice(0, 320), from: from, fromName: String(b.fromName || '').slice(0, 80), replyTo: replyTo, personalOk: !!b.personalOk,
+        reminders: { enabled: !!rm.enabled, time: /^([01]\d|2[0-3]):[0-5]\d$/.test(rm.time) ? rm.time : '18:00', daysAhead: Math.min(Math.max(Number(rm.daysAhead) || 1, 1), 3) }
       }, b.password ? { password: String(b.password) } : {});
-      if (b.security === 'none' && !/^(localhost|127\.0\.0\.1)$/.test(mail.host)) return json(res, 400, { error: 'Unencrypted connections are allowed only to this computer.' });
       persistMail();
       log(req, me, 'Changed email settings', mail.host + ' · reminders ' + (mail.reminders.enabled ? 'on at ' + mail.reminders.time : 'off'));
       return json(res, 200, publicMail());
@@ -461,14 +581,16 @@ function createServer(opts) {
       const b = await readBody(req);
       const letter = db.state.letters.find((l) => l.id === b.letterId);
       if (!letter || !Sync.canRead(me, 'letters', letter, db.state)) return json(res, 404, { error: 'Letter not found' });
-      if (letter.status === 'sent') return json(res, 409, { error: 'Already sent' });
+      if (letter.status === 'sent' || sending.has(letter.id)) return json(res, 409, { error: 'Already sent' });
       const p = db.state.patients.find((x) => x.id === letter.patientId);
       if (letter.kind === 'family-report' && !(p && p.consent && p.consent.shareReports)) return json(res, 403, { error: 'No consent to send reports to this family.' });
       // Only this patient's own files, and only ones this person may open.
       const files = (letter.attachmentIds || []).map((id) => db.state.attachments.find((a) => a.id === id));
       if (files.some((a) => !a || a.patientId !== letter.patientId || !Sync.canRead(me, 'attachments', a, db.state) || !vault.hasFile(a.id))) return json(res, 400, { error: 'An attached file is not available.' });
+      // One send at a time per letter: a double click, or two colleagues at once, must not email the family twice.
+      sending.add(letter.id);
       try {
-        const r = await deliver({ to: [letter.to], subject: letter.subject, text: letter.body, attachments: files.map((a) => ({ filename: a.name, contentType: a.type, content: vault.readFile(a.id) })) });
+        const r = await deliver({ to: [String(letter.to || '')], subject: String(letter.subject || ''), text: String(letter.body || ''), attachments: files.map((a) => ({ filename: a.name, contentType: a.type, content: vault.readFile(a.id) })) });
         Object.assign(letter, { status: 'sent', sentAt: new Date().toISOString(), via: db.state.seeded ? 'demo' : 'email', messageId: r.messageId, error: '' });
         log(req, me, 'Sent email', letter.id + ' · ' + letter.kind + ' · ' + files.length + ' attachment(s)');
         changed();
@@ -478,7 +600,7 @@ function createServer(opts) {
         log(req, me, 'Email failed', letter.id);
         changed();
         return json(res, 502, { error: e.message });
-      }
+      } finally { sending.delete(letter.id); }
     }
     if (pathname === '/api/mail/reminders-now' && req.method === 'POST') {
       if (me.role !== 'supervisor') return json(res, 403, { error: 'Only a supervisor' });
@@ -498,7 +620,7 @@ function createServer(opts) {
     if (pathname === '/api/events' && req.method === 'GET') {
       res.writeHead(200, headers('text/event-stream', { 'Cache-Control': 'no-store', Connection: 'keep-alive' }));
       res.write('retry: 3000\ndata: ' + JSON.stringify({ version: db.version }) + '\n\n');
-      const st = { res: res, userId: me.id };
+      const st = { res: res, userId: me.id, token: sess.token };
       streams.add(st);
       const beat = setInterval(() => res.write(': keep-alive\n\n'), 25000);
       req.on('close', () => { clearInterval(beat); streams.delete(st); });
@@ -512,7 +634,7 @@ function createServer(opts) {
     try { pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch (e) { res.writeHead(400); res.end(); return; }
     if (pathname.indexOf('/api/') === 0) {
       api(req, res, pathname).catch((e) => {
-        if (!res.headersSent) json(res, e.status || 500, { error: e.status ? e.message : 'Server error' });
+        if (!res.headersSent) json(res, e.status || 500, { error: e.status ? e.message : 'Server error' }, e.close ? { Connection: 'close' } : {});
         if (!e.status) console.error(e);
       });
       return;
@@ -525,7 +647,7 @@ function createServer(opts) {
     ? https.createServer({ cert: fs.readFileSync(opts.tlsCert), key: fs.readFileSync(opts.tlsKey) }, handler)
     : http.createServer(handler);
   server.vault = vault;
-  server.on('close', () => clearInterval(reminderClock));
+  server.on('close', () => { clearInterval(reminderClock); clearInterval(housekeeping); });
   server.state = () => db;
   return server;
 }
@@ -568,4 +690,4 @@ if (require.main === module) {
   } catch (e) { console.error(e.message); process.exit(1); }
 }
 
-module.exports = { createServer: createServer, parseArgs: parseArgs, hashPassword: hashPassword };
+module.exports = { createServer: createServer, parseArgs: parseArgs, hashPassword: hashPassword, unsafeChange: unsafeChange };

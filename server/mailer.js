@@ -21,9 +21,30 @@ const PERSONAL_DOMAINS = /@(gmail|googlemail|outlook|hotmail|live|yahoo|ymail|re
 const EMAIL = /^[^\s@<>(),;:"\\]+@[^\s@<>(),;:"\\]+\.[a-z]{2,}$/i;
 
 function clean(v) { return String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').trim(); }
-function word(v) { v = clean(v); return /^[\x20-\x7e]*$/.test(v) ? v : '=?UTF-8?B?' + Buffer.from(v, 'utf8').toString('base64') + '?='; }
+/* A header value: plain ASCII as it is; anything else (or anything too long for one line) as RFC 2047 encoded words of at most
+ * 75 characters each, split on whole characters and folded onto continuation lines. */
+function word(v) {
+  v = clean(v);
+  if (/^[\x20-\x7e]*$/.test(v) && v.length <= 900) return v;
+  const words = []; let cur = '';
+  for (const ch of v) {
+    if (Buffer.byteLength(cur + ch, 'utf8') > 45) { words.push(cur); cur = ''; }
+    cur += ch;
+  }
+  if (cur || !words.length) words.push(cur);
+  return words.map(function (w) { return '=?UTF-8?B?' + Buffer.from(w, 'utf8').toString('base64') + '?='; }).join('\r\n ');
+}
 function wrap(b64) { return b64.replace(/.{1,76}/g, '$&\r\n'); }
-function address(name, addr) { return name ? word(name).replace(/[",]/g, '') + ' <' + addr + '>' : addr; }
+/* "Display name" <addr>. A plain name is quoted, so characters like < > @ , ; cannot make it look like (or add) another address. */
+function address(name, addr) {
+  name = clean(name).replace(/["\\]/g, '');
+  if (!name) return addr;
+  return (/^[\x20-\x7e]*$/.test(name) ? '"' + name.slice(0, 200) + '"' : word(name)) + ' <' + addr + '>';
+}
+// A MIME type, or a safe default: never parameters or anything else from a stored record.
+function mimeType(t) { t = clean(t).toLowerCase(); return /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(t) ? t : 'application/octet-stream'; }
+// RFC 5987 value for filename*: percent-encode everything outside attr-char.
+function extValue(v) { return encodeURIComponent(v).replace(/['()*!]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }); }
 
 /* The raw message, ready for DATA. */
 function buildMessage(m) {
@@ -39,9 +60,9 @@ function buildMessage(m) {
     const b = 'tjs-' + crypto.randomBytes(10).toString('hex');
     const parts = ['--' + b].concat(text);
     m.attachments.forEach(function (a) {
-      const fname = clean(a.filename).replace(/["\\]/g, '');
-      parts.push('--' + b, 'Content-Type: ' + clean(a.contentType) + '; name="' + word(fname) + '"', 'Content-Transfer-Encoding: base64',
-        'Content-Disposition: attachment; filename="' + word(fname) + '"; filename*=UTF-8\'\'' + encodeURIComponent(fname), '', wrap(a.content.toString('base64')));
+      const fname = clean(a.filename).replace(/["\\]/g, '').slice(0, 160) || 'attachment';
+      parts.push('--' + b, 'Content-Type: ' + mimeType(a.contentType) + '; name="' + word(fname) + '"', 'Content-Transfer-Encoding: base64',
+        'Content-Disposition: attachment; filename="' + word(fname) + '"; filename*=UTF-8\'\'' + extValue(fname), '', wrap(Buffer.from(a.content).toString('base64')));
     });
     parts.push('--' + b + '--', '');
     body = head.concat(['Content-Type: multipart/mixed; boundary="' + b + '"', '']).concat(parts).join('\r\n');
@@ -93,6 +114,7 @@ function send(cfg, m) {
           return new Promise(function (res, rej) {
             const plain = sock;
             plain.removeAllListeners('data'); plain.removeAllListeners('close'); plain.removeAllListeners('error');
+            buf = ''; // nothing sent before encryption may be read as a reply after it (STARTTLS response injection)
             const t = tls.connect(Object.assign({}, opts, { socket: plain }), function () { res(); });
             t.on('error', rej);
             attach(t);
@@ -101,7 +123,8 @@ function send(cfg, m) {
       })
       .then(function () {
         if (!cfg.user) return;
-        if (cfg.security === 'none' && !/^(localhost|127\.0\.0\.1|::1)$/.test(cfg.host)) throw new Error('Refusing to send a password without encryption.');
+        // Anything other than TLS or STARTTLS (including a missing or misspelt setting) is a plain connection.
+        if (cfg.security !== 'tls' && cfg.security !== 'starttls' && !/^(localhost|127\.0\.0\.1|::1)$/.test(cfg.host)) throw new Error('Refusing to send a password without encryption.');
         if (/AUTH[^\r\n]*PLAIN/i.test(caps)) return cmd('AUTH PLAIN ' + Buffer.from('\0' + cfg.user + '\0' + cfg.password).toString('base64'), [235], 'Sign-in');
         return cmd('AUTH LOGIN', [334], 'Sign-in').then(function () { return cmd(Buffer.from(cfg.user).toString('base64'), [334], 'Sign-in'); })
           .then(function () { return cmd(Buffer.from(cfg.password || '').toString('base64'), [235], 'Sign-in'); });
