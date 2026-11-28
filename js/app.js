@@ -1437,7 +1437,7 @@
       '<label class="check"><input type="checkbox" name="hideNames"' + (set.hideNames ? ' checked' : '') + '> Hide patient names on screen (show case code and initials)</label>' +
       (srv && !isLead ? '<p class="small muted">Clinic-wide settings are shared by everyone, so only a supervisor can change them.</p>' : '') +
       '<div class="grid-3"><label>Sign out / lock after (minutes idle)<input type="number" min="1" max="120" name="autoLockMinutes" value="' + esc(set.autoLockMinutes) + '"' + (srv && !isLead ? ' disabled' : '') + '></label>' +
-      '<label>Keep records after therapy ends (years)<input type="number" min="0" max="30" name="retentionYears" value="' + esc(set.retentionYears) + '"' + (isLead ? '' : ' disabled') + '></label>' +
+      '<label>Keep records after therapy ends (years)<input type="number" min="1" max="30" required name="retentionYears" value="' + esc(set.retentionYears) + '"' + (isLead ? '' : ' disabled') + '></label>' +
       '<label>Name used to sign family reports<input name="therapistName" value="' + esc(set.therapistName) + '"' + (srv && !isLead ? ' disabled' : '') + '></label></div>' +
       '<div class="grid-2"><label>Country (privacy law, authority, guardianship, consent languages)<select name="region"' + (isLead ? '' : ' disabled') + '>' +
       Object.keys(R.REGIONS).map(function (k) { return opt(k, R.REGIONS[k].name, (set.region || 'IN') === k); }).join('') + '</select></label>' +
@@ -3712,13 +3712,19 @@
     if (form.id === 'settings-form') {
       ev.preventDefault();
       const set = S.state.settings;
+      const reg = form.querySelector('[name=region]');
+      const ret = form.querySelector('[name=retentionYears]');
+      if (!ret.disabled) {
+        // An empty or zero period would make every discharged record due for erasure; never save one.
+        const years = Number(ret.value), minYears = R.region(reg && !reg.disabled ? reg.value : set.region).minRetentionYears || 1;
+        if (!Number.isFinite(years) || years < minYears || years > 30) { toast('Keep records for ' + minYears + ' to 30 years'); ret.focus(); return; }
+        set.retentionYears = years;
+      }
       set.hideNames = form.querySelector('[name=hideNames]').checked;
       set.autoLockMinutes = Number(form.querySelector('[name=autoLockMinutes]').value) || 10;
       const ae = form.querySelector('[name=autoErase]');
       if (ae) set.autoErase = ae.checked;
-      if (!form.querySelector('[name=retentionYears]').disabled) set.retentionYears = Number(form.querySelector('[name=retentionYears]').value) || 0;
       S.state.settings.therapistName = form.querySelector('[name=therapistName]').value.trim();
-      const reg = form.querySelector('[name=region]');
       if (reg && !reg.disabled) { if (set.region !== reg.value) S.audit('Changed country', null, reg.value); set.region = reg.value; set.privacyContact = form.querySelector('[name=privacyContact]').value.trim(); }
       ['dayStart', 'lunchStart', 'lunchEnd', 'dayEnd'].forEach(function (k) {
         const v = form.querySelector('[name=' + k + ']').value;
