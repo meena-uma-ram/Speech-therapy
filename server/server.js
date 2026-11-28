@@ -169,6 +169,7 @@ function createServer(opts) {
     vault.write('clinic-data.json', db);
   }
   Sync.ensureIds(db.state);
+  Sync.migrateDepartments(db.state);
   ['attachments', 'consents', 'events', 'letters'].forEach((k) => { if (!Array.isArray(db.state[k])) db.state[k] = []; });
   const sessions = new Map(); // token -> { userId, created, seen }
   const failures = new Map(); // login -> { n, until }

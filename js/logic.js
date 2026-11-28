@@ -225,8 +225,62 @@
     diagnostician: { label: 'Diagnostician', dept: 'Diagnostics' },
     therapist: { label: 'Speech therapist', dept: 'Therapy' },
     supervisor: { label: 'Clinical supervisor', dept: 'Therapy' },
-    student: { label: 'Student clinician', dept: 'Therapy' }
+    student: { label: 'Student clinician', dept: 'Therapy' },
+    admin: { label: 'Front desk', dept: 'Front desk' }
   };
+
+  /*
+   * Disciplines a department can practise. A user's job title comes from their role plus their department's discipline,
+   * so a "therapist" in Occupational therapy is an Occupational therapist without a new role key.
+   */
+  const DISCIPLINES = {
+    'slp-dx': { label: 'Speech & language diagnostics', clinician: 'Diagnostician', head: 'Head of diagnostics' },
+    slp: { label: 'Speech & language therapy', clinician: 'Speech therapist', head: 'Clinical supervisor' },
+    audiology: { label: 'Audiology', clinician: 'Audiologist', head: 'Head of audiology' },
+    ot: { label: 'Occupational therapy', clinician: 'Occupational therapist', head: 'Head of occupational therapy' },
+    pt: { label: 'Physiotherapy', clinician: 'Physiotherapist', head: 'Head of physiotherapy' },
+    avt: { label: 'Auditory-verbal therapy', clinician: 'Auditory-verbal therapist', head: 'Head of auditory-verbal therapy' },
+    bt: { label: 'Behaviour therapy', clinician: 'Behaviour therapist', head: 'Head of behaviour therapy' },
+    medical: { label: 'Medical', clinician: 'Doctor', head: 'Head of department' }
+  };
+  const SPECIALTIES = {
+    paeds: { label: 'Paediatrics', clinician: 'Paediatrician' },
+    neuro: { label: 'Neurology', clinician: 'Neurologist' },
+    ent: { label: 'ENT', clinician: 'ENT surgeon' },
+    devpaeds: { label: 'Developmental paediatrics', clinician: 'Developmental paediatrician' },
+    psych: { label: 'Psychiatry', clinician: 'Psychiatrist' },
+    psychology: { label: 'Clinical psychology', clinician: 'Clinical psychologist' },
+    rehab: { label: 'Physical medicine & rehabilitation', clinician: 'Rehabilitation physician' }
+  };
+  // Every clinic starts with the two speech departments TJS always had. Ids match TJS Pay's departments.
+  const DEFAULT_DEPARTMENTS = [
+    { id: 'dep_dx', name: 'Diagnostics', code: 'DX', discipline: 'slp-dx', specialty: '', active: true },
+    { id: 'dep_slt', name: 'Speech therapy', code: 'SLT', discipline: 'slp', specialty: '', active: true }
+  ];
+  const EPISODE_STATUS = { referred: 'Referred', waiting: 'To allot', active: 'In care', discharged: 'Discharged', declined: 'Declined' };
+  const EPISODE_SOURCE = { intake: 'Front desk', referral: 'Referred by a department', direct: 'Came to the department' };
+
+  function deptOf(departments, id) { return (departments || []).find(function (d) { return d.id === id; }) || null; }
+
+  /* "Audiologist", "Head of physiotherapy", "Paediatrician", "Front desk"… */
+  function jobTitle(user, departments) {
+    if (!user) return '';
+    if (user.role === 'admin') return ROLES.admin.label;
+    const d = deptOf(departments, user.deptId);
+    if (!d) return (ROLES[user.role] || {}).label || user.role;
+    if (user.role === 'student') return 'Student · ' + (DISCIPLINES[d.discipline] || {}).label;
+    if (user.role === 'supervisor') return (DISCIPLINES[d.discipline] || {}).head || ROLES.supervisor.label;
+    if (d.discipline === 'medical' && SPECIALTIES[d.specialty]) return SPECIALTIES[d.specialty].clinician;
+    if (user.role === 'diagnostician' && d.discipline !== 'slp-dx') return (DISCIPLINES[d.discipline] || {}).clinician || ROLES.diagnostician.label;
+    return (DISCIPLINES[d.discipline] || {}).clinician || (ROLES[user.role] || {}).label;
+  }
+
+  /* A supervisor without a department leads the whole organisation; with one, they head that department. */
+  function isOrgLead(user) { return !!user && user.role === 'supervisor' && !user.deptId; }
+  function isDeptHead(user) { return !!user && user.role === 'supervisor' && !!user.deptId; }
+
+  /* Patient fields the front desk does not see (clinical detail). */
+  const CLINICAL_PATIENT_FIELDS = ['diagnosis', 'notes'];
 
   function initials(name) {
     return (name || '').split(/\s+/).filter(Boolean).map(function (w) { return w[0].toUpperCase() + '.'; }).join('');
@@ -234,21 +288,45 @@
 
   function caseCode(year, n) { return 'SLT-' + String(year).slice(-2) + '-' + String(n).padStart(3, '0'); }
 
-  /* Who may open a patient's record (need-to-know). */
   /*
-   * Who may open a patient's record (need-to-know). Supervisors see everything.
-   * Clinicians see their own patients, plus any in `grants` (sessions they cover or observe).
+   * Who may open a patient's record (need-to-know). The organisation lead sees everything; the front desk sees every
+   * patient's registration details (clinical records are filtered out separately). A department head sees the patients
+   * their department holds or has been asked to take; clinicians see their own patients, their department episodes,
+   * plus any in `grants` (sessions they cover or observe). `episodes` is optional: without it the speech-only rules apply.
    */
-  function canSeePatient(user, p, grants) {
+  function canSeePatient(user, p, grants, episodes) {
     if (!user || !p) return false;
     if (grants && grants[p.id]) return true;
+    if (user.role === 'admin') return true;
+    if (isOrgLead(user)) return true;
+    const mine = (episodes || []).filter(function (e) { return e.patientId === p.id && e.deptId === user.deptId && e.status !== 'declined'; });
     switch (user.role) {
-      case 'supervisor': return true;
-      case 'diagnostician': return p.status === 'waiting' || p.assessedBy === user.id;
+      case 'supervisor': return !episodes || mine.length > 0;
+      case 'diagnostician': return p.status === 'waiting' || p.assessedBy === user.id || mine.some(function (e) { return e.status !== 'discharged'; });
       case 'therapist':
-      case 'student': return p.assignedTo === user.id;
+      case 'student': return p.assignedTo === user.id || mine.some(function (e) { return e.assignedTo === user.id; });
       default: return false;
     }
+  }
+
+  /*
+   * Episodes for patients registered before departments existed: one in Diagnostics while they wait or are being
+   * assessed, one in Speech therapy once allotted. Returns the new episodes (none if the patient already has one).
+   */
+  function legacyEpisodes(p, existing) {
+    if ((existing || []).some(function (e) { return e.patientId === p.id; })) return [];
+    const at = p.registeredAt || p.referredAt || p.allottedAt || todayISO();
+    const out = [];
+    if (p.status === 'waiting' || p.assessedBy) {
+      out.push({ id: 'ep_dx_' + p.id, patientId: p.id, deptId: 'dep_dx', status: p.status === 'waiting' ? 'active' : 'discharged',
+        assignedTo: p.assessedBy || '', source: 'direct', referralId: '', openedAt: String(at).slice(0, 10), closedAt: p.status === 'waiting' ? '' : String(p.referredAt || at).slice(0, 10) });
+    }
+    if (p.status !== 'waiting') {
+      const st = p.status === 'discharged' ? 'discharged' : (p.status === 'active' && p.assignedTo ? 'active' : 'waiting');
+      out.push({ id: 'ep_slt_' + p.id, patientId: p.id, deptId: 'dep_slt', status: st, assignedTo: p.assignedTo || '',
+        source: p.assessedBy ? 'referral' : 'direct', referralId: '', openedAt: String(p.referredAt || at).slice(0, 10), closedAt: p.dischargedAt || '' });
+    }
+    return out;
   }
 
   /* Can this patient be allotted to this clinician? */
@@ -707,7 +785,9 @@
     clientReport: clientReport, PROGRESS_LABELS: PROGRESS_LABELS,
     toMinutes: toMinutes, fromMinutes: fromMinutes, layoutDay: layoutDay, splitByLunch: splitByLunch,
     CONDITIONS: CONDITIONS, conditionFamily: conditionFamily, ageGroup: ageGroup, caseLabel: caseLabel,
-    ROLES: ROLES, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
+    ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
+    EPISODE_SOURCE: EPISODE_SOURCE, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
+    isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,

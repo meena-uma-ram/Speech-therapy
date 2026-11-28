@@ -900,8 +900,62 @@ code.hash { word-break: break-all; font-size: .75rem; }
     diagnostician: { label: 'Diagnostician', dept: 'Diagnostics' },
     therapist: { label: 'Speech therapist', dept: 'Therapy' },
     supervisor: { label: 'Clinical supervisor', dept: 'Therapy' },
-    student: { label: 'Student clinician', dept: 'Therapy' }
+    student: { label: 'Student clinician', dept: 'Therapy' },
+    admin: { label: 'Front desk', dept: 'Front desk' }
   };
+
+  /*
+   * Disciplines a department can practise. A user's job title comes from their role plus their department's discipline,
+   * so a "therapist" in Occupational therapy is an Occupational therapist without a new role key.
+   */
+  const DISCIPLINES = {
+    'slp-dx': { label: 'Speech & language diagnostics', clinician: 'Diagnostician', head: 'Head of diagnostics' },
+    slp: { label: 'Speech & language therapy', clinician: 'Speech therapist', head: 'Clinical supervisor' },
+    audiology: { label: 'Audiology', clinician: 'Audiologist', head: 'Head of audiology' },
+    ot: { label: 'Occupational therapy', clinician: 'Occupational therapist', head: 'Head of occupational therapy' },
+    pt: { label: 'Physiotherapy', clinician: 'Physiotherapist', head: 'Head of physiotherapy' },
+    avt: { label: 'Auditory-verbal therapy', clinician: 'Auditory-verbal therapist', head: 'Head of auditory-verbal therapy' },
+    bt: { label: 'Behaviour therapy', clinician: 'Behaviour therapist', head: 'Head of behaviour therapy' },
+    medical: { label: 'Medical', clinician: 'Doctor', head: 'Head of department' }
+  };
+  const SPECIALTIES = {
+    paeds: { label: 'Paediatrics', clinician: 'Paediatrician' },
+    neuro: { label: 'Neurology', clinician: 'Neurologist' },
+    ent: { label: 'ENT', clinician: 'ENT surgeon' },
+    devpaeds: { label: 'Developmental paediatrics', clinician: 'Developmental paediatrician' },
+    psych: { label: 'Psychiatry', clinician: 'Psychiatrist' },
+    psychology: { label: 'Clinical psychology', clinician: 'Clinical psychologist' },
+    rehab: { label: 'Physical medicine & rehabilitation', clinician: 'Rehabilitation physician' }
+  };
+  // Every clinic starts with the two speech departments TJS always had. Ids match TJS Pay's departments.
+  const DEFAULT_DEPARTMENTS = [
+    { id: 'dep_dx', name: 'Diagnostics', code: 'DX', discipline: 'slp-dx', specialty: '', active: true },
+    { id: 'dep_slt', name: 'Speech therapy', code: 'SLT', discipline: 'slp', specialty: '', active: true }
+  ];
+  const EPISODE_STATUS = { referred: 'Referred', waiting: 'To allot', active: 'In care', discharged: 'Discharged', declined: 'Declined' };
+  const EPISODE_SOURCE = { intake: 'Front desk', referral: 'Referred by a department', direct: 'Came to the department' };
+
+  function deptOf(departments, id) { return (departments || []).find(function (d) { return d.id === id; }) || null; }
+
+  /* "Audiologist", "Head of physiotherapy", "Paediatrician", "Front desk"… */
+  function jobTitle(user, departments) {
+    if (!user) return '';
+    if (user.role === 'admin') return ROLES.admin.label;
+    const d = deptOf(departments, user.deptId);
+    if (!d) return (ROLES[user.role] || {}).label || user.role;
+    if (user.role === 'student') return 'Student · ' + (DISCIPLINES[d.discipline] || {}).label;
+    if (user.role === 'supervisor') return (DISCIPLINES[d.discipline] || {}).head || ROLES.supervisor.label;
+    if (d.discipline === 'medical' && SPECIALTIES[d.specialty]) return SPECIALTIES[d.specialty].clinician;
+    if (user.role === 'diagnostician' && d.discipline !== 'slp-dx') return (DISCIPLINES[d.discipline] || {}).clinician || ROLES.diagnostician.label;
+    return (DISCIPLINES[d.discipline] || {}).clinician || (ROLES[user.role] || {}).label;
+  }
+
+  /* A supervisor without a department leads the whole organisation; with one, they head that department. */
+  function isOrgLead(user) { return !!user && user.role === 'supervisor' && !user.deptId; }
+  function isDeptHead(user) { return !!user && user.role === 'supervisor' && !!user.deptId; }
+
+  /* Patient fields the front desk does not see (clinical detail). */
+  const CLINICAL_PATIENT_FIELDS = ['diagnosis', 'notes'];
 
   function initials(name) {
     return (name || '').split(/\s+/).filter(Boolean).map(function (w) { return w[0].toUpperCase() + '.'; }).join('');
@@ -909,21 +963,45 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   function caseCode(year, n) { return 'SLT-' + String(year).slice(-2) + '-' + String(n).padStart(3, '0'); }
 
-  /* Who may open a patient's record (need-to-know). */
   /*
-   * Who may open a patient's record (need-to-know). Supervisors see everything.
-   * Clinicians see their own patients, plus any in `grants` (sessions they cover or observe).
+   * Who may open a patient's record (need-to-know). The organisation lead sees everything; the front desk sees every
+   * patient's registration details (clinical records are filtered out separately). A department head sees the patients
+   * their department holds or has been asked to take; clinicians see their own patients, their department episodes,
+   * plus any in `grants` (sessions they cover or observe). `episodes` is optional: without it the speech-only rules apply.
    */
-  function canSeePatient(user, p, grants) {
+  function canSeePatient(user, p, grants, episodes) {
     if (!user || !p) return false;
     if (grants && grants[p.id]) return true;
+    if (user.role === 'admin') return true;
+    if (isOrgLead(user)) return true;
+    const mine = (episodes || []).filter(function (e) { return e.patientId === p.id && e.deptId === user.deptId && e.status !== 'declined'; });
     switch (user.role) {
-      case 'supervisor': return true;
-      case 'diagnostician': return p.status === 'waiting' || p.assessedBy === user.id;
+      case 'supervisor': return !episodes || mine.length > 0;
+      case 'diagnostician': return p.status === 'waiting' || p.assessedBy === user.id || mine.some(function (e) { return e.status !== 'discharged'; });
       case 'therapist':
-      case 'student': return p.assignedTo === user.id;
+      case 'student': return p.assignedTo === user.id || mine.some(function (e) { return e.assignedTo === user.id; });
       default: return false;
     }
+  }
+
+  /*
+   * Episodes for patients registered before departments existed: one in Diagnostics while they wait or are being
+   * assessed, one in Speech therapy once allotted. Returns the new episodes (none if the patient already has one).
+   */
+  function legacyEpisodes(p, existing) {
+    if ((existing || []).some(function (e) { return e.patientId === p.id; })) return [];
+    const at = p.registeredAt || p.referredAt || p.allottedAt || todayISO();
+    const out = [];
+    if (p.status === 'waiting' || p.assessedBy) {
+      out.push({ id: 'ep_dx_' + p.id, patientId: p.id, deptId: 'dep_dx', status: p.status === 'waiting' ? 'active' : 'discharged',
+        assignedTo: p.assessedBy || '', source: 'direct', referralId: '', openedAt: String(at).slice(0, 10), closedAt: p.status === 'waiting' ? '' : String(p.referredAt || at).slice(0, 10) });
+    }
+    if (p.status !== 'waiting') {
+      const st = p.status === 'discharged' ? 'discharged' : (p.status === 'active' && p.assignedTo ? 'active' : 'waiting');
+      out.push({ id: 'ep_slt_' + p.id, patientId: p.id, deptId: 'dep_slt', status: st, assignedTo: p.assignedTo || '',
+        source: p.assessedBy ? 'referral' : 'direct', referralId: '', openedAt: String(p.referredAt || at).slice(0, 10), closedAt: p.dischargedAt || '' });
+    }
+    return out;
   }
 
   /* Can this patient be allotted to this clinician? */
@@ -1382,7 +1460,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
     clientReport: clientReport, PROGRESS_LABELS: PROGRESS_LABELS,
     toMinutes: toMinutes, fromMinutes: fromMinutes, layoutDay: layoutDay, splitByLunch: splitByLunch,
     CONDITIONS: CONDITIONS, conditionFamily: conditionFamily, ageGroup: ageGroup, caseLabel: caseLabel,
-    ROLES: ROLES, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
+    ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
+    EPISODE_SOURCE: EPISODE_SOURCE, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
+    isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
@@ -1413,7 +1493,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
   const SHARED_SETTINGS = ['nextCaseNo', 'lastRetentionRun'];
   const MAPS = ['settings', 'packed'];
   const SECRET = ['pwHash', 'pwSalt'];
-  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters'];
+  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters', 'episodes', 'devices', 'fittings'];
+  // What the front desk may read for a patient: where they are in the clinic and their consent, never clinical records.
+  const FRONT_DESK = ['referrals', 'episodes', 'consents'];
   const AUDIT_MAX = 5000;
 
   function clone(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
@@ -1455,6 +1537,27 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return state;
   }
 
+  /*
+   * Departments arrived after the first releases. Give older data the two speech departments, put existing clinicians in
+   * them (supervisors stay organisation-wide) and open an episode for every patient. Safe to run more than once.
+   */
+  function migrateDepartments(state) {
+    ['departments', 'episodes', 'devices', 'fittings'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
+    if (!state.departments.length) state.departments = clone(L.DEFAULT_DEPARTMENTS);
+    const has = {};
+    state.departments.forEach(function (d) { has[d.id] = true; });
+    (state.users || []).forEach(function (u) {
+      if (u.deptId !== undefined) return;
+      if (u.role === 'diagnostician' && has.dep_dx) u.deptId = 'dep_dx';
+      else if ((u.role === 'therapist' || u.role === 'student') && has.dep_slt) u.deptId = 'dep_slt';
+      else u.deptId = '';
+    });
+    (state.patients || []).forEach(function (p) {
+      L.legacyEpisodes(p, state.episodes).forEach(function (e) { state.episodes.push(e); });
+    });
+    return state;
+  }
+
   /* Apply changes in place. Last writer wins per record. */
   function apply(state, ops) {
     ops.forEach(function (op) { applyOne(state, op); });
@@ -1486,7 +1589,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   function visiblePatients(user, s) {
     const g = grantsFor(user, s), out = {};
-    (s.patients || []).forEach(function (p) { if (L.canSeePatient(user, p, g)) out[p.id] = true; });
+    (s.patients || []).forEach(function (p) { if (L.canSeePatient(user, p, g, s.episodes)) out[p.id] = true; });
     return out;
   }
 
@@ -1496,8 +1599,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   /* Can this user see the full record? (Some records are shown as "busy" stubs otherwise.) */
   function canRead(user, c, rec, s, vis) {
-    if (user.role === 'supervisor') return true;
+    if (L.isOrgLead(user)) return true;
     vis = vis || visiblePatients(user, s);
+    if (user.role === 'admin' && LINKED.indexOf(c) >= 0 && FRONT_DESK.indexOf(c) < 0) return false;
     switch (c) {
       case 'patients': return !!vis[rec.id];
       case 'appointments': return !!vis[rec.patientId] || rec.coverBy === user.id || (rec.observers || []).some(function (o) { return o.userId === user.id; });
@@ -1506,8 +1610,8 @@ code.hash { word-break: break-all; font-size: .75rem; }
       case 'events': return isAttendee(rec, user.id);
       case 'audit': case 'deletionReceipts': return false;
       // Files not yet filed under a patient: the person who added them (and supervisors).
-      case 'attachments': return rec.patientId ? !!vis[rec.patientId] : rec.addedBy === user.id;
-      case 'users': case 'materials': return true;
+      case 'attachments': return rec.patientId ? !!vis[rec.patientId] && user.role !== 'admin' : rec.addedBy === user.id;
+      case 'users': case 'materials': case 'departments': return true;
       default: return LINKED.indexOf(c) >= 0 ? !!vis[rec.patientId] : false;
     }
   }
@@ -1531,6 +1635,13 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return x;
   }
 
+  /* A patient as the front desk sees it: registration details, no clinical notes. */
+  function frontDeskPatient(p) {
+    const x = clone(p);
+    L.CLINICAL_PATIENT_FIELDS.forEach(function (k) { delete x[k]; });
+    return x;
+  }
+
   /* What the server sends to one signed-in person. */
   function viewFor(user, s) {
     const out = {}, vis = visiblePatients(user, s), pm = {};
@@ -1541,7 +1652,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       else if (Array.isArray(v)) {
         out[c] = [];
         v.forEach(function (rec) {
-          if (canRead(user, c, rec, s, vis)) out[c].push(clone(rec));
+          if (canRead(user, c, rec, s, vis)) out[c].push(c === 'patients' && user.role === 'admin' ? frontDeskPatient(rec) : clone(rec));
           else { const st = stub(c, rec, s, pm); if (st) out[c].push(st); }
         });
       } else out[c] = clone(v);
@@ -1555,7 +1666,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   /* Returns '' if allowed, otherwise the reason. Checked against the server's full state before each change is applied. */
   function checkWrite(user, op, s) {
-    const lead = user.role === 'supervisor';
+    const lead = L.isOrgLead(user);
     if (op.id !== undefined) {
       const old = find(s, op.c, op.id);
       if (old && old.busy) return 'Placeholder record';
@@ -1570,7 +1681,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
         return '';
       }
       if (lead) return '';
+      if (op.c === 'departments') return 'Only the organisation lead can change departments';
       if (op.c === 'deletionReceipts') return 'Only a supervisor can erase records';
+      if (user.role === 'admin' && op.del && ['patients', 'consents', 'episodes', 'referrals'].indexOf(op.c) >= 0) return 'The front desk cannot delete records';
       if (op.c === 'audit') return old || op.del ? 'The access log cannot be changed' : '';
       // Changing a record needs access to it as it stands (so it can be handed on, e.g. referred); adding one needs access to the new record.
       if (old && !canRead(user, op.c, old, s)) return 'No access to this record';
@@ -1611,6 +1724,11 @@ code.hash { word-break: break-all; font-size: .75rem; }
       if (op.c === 'audit' && !op.del) { op.v.userId = user.id; op.v.user = user.name; }
       if (op.c === 'settings' && op.k === 'nextCaseNo') op.v = Math.max(Number(op.v) || 0, Number(s.settings.nextCaseNo) || 0);
       if (op.c === 'patients' && op.del) erased.push(op.id);
+      // The front desk never saw the clinical fields, so keep the ones already on file.
+      if (op.c === 'patients' && !op.del && user.role === 'admin') {
+        const old = find(s, 'patients', op.id);
+        L.CLINICAL_PATIENT_FIELDS.forEach(function (k) { if (old && old[k] !== undefined) op.v[k] = old[k]; else delete op.v[k]; });
+      }
       applyOne(s, op);
       applied++;
     });
@@ -1619,8 +1737,8 @@ code.hash { word-break: break-all; font-size: .75rem; }
   }
 
   const api = {
-    LOCAL_SETTINGS: LOCAL_SETTINGS, clone: clone, diff: diff, apply: apply, ensureIds: ensureIds, viewFor: viewFor, checkWrite: checkWrite,
-    applyFrom: applyFrom, canRead: canRead, visiblePatients: visiblePatients, clinicianOf: clinicianOf, isAttendee: isAttendee, publicUser: publicUser
+    LOCAL_SETTINGS: LOCAL_SETTINGS, clone: clone, migrateDepartments: migrateDepartments, diff: diff, apply: apply, ensureIds: ensureIds, viewFor: viewFor, checkWrite: checkWrite,
+    applyFrom: applyFrom, canRead: canRead, frontDeskPatient: frontDeskPatient, visiblePatients: visiblePatients, clinicianOf: clinicianOf, isAttendee: isAttendee, publicUser: publicUser
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Sync = api;
@@ -2211,6 +2329,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     },
     users: [], patients: [], goals: [], materials: [], appointments: [], logs: [],
     assessments: [], referrals: [], documents: [], audit: [], messages: [], leave: [], deletionReceipts: [], reminders: [], events: [], consents: [], attachments: [], letters: [],
+    departments: [], episodes: [], devices: [], fittings: [],
     packed: {} // { 'YYYY-MM-DD': { materialId: true } }
   };
 
@@ -2260,6 +2379,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     s.settings.messaging = Object.assign({}, EMPTY.settings.messaging, s.settings.messaging);
     ['users', 'assessments', 'referrals', 'documents', 'audit', 'messages', 'leave', 'deletionReceipts', 'reminders', 'events', 'consents', 'attachments', 'letters'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
     Sync.ensureIds(s);
+    if (!REMOTE) Sync.migrateDepartments(s);
     s.appointments.forEach(function (a) {
       if (a.status === 'completed') a.status = 'attended';
       if (!a.reschedules) a.reschedules = [];

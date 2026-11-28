@@ -14,7 +14,9 @@
   const SHARED_SETTINGS = ['nextCaseNo', 'lastRetentionRun'];
   const MAPS = ['settings', 'packed'];
   const SECRET = ['pwHash', 'pwSalt'];
-  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters'];
+  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters', 'episodes', 'devices', 'fittings'];
+  // What the front desk may read for a patient: where they are in the clinic and their consent, never clinical records.
+  const FRONT_DESK = ['referrals', 'episodes', 'consents'];
   const AUDIT_MAX = 5000;
 
   function clone(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
@@ -56,6 +58,27 @@
     return state;
   }
 
+  /*
+   * Departments arrived after the first releases. Give older data the two speech departments, put existing clinicians in
+   * them (supervisors stay organisation-wide) and open an episode for every patient. Safe to run more than once.
+   */
+  function migrateDepartments(state) {
+    ['departments', 'episodes', 'devices', 'fittings'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
+    if (!state.departments.length) state.departments = clone(L.DEFAULT_DEPARTMENTS);
+    const has = {};
+    state.departments.forEach(function (d) { has[d.id] = true; });
+    (state.users || []).forEach(function (u) {
+      if (u.deptId !== undefined) return;
+      if (u.role === 'diagnostician' && has.dep_dx) u.deptId = 'dep_dx';
+      else if ((u.role === 'therapist' || u.role === 'student') && has.dep_slt) u.deptId = 'dep_slt';
+      else u.deptId = '';
+    });
+    (state.patients || []).forEach(function (p) {
+      L.legacyEpisodes(p, state.episodes).forEach(function (e) { state.episodes.push(e); });
+    });
+    return state;
+  }
+
   /* Apply changes in place. Last writer wins per record. */
   function apply(state, ops) {
     ops.forEach(function (op) { applyOne(state, op); });
@@ -87,7 +110,7 @@
 
   function visiblePatients(user, s) {
     const g = grantsFor(user, s), out = {};
-    (s.patients || []).forEach(function (p) { if (L.canSeePatient(user, p, g)) out[p.id] = true; });
+    (s.patients || []).forEach(function (p) { if (L.canSeePatient(user, p, g, s.episodes)) out[p.id] = true; });
     return out;
   }
 
@@ -97,8 +120,9 @@
 
   /* Can this user see the full record? (Some records are shown as "busy" stubs otherwise.) */
   function canRead(user, c, rec, s, vis) {
-    if (user.role === 'supervisor') return true;
+    if (L.isOrgLead(user)) return true;
     vis = vis || visiblePatients(user, s);
+    if (user.role === 'admin' && LINKED.indexOf(c) >= 0 && FRONT_DESK.indexOf(c) < 0) return false;
     switch (c) {
       case 'patients': return !!vis[rec.id];
       case 'appointments': return !!vis[rec.patientId] || rec.coverBy === user.id || (rec.observers || []).some(function (o) { return o.userId === user.id; });
@@ -107,8 +131,8 @@
       case 'events': return isAttendee(rec, user.id);
       case 'audit': case 'deletionReceipts': return false;
       // Files not yet filed under a patient: the person who added them (and supervisors).
-      case 'attachments': return rec.patientId ? !!vis[rec.patientId] : rec.addedBy === user.id;
-      case 'users': case 'materials': return true;
+      case 'attachments': return rec.patientId ? !!vis[rec.patientId] && user.role !== 'admin' : rec.addedBy === user.id;
+      case 'users': case 'materials': case 'departments': return true;
       default: return LINKED.indexOf(c) >= 0 ? !!vis[rec.patientId] : false;
     }
   }
@@ -132,6 +156,13 @@
     return x;
   }
 
+  /* A patient as the front desk sees it: registration details, no clinical notes. */
+  function frontDeskPatient(p) {
+    const x = clone(p);
+    L.CLINICAL_PATIENT_FIELDS.forEach(function (k) { delete x[k]; });
+    return x;
+  }
+
   /* What the server sends to one signed-in person. */
   function viewFor(user, s) {
     const out = {}, vis = visiblePatients(user, s), pm = {};
@@ -142,7 +173,7 @@
       else if (Array.isArray(v)) {
         out[c] = [];
         v.forEach(function (rec) {
-          if (canRead(user, c, rec, s, vis)) out[c].push(clone(rec));
+          if (canRead(user, c, rec, s, vis)) out[c].push(c === 'patients' && user.role === 'admin' ? frontDeskPatient(rec) : clone(rec));
           else { const st = stub(c, rec, s, pm); if (st) out[c].push(st); }
         });
       } else out[c] = clone(v);
@@ -156,7 +187,7 @@
 
   /* Returns '' if allowed, otherwise the reason. Checked against the server's full state before each change is applied. */
   function checkWrite(user, op, s) {
-    const lead = user.role === 'supervisor';
+    const lead = L.isOrgLead(user);
     if (op.id !== undefined) {
       const old = find(s, op.c, op.id);
       if (old && old.busy) return 'Placeholder record';
@@ -171,7 +202,9 @@
         return '';
       }
       if (lead) return '';
+      if (op.c === 'departments') return 'Only the organisation lead can change departments';
       if (op.c === 'deletionReceipts') return 'Only a supervisor can erase records';
+      if (user.role === 'admin' && op.del && ['patients', 'consents', 'episodes', 'referrals'].indexOf(op.c) >= 0) return 'The front desk cannot delete records';
       if (op.c === 'audit') return old || op.del ? 'The access log cannot be changed' : '';
       // Changing a record needs access to it as it stands (so it can be handed on, e.g. referred); adding one needs access to the new record.
       if (old && !canRead(user, op.c, old, s)) return 'No access to this record';
@@ -212,6 +245,11 @@
       if (op.c === 'audit' && !op.del) { op.v.userId = user.id; op.v.user = user.name; }
       if (op.c === 'settings' && op.k === 'nextCaseNo') op.v = Math.max(Number(op.v) || 0, Number(s.settings.nextCaseNo) || 0);
       if (op.c === 'patients' && op.del) erased.push(op.id);
+      // The front desk never saw the clinical fields, so keep the ones already on file.
+      if (op.c === 'patients' && !op.del && user.role === 'admin') {
+        const old = find(s, 'patients', op.id);
+        L.CLINICAL_PATIENT_FIELDS.forEach(function (k) { if (old && old[k] !== undefined) op.v[k] = old[k]; else delete op.v[k]; });
+      }
       applyOne(s, op);
       applied++;
     });
@@ -220,8 +258,8 @@
   }
 
   const api = {
-    LOCAL_SETTINGS: LOCAL_SETTINGS, clone: clone, diff: diff, apply: apply, ensureIds: ensureIds, viewFor: viewFor, checkWrite: checkWrite,
-    applyFrom: applyFrom, canRead: canRead, visiblePatients: visiblePatients, clinicianOf: clinicianOf, isAttendee: isAttendee, publicUser: publicUser
+    LOCAL_SETTINGS: LOCAL_SETTINGS, clone: clone, migrateDepartments: migrateDepartments, diff: diff, apply: apply, ensureIds: ensureIds, viewFor: viewFor, checkWrite: checkWrite,
+    applyFrom: applyFrom, canRead: canRead, frontDeskPatient: frontDeskPatient, visiblePatients: visiblePatients, clinicianOf: clinicianOf, isAttendee: isAttendee, publicUser: publicUser
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Sync = api;

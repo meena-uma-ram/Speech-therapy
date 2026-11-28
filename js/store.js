@@ -44,6 +44,7 @@
     },
     users: [], patients: [], goals: [], materials: [], appointments: [], logs: [],
     assessments: [], referrals: [], documents: [], audit: [], messages: [], leave: [], deletionReceipts: [], reminders: [], events: [], consents: [], attachments: [], letters: [],
+    departments: [], episodes: [], devices: [], fittings: [],
     packed: {} // { 'YYYY-MM-DD': { materialId: true } }
   };
 
@@ -93,6 +94,7 @@
     s.settings.messaging = Object.assign({}, EMPTY.settings.messaging, s.settings.messaging);
     ['users', 'assessments', 'referrals', 'documents', 'audit', 'messages', 'leave', 'deletionReceipts', 'reminders', 'events', 'consents', 'attachments', 'letters'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
     Sync.ensureIds(s);
+    if (!REMOTE) Sync.migrateDepartments(s);
     s.appointments.forEach(function (a) {
       if (a.status === 'completed') a.status = 'attended';
       if (!a.reschedules) a.reschedules = [];
