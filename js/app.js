@@ -24,6 +24,9 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  /* Links that come from data or the address bar: only in-app routes (#/...), or only web links, never javascript: or data: URLs. */
+  function safeHash(h) { return typeof h === 'string' && /^#\/[^"'<>\s]*$/.test(h) ? h : ''; }
+  function safeUrl(u) { return typeof u === 'string' && /^https?:\/\//i.test(u.trim()) ? u.trim() : ''; }
   function opt(value, label, selected) {
     return '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + '>' + esc(label) + '</option>';
   }
@@ -37,8 +40,11 @@
     const params = {};
     (qs || '').split('&').filter(Boolean).forEach(function (kv) {
       const [k, v] = kv.split('=');
-      params[decodeURIComponent(k)] = decodeURIComponent(v || '');
+      try { params[decodeURIComponent(k)] = decodeURIComponent(v || ''); } catch (e) { /* malformed escape: ignore it */ }
     });
+    // Dates go straight into links and attributes, so anything but YYYY-MM-DD is dropped.
+    if (params.date && !/^\d{4}-\d{2}-\d{2}$/.test(params.date)) delete params.date;
+    if (params.next) params.next = safeHash(params.next);
     return { parts: path.split('/').filter(Boolean), params: params };
   }
   let route = location.hash || '#/schedule';
@@ -96,9 +102,9 @@
       (extra || '') + '</div>';
   }
   function tabs(baseHash, current, list) {
-    return '<nav class="tabs" role="tablist">' + list.map(function (t) {
-      return '<a role="tab" class="tab' + (t[0] === current ? ' active' : '') + '" href="' + baseHash + '?tab=' + t[0] + '"' +
-        (t[0] === current ? ' aria-selected="true"' : '') + '>' + esc(t[1]) + '</a>';
+    return '<nav class="tabs" aria-label="Sections">' + list.map(function (t) {
+      return '<a class="tab' + (t[0] === current ? ' active' : '') + '" href="' + baseHash + '?tab=' + t[0] + '"' +
+        (t[0] === current ? ' aria-current="page"' : '') + '>' + esc(t[1]) + '</a>';
     }).join('') + '</nav>';
   }
   function trendClass(t) { return t === 'up' ? 'good' : t === 'down' ? 'bad' : ''; }
@@ -428,12 +434,12 @@
       html += sorted.length ? sorted.map(function (log) {
         return '<article class="card"><div class="card-head"><strong>' + esc(L.formatDate(log.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })) + '</strong>' +
           (log.appointmentId ? '<a class="small" href="#/session/' + log.appointmentId + '?tab=log">Open</a>' : '') + '</div>' +
-          '<table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
+          '<div class="table-wrap"><table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
           log.entries.map(function (e) {
             const g = m.goals[e.goalId];
             return '<tr><td>' + esc(g ? g.title : '(deleted goal)') + (e.note ? '<div class="muted small">' + esc(e.note) + '</div>' : '') + '</td><td>' + esc(e.trials != null ? e.correct + '/' + e.trials : '') + '</td><td>' +
               esc(e.accuracy != null ? e.accuracy + '%' : '') + '</td><td>' + esc(e.cueing || '') + '</td><td>' + esc(L.PROGRESS_LABELS[e.progress] || '') + '</td></tr>';
-          }).join('') + '</tbody></table>' +
+          }).join('') + '</tbody></table></div>' +
           (log.notes ? '<p class="small"><strong>Notes:</strong> ' + esc(log.notes) + '</p>' : '') +
           (log.homework ? '<p class="small"><strong>Home practice:</strong> ' + esc(log.homework) + '</p>' : '') + '</article>';
       }).join('') : '<p class="muted">No sessions logged yet.</p>';
@@ -550,6 +556,7 @@
   /* ---------- forms in a modal ---------- */
 
   function openModal(title, body, onSubmit, onDelete) {
+    modal.setAttribute('aria-label', title);
     modal.innerHTML = '<form method="dialog" class="modal-form"><header><h2>' + esc(title) + '</h2>' +
       '<button type="button" class="btn btn-ghost" data-close aria-label="Close">✕</button></header>' +
       '<div class="modal-body">' + body + '</div><footer>' +
@@ -721,11 +728,11 @@
     const links = L.calendarLinks(item);
     const app = L.MEETING_APPS[rec.meetingApp];
     return '<div class="actions wrap online-bar">' +
-      (app && rec.meetingUrl ? '<a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="' + esc(rec.meetingUrl) + '">Join on ' + esc(app.label) + ' ↗</a>'
+      (app && safeUrl(rec.meetingUrl) ? '<a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(rec.meetingUrl)) + '">Join on ' + esc(app.label) + ' ↗</a>'
         : app ? '<span class="small muted">Online on ' + esc(app.label) + ': no join link yet.</span>' : '') +
       '<button type="button" class="btn btn-sm" data-action="ics" data-kind="' + kind + '" data-id="' + rec.id + '">Add to calendar (.ics)</button>' +
-      '<a class="btn btn-sm btn-ghost" target="_blank" rel="noopener noreferrer" href="' + esc(links.google) + '">Google Calendar ↗</a>' +
-      '<a class="btn btn-sm btn-ghost" target="_blank" rel="noopener noreferrer" href="' + esc(links.outlook) + '">Outlook / Teams ↗</a></div>';
+      '<a class="btn btn-sm btn-ghost" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(links.google)) + '">Google Calendar ↗</a>' +
+      '<a class="btn btn-sm btn-ghost" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(links.outlook)) + '">Outlook / Teams ↗</a></div>';
   }
 
   /* Everything on my own calendar from today: sessions I run, cover or observe, and meetings I'm invited to. */
@@ -832,12 +839,12 @@
   }
   function isStudentCase(p) { const u = S.user(p.assignedTo); return !!u && u.role === 'student'; }
   function docChip(d) {
-    return '<a class="doc-chip st-' + d.status + '" href="#/doc/' + d.id + '">' + esc(L.DOC_STATUS[d.status]) + '</a>';
+    return '<a class="doc-chip st-' + esc(d.status) + '" href="#/doc/' + d.id + '">' + esc(L.DOC_STATUS[d.status]) + '</a>';
   }
-  function tick(v) { return v ? '<span class="yes">✓</span>' : '<span class="no">✗</span>'; }
+  function tick(v) { return v ? '<span class="yes" role="img" aria-label="Yes">✓</span>' : '<span class="no" role="img" aria-label="No">✗</span>'; }
   // A caution (true, but worth knowing) and a neutral note (does not apply here).
-  function caution() { return '<span class="caution" aria-label="Caution">⚠</span>'; }
-  function neutral() { return '<span class="neutral" aria-label="Not needed here">–</span>'; }
+  function caution() { return '<span class="caution" role="img" aria-label="Caution">⚠</span>'; }
+  function neutral() { return '<span class="neutral" role="img" aria-label="Not needed here">–</span>'; }
   function fmtStamp(iso) {
     const d = new Date(iso);
     return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -917,7 +924,7 @@
     return '<div class="lock"><form id="unlock-form" class="card lock-card">' +
       '<h1>TJS is locked</h1><p class="muted">Patient data on this device is encrypted. Enter the passphrase to continue.</p>' +
       '<label>Passphrase<input type="password" name="pass" id="unlock-pass" autocomplete="current-password" required></label>' +
-      '<p class="form-error" id="unlock-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="unlock-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Unlock</button></div>' +
       '<p class="muted small">If the passphrase is lost, the data cannot be recovered. Restore from a backup instead.</p></form></div>';
   }
@@ -1086,7 +1093,7 @@
         const c = p.consent || {};
         return '<article class="card referral"><div class="card-head"><div><strong>' + esc(nm(p)) + '</strong> ' + caseTag(p) +
           '<div class="muted small">' + esc(p.caseCode) + (p.dob ? ' · Age ' + L.age(p.dob) : '') + ' · referred ' + esc(L.formatDate(r.at, { day: 'numeric', month: 'short' })) + ' by ' + esc(userName(r.fromId)) + '</div></div>' +
-          '<span class="badge prio-' + r.priority.toLowerCase() + '">' + esc(r.priority) + '</span></div>' +
+          '<span class="badge prio-' + esc(String(r.priority || '').toLowerCase()) + '">' + esc(r.priority) + '</span></div>' +
           '<p><strong>' + esc(a.diagnosis || '') + '</strong>' + (a.severity ? ' · ' + esc(a.severity) : '') + '</p>' +
           (a.recommendations ? '<p class="small">' + esc(a.recommendations) + (a.frequency ? ' <span class="muted">(' + esc(a.frequency) + ')</span>' : '') + '</p>' : '') +
           (r.notes ? '<p class="small note">' + esc(r.notes) + '</p>' : '') +
@@ -1249,7 +1256,7 @@
     let html = '<a class="back" href="#/cases/' + p.id + '">‹ ' + esc(pseud(p)) + '</a>' +
       '<header class="page-head"><div><h1>' + esc(L.DOC_TYPES[d.type].label) + '</h1>' +
       '<p class="muted">' + esc(pseud(p)) + ' · ' + caseTag(p) + (a ? ' · Session ' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })) : '') +
-      ' <span class="doc-chip st-' + d.status + '">' + esc(L.DOC_STATUS[d.status]) + '</span></p>' +
+      ' <span class="doc-chip st-' + esc(d.status) + '">' + esc(L.DOC_STATUS[d.status]) + '</span></p>' +
       '<p class="small muted">By ' + esc(userName(d.authorId)) + ' · Reviewer: ' + esc(userName(d.reviewerId)) + '</p></div>' +
       '<div class="head-actions">' + (p.consent && p.consent.teaching ? '<button class="btn btn-ghost" data-action="copy-doc" data-id="' + d.id + '">Copy for coursework</button>' : '<span class="small muted">No teaching consent: can\u2019t be copied out</span>') + '</div></header>' +
       '<p class="small muted privacy-note">Coursework is pseudonymised: the case code and initials only. Someone who knows the case could still recognise it, so don\'t add names, addresses or other identifiers.</p>';
@@ -1330,7 +1337,7 @@
       '<label>Sessions allotted<input type="number" name="sessions" min="1" max="100" value="' + (p.sessionsAllotted || 12) + '" required></label>' +
       '<label>Supervisor (for student clinicians)<select name="supervisor">' + st.users.filter(function (x) { return x.role === 'supervisor'; })
         .map(function (x) { return opt(x.id, x.name, x.id === me().id); }).join('') + '</select></label>' +
-      '<p class="form-error" id="allot-error" hidden></p>',
+      '<p class="form-error" role="alert" id="allot-error" hidden></p>',
       function (fd) {
         const who = S.user(fd.get('assignee'));
         const check = L.canAllot(p, who);
@@ -1358,7 +1365,7 @@
 
   /* AGPL section 13: everyone who uses the app over a network can get its source code. Section 7(b): the author credit stays visible (see NOTICE). */
   function licenceSection() {
-    const src = S.serverInfo().source || SOURCE_URL;
+    const src = safeUrl(S.serverInfo().source) || SOURCE_URL;
     return '<section class="card"><h2>Licence &amp; source code</h2>' +
       '<p><strong>TJS · Created by Meenakshi Ramesh.</strong> Copyright \u00a9 2026 Meenakshi Ramesh.</p>' +
       '<p class="small">TJS is free software under the <strong>GNU Affero General Public License v3 or later</strong> (AGPL-3.0-or-later), with additional terms under section 7. You may use, study, change and share it. ' +
@@ -1420,7 +1427,7 @@
       html += '<form id="pass-form"><p class="small">Choose a passphrase of at least 10 characters. If it is lost, the data cannot be recovered, so keep a backup.</p>' +
         '<div class="grid-2"><label>Passphrase<input type="password" name="pass" minlength="10" autocomplete="new-password" required></label>' +
         '<label>Repeat passphrase<input type="password" name="pass2" minlength="10" autocomplete="new-password" required></label></div>' +
-        '<p class="form-error" id="pass-error" hidden></p><div class="actions"><button class="btn btn-primary" type="submit">Encrypt data on this device</button></div></form>';
+        '<p class="form-error" role="alert" id="pass-error" hidden></p><div class="actions"><button class="btn btn-primary" type="submit">Encrypt data on this device</button></div></form>';
     } else {
       html += '<div class="actions wrap"><button class="btn" data-action="lock-now">Lock now</button><button class="btn btn-danger" data-action="remove-pass">Remove encryption</button></div>';
     }
@@ -1547,7 +1554,14 @@
       else { p.status = 'discharged'; p.dischargedAt = L.todayISO(); S.audit('Discharged', p.id); }
       S.save(); render();
     },
-    'remove-user': function (el) { S.remove('users', el.dataset.id); render(); },
+    'remove-user': function (el) {
+      const x = S.user(el.dataset.id);
+      if (!x) return;
+      ask('Remove ' + x.name + '\u2019s account? They will no longer be able to sign in.', 'Remove').then(function (ok) {
+        if (!ok) return;
+        S.remove('users', x.id); S.audit('Removed account', null, x.name); render(); toast(x.name + ' removed');
+      });
+    },
     'copy-audit': function () {
       if (me().role !== 'supervisor') return;
       copyText(S.state.audit.map(function (e) { return [e.at, e.user, e.action, e.target, e.detail].join('\t'); }).join('\n'));
@@ -1644,7 +1658,7 @@
         out.innerHTML = '<div class="callout ' + (pass ? 'ok' : 'warn') + '"><strong>Deletion test ' + (pass ? 'passed' : 'failed') + '</strong><ul class="plain">' +
           checks.map(function (c) { return '<li>' + tick(c[1]) + ' ' + esc(c[0]) + '</li>'; }).join('') + '</ul></div>';
       });
-    }).catch(function (e) { out.innerHTML = '<p class="form-error">The test could not run: ' + esc(e.message) + '</p>'; });
+    }).catch(function (e) { out.innerHTML = '<p class="form-error" role="alert">The test could not run: ' + esc(e.message) + '</p>'; });
   }
 
   function eraseRecord(pid, reason) {
@@ -1757,7 +1771,7 @@
       (S.isServer() ? '<p class="small muted">Connected to ' + esc(info.clinic || 'your clinic') + '\u2019s server at ' + esc(location.host) + (info.https ? '' : ' (use only inside the clinic VPN)') + '.</p>' : '') +
       '<label>Email or name<input name="login" id="login-name" autocomplete="username" required></label>' +
       '<label>Password<input type="password" name="pass" autocomplete="current-password"></label>' +
-      '<p class="form-error" id="login-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="login-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Sign in</button></div>' +
       (demo ? '<div class="demo-accounts"><p class="small"><strong>Demo accounts</strong> (password <code>' + esc(S.demoPassword) + '</code>):</p><ul class="small">' +
         accounts.map(function (u) {
@@ -1772,7 +1786,7 @@
       '<h1>Choose your password</h1><p class="muted">Welcome, ' + esc(u.name) + '. Set a password only you know before continuing.</p>' +
       '<label>New password<input type="password" name="p1" minlength="8" autocomplete="new-password" required></label>' +
       '<label>Repeat password<input type="password" name="p2" minlength="8" autocomplete="new-password" required></label>' +
-      '<p class="form-error" id="newpw-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="newpw-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Save and continue</button></div></form></div>';
   }
 
@@ -1850,7 +1864,8 @@
     if (run) {
       h += '<div class="st-row"><span class="meta-label">Attendance</span><div class="seg-toggle" role="group" aria-label="Attendance">' +
         [['attended', 'Attended'], ['missed', 'Did not attend'], ['cancelled', 'Cancelled'], ['scheduled', 'Not yet']].map(function (x) {
-          return '<button class="' + (st === x[0] || (x[0] === 'attended' && st === 'completed') ? 'on' : '') + '" data-action="attend" data-id="' + a.id + '" data-status="' + x[0] + '">' + x[1] + '</button>';
+          const on = st === x[0] || (x[0] === 'attended' && st === 'completed');
+          return '<button class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" data-action="attend" data-id="' + a.id + '" data-status="' + x[0] + '">' + x[1] + '</button>';
         }).join('') + '</div></div>';
     }
     if (a.coverBy || a.coverNeeded) {
@@ -1943,7 +1958,7 @@
         '<p class="pre">' + esc(m.body) + '</p><div class="actions wrap">' +
         (m.kind === 'invite' && mine && mine.status === 'invited' ? '<button class="btn btn-primary" data-action="invite-reply" data-appt="' + a.id + '" data-answer="accepted">Accept</button><button class="btn" data-action="invite-reply" data-appt="' + a.id + '" data-answer="declined">Decline</button>' : '') +
         (mine && mine.status !== 'invited' ? '<span class="badge">' + (mine.status === 'accepted' ? 'You accepted' : 'You declined') + '</span>' : '') +
-        (m.link && (m.kind !== 'invite' || (mine && mine.status === 'accepted')) ? '<a class="btn btn-primary" href="' + esc(m.link) + '">Open</a>' : '') +
+        (safeHash(m.link) && (m.kind !== 'invite' || (mine && mine.status === 'accepted')) ? '<a class="btn btn-primary" href="' + esc(safeHash(m.link)) + '">Open</a>' : '') +
         (m.from ? '<button class="btn" data-action="compose" data-to="' + esc(m.from) + '" data-subject="' + esc('Re: ' + m.subject) + '">Reply</button>' : '') +
         '</div></article>';
       return html;
@@ -2589,6 +2604,7 @@
     const e = S.state.events.find(function (x) { return x.id === id; });
     if (!e || !canSeeEvent(e)) return;
     const when = L.formatDate(e.date, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + L.formatTime(e.time) + '–' + L.formatTime(L.fromMinutes(L.toMinutes(e.time) + (Number(e.duration) || 30)));
+    modal.setAttribute('aria-label', e.title);
     modal.innerHTML = '<div class="modal-form"><header><h2>' + esc(e.title) + '</h2><button type="button" class="btn btn-ghost" data-close aria-label="Close">✕</button></header>' +
       '<div class="modal-body"><p>' + esc(when) + ' ' + meetingBadge(e) + '</p>' + (e.note ? '<p class="small">' + esc(e.note) + '</p>' : '') +
       '<p class="small muted">With ' + esc((e.attendees || []).map(userName).join(', ')) + '. Organised by ' + esc(userName(e.createdBy)) + '.</p>' + onlineBar(e, 'event') + '</div>' +
@@ -2672,7 +2688,7 @@
       '<p class="small muted">Use accessible mode for aphasia, dementia, low literacy or low vision. A witness then confirms that the information was explained.</p></section>';
     if (draft) html += '<div class="callout warn"><strong>' + esc(n.statusLabel) + '</strong><span>' + (S.isDemo() ? 'Fine for the demo.' : 'Have it reviewed before relying on it with patients.') + (n.status === 'draft-translation' ? ' The clinician must confirm it was explained in this language.' : '') + '</span></div>';
 
-    html += '<form id="consent-form" class="consent-form' + (access ? ' accessible' : '') + '" data-pid="' + p.id + '" data-lang="' + lang + '" data-access="' + (access ? 1 : 0) + '" data-next="' + esc(params.next || '') + '" lang="' + lang + '">';
+    html += '<form id="consent-form" class="consent-form' + (access ? ' accessible' : '') + '" data-pid="' + p.id + '" data-lang="' + lang + '" data-access="' + (access ? 1 : 0) + '" data-next="' + esc(safeHash(params.next)) + '" lang="' + lang + '">';
     html += '<section class="card"><h2>2. Who is giving consent</h2>' +
       (child ? '<p class="small muted">' + esc(nm(p)) + ' is a child: a parent or guardian gives consent. Involve the child as far as they can understand.</p>' : '') +
       '<div class="grid-2"><label>Full name<input name="giverName" required autocomplete="off" placeholder="' + esc(child ? (p.guardian || 'Parent or guardian') : nm(p)) + '"></label>' +
@@ -2710,7 +2726,7 @@
       '<div><button type="button" class="btn" data-action="otp-send">Send code</button></div></div><p class="small" id="otp-note"></p>' +
       '<label>Code they received<input name="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label></div>' +
       (draft && n.status === 'draft-translation' ? '<label class="check"><input type="checkbox" name="interpreter"> I explained this in ' + esc(C.LANGUAGES[lang].name) + ' (or an interpreter did) and checked it was understood</label>' : '') +
-      '<p class="form-error" id="consent-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="consent-error" hidden></p>' +
       '<div class="actions end"><button class="btn btn-primary" type="submit">Seal consent</button></div></section></form>';
     return html;
   }
@@ -2839,7 +2855,7 @@
     const e = S.recordConsent({ patientId: p.id, decisions: decisions, giver: { name: v('giverName'), relationship: rel, basis: v('basis'), basisRef: v('basisRef') },
       noticeVersion: C.NOTICES.current, language: form.dataset.lang, method: form.dataset.access === '1' && method !== 'thumbprint' ? method : method, accessible: form.dataset.access === '1', evidence: ev });
     lastEffects[e.id] = consentEffects(p, before);
-    go('#/consent-receipt/' + e.id + (form.dataset.next ? '?next=' + encodeURIComponent(form.dataset.next) : ''));
+    go('#/consent-receipt/' + e.id + (safeHash(form.dataset.next) ? '?next=' + encodeURIComponent(form.dataset.next) : ''));
   }
 
   function viewConsentReceipt(id, params) {
@@ -2874,7 +2890,7 @@
       '<p class="small muted">Seal <code class="hash">' + esc(e.hash) + '</code> · ledger ' + (ver.ok ? '✓ intact (' + ver.count + ' entries)' : '⚠ ' + esc(ver.problems[0])) + '</p></article>' +
       '<div class="actions wrap no-print"><button class="btn btn-primary" data-action="print">Print or save as PDF</button>' +
       '<button class="btn" data-action="copy-consent-receipt" data-id="' + e.id + '" data-text="' + esc(text) + '">Copy as text</button>' +
-      (params.next ? '<a class="btn" href="' + esc(params.next) + '">Continue ›</a>' : '') + '</div>' +
+      (safeHash(params.next) ? '<a class="btn" href="' + esc(safeHash(params.next)) + '">Continue ›</a>' : '') + '</div>' +
       '<p class="small muted no-print">Give the family a copy: print it, or copy the text into a message. Sending it to their phone directly comes with the online version.</p>';
   }
 
@@ -2978,7 +2994,7 @@
       '<div class="grid-2"><label>Your password<input type="password" name="p1" minlength="10" required autocomplete="new-password"></label><label>Repeat password<input type="password" name="p2" minlength="10" required autocomplete="new-password"></label></div>' +
       '<h2>Encrypt this device’s data</h2><p class="small">Patients can only be added once the data is encrypted. Choose a passphrase of at least 10 characters, different from your password. <strong>If it is lost, the data cannot be recovered</strong>, so keep it somewhere safe and make backups.</p>' +
       '<div class="grid-2"><label>Passphrase<input type="password" name="k1" minlength="10" required autocomplete="new-password"></label><label>Repeat passphrase<input type="password" name="k2" minlength="10" required autocomplete="new-password"></label></div>' +
-      '<p class="form-error" id="setup-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="setup-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Create clinic</button></div>' +
       '<p class="small"><button type="button" class="link" data-action="choose-workspace" data-ws="demo">Open the demo instead</button></p></form></div>';
   }
@@ -3144,9 +3160,12 @@
       const body = /^image/.test(a.type) ? '<img src="' + viewerUrl + '" alt="' + esc(a.name) + '">'
         : /^audio/.test(a.type) ? '<audio controls src="' + viewerUrl + '"></audio>'
         : /^video/.test(a.type) ? '<video controls src="' + viewerUrl + '"></video>'
-        : '<p>PDFs open in a new tab.</p><a class="btn btn-primary" href="' + viewerUrl + '" target="_blank" rel="noopener">Open PDF</a>';
+        : a.type === 'application/pdf' ? '<p>PDFs open in a new tab.</p><a class="btn btn-primary" href="' + viewerUrl + '" target="_blank" rel="noopener">Open PDF</a>'
+          // Never open other types in a tab: a blob: page runs with this app's origin.
+          : '<p>This kind of file can\u2019t be shown here. Use <strong>Save a copy</strong> to open it.</p>';
       dlg.innerHTML = '<div class="viewer"><header class="notice-head"><div><h2>' + esc(a.name) + '</h2><p class="muted small">' + esc(a.category) + ' · ' + esc(fileSize(a.size)) + '</p></div>' +
         '<button class="btn btn-ghost" data-action="viewer-close" aria-label="Close">✕</button></header><div class="viewer-body">' + body + '</div></div>';
+      dlg.setAttribute('aria-label', a.name);
       dlg.onclose = function () { dlg.innerHTML = ''; if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; } };
       dlg.onclick = function (ev) { if (ev.target === dlg) dlg.close(); };
       dlg.showModal();
@@ -3398,7 +3417,7 @@
       '<label>For appointments<select name="remDays">' + [1, 2, 3].map(function (d) { return opt(d, d === 1 ? 'Tomorrow' : 'In ' + d + ' days', Number(r.daysAhead || 1) === d); }).join('') + '</select></label></div>' +
       (m.lastReminderRun ? '<p class="small muted">Last run ' + esc(fmtStamp(m.lastReminderRun.at)) + ' for ' + esc(m.lastReminderRun.date) + ': ' + m.lastReminderRun.sent + ' sent' + (m.lastReminderRun.failed ? ', <strong>' + m.lastReminderRun.failed + ' failed</strong>' : '') + '.</p>' : '') +
       '<p class="small muted">The email says only the clinic name, day, time and link, like the SMS. It uses the server computer’s clock, so keep that computer on.</p>' +
-      '<p class="form-error" id="mail-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="mail-error" hidden></p>' +
       '<div class="actions wrap"><button class="btn btn-primary" type="submit">Save</button><button class="btn" type="button" data-action="mail-test">Send a test email to me</button>' +
       '<button class="btn" type="button" data-action="mail-reminders-now">Send reminders now</button></div>' +
       (m.demo && (m.outbox || []).length ? '<h3>Demo outbox</h3><ul class="plain small">' + m.outbox.slice(0, 10).map(function (x) {
@@ -3524,6 +3543,9 @@
       a.classList.toggle('active', a.dataset.nav === navKey);
       if (a.dataset.nav === navKey) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    // A redraw (new page, tab, saved form) can remove the focused element: keep keyboard and screen reader users in the page.
+    const fa = document.activeElement;
+    if (!modal.open && (!fa || fa === document.body || !fa.isConnected)) view.focus({ preventScroll: true });
     if (pendingNotice) { pendingNotice = false; showNotices(); }
     if (S.state.settings.autoErase && S.state.settings.lastRetentionRun !== L.todayISO() && (!S.isServer() || u.role === 'supervisor')) {
       const erased = S.runRetention();

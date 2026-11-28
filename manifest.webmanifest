@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "TJS",
   "short_name": "TJS",
   "description": "Speech diagnostics and therapy: timetable, SMART goals, materials, session logs, coursework, reminders and reports.",
@@ -61,5 +62,6 @@
         }
       ]
     }
-  }
+  },
+  "lang": "en"
 }
