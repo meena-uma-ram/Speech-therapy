@@ -847,6 +847,7 @@
   /* ---------- people, access and privacy helpers ---------- */
 
   const NAV_ROLES = {
+    overview: ['supervisor'],
     intake: ['admin', 'supervisor'],
     dept: ['supervisor', 'therapist', 'student', 'diagnostician'],
     schedule: ['supervisor', 'therapist', 'student'],
@@ -3755,8 +3756,8 @@
     });
     let html = '<header class="page-head"><div><p class="eyebrow">Front desk</p><h1>Intake</h1><p class="muted">Register patients and send them to the right department</p></div>' +
       '<button class="btn btn-primary" data-action="new-intake">+ Register patient</button></header>';
-    html += '<section class="stat-grid">' + counts.map(function (c) {
-      return '<div class="stat"><span class="stat-label">' + esc(c.d.name) + '</span><span class="stat-value">' + c.active + '</span><span class="stat-sub">in care · ' + c.waiting + ' to allot · ' + c.referred + ' referred</span></div>';
+    html += '<section class="kpi-grid">' + counts.map(function (c) {
+      return '<div class="kpi"><span class="kpi-label">' + esc(c.d.name) + '</span><span class="kpi-value">' + c.active + '</span><span class="kpi-sub">in care · ' + c.waiting + ' to allot · ' + c.referred + ' referred</span></div>';
     }).join('') + '</section>';
     if (!recent.length) return html + '<div class="empty"><p>No patients registered yet.</p></div>';
     return html + '<section class="card"><h2>Recently registered</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Patient</th><th>Registered</th><th>Departments</th><th></th></tr></thead><tbody>' +
@@ -4246,6 +4247,69 @@
     }, function (e) { toast(e.status ? e.message : 'The bridge is not running on this PC.'); });
   });
 
+  /* ---------- Overview: the organisation (or one department) at a glance ---------- */
+  function viewOverview() {
+    const u = me(), st = S.state, today = L.todayISO(), weekEnd = L.addDays(today, 6);
+    const depts = deptsIManage();
+    const ids = depts.map(function (d) { return d.id; });
+    const lead = L.isOrgLead(u);
+    const eps = st.episodes.filter(function (e) { return ids.indexOf(e.deptId) >= 0; });
+    const inCare = eps.filter(function (e) { return e.status === 'active'; });
+    const waiting = eps.filter(function (e) { return e.status === 'waiting'; });
+    const refsIn = st.referrals.filter(function (r) { return r.status === 'pending' && (r.toDeptId ? ids.indexOf(r.toDeptId) >= 0 : lead || ids.indexOf('dep_slt') >= 0); });
+    const pm = S.byId(st.patients);
+    const apptDept = function (a) { if (a.deptId) return a.deptId; const p = pm[a.patientId]; return p && p.status === 'active' ? (S.departments().find(function (d) { return d.discipline === 'slp'; }) || {}).id : ''; };
+    const appts = st.appointments.filter(function (a) { return a.status !== 'cancelled' && !a.busy && (lead || ids.indexOf(apptDept(a)) >= 0); });
+    const todays = appts.filter(function (a) { return a.date === today; });
+    const devices = st.devices.filter(function (d) { return lead || ids.indexOf(d.deptId) >= 0 || eps.some(function (e) { return e.patientId === d.patientId; }); });
+    const devAlerts = devices.map(function (d) { return { d: d, a: L.deviceAlerts(d, st.fittings, today) }; }).filter(function (x) { return x.a.length; });
+    const drafts = st.evaluations.filter(function (ev) { return ev.status === 'draft' && ids.indexOf(ev.deptId) >= 0; });
+    const cover = st.appointments.filter(function (a) { return a.coverNeeded && a.date >= today; });
+    const kpi = function (label, value, sub, href, alert) {
+      return '<a class="kpi' + (alert ? ' alert' : '') + '" href="' + href + '"><span class="kpi-label">' + esc(label) + '</span><span class="kpi-value">' + value + '</span><span class="kpi-sub">' + esc(sub) + '</span></a>';
+    };
+    let html = '<header class="page-head"><div><p class="eyebrow">' + esc(lead ? 'Organisation' : depts[0] ? depts[0].name : '') + ' · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p>' +
+      '<h1>Overview</h1><p class="muted">' + (lead ? depts.length + ' departments' : 'Your department') + ' · ' + esc(u.name) + '</p></div>' +
+      '<div class="head-actions"><a class="btn" href="#/intake">Intake</a><a class="btn btn-primary" href="#/dept?tab=in">Referrals</a></div></header>';
+    html += '<section class="kpi-grid">' +
+      kpi('In care', inCare.length, 'patients across ' + depts.length + ' department' + (depts.length === 1 ? '' : 's'), '#/dept?tab=care') +
+      kpi('Today', todays.length, 'session' + (todays.length === 1 ? '' : 's') + ' booked', '#/team') +
+      kpi('Referrals waiting', refsIn.length, 'to accept or allot', refsIn.some(function (r) { return r.toDeptId; }) ? '#/dept?tab=in' : '#/cases?tab=allot', refsIn.length > 0) +
+      kpi('To allot', waiting.length, 'accepted, no clinician yet', '#/dept?tab=allot', waiting.length > 0) +
+      kpi('Devices to review', devAlerts.length, 'warranty or overdue review', '#/patients', devAlerts.length > 0) +
+      kpi('Needs cover', cover.length, 'upcoming sessions', '#/leave', cover.length > 0) + '</section>';
+    const max = Math.max.apply(null, depts.map(function (d) { return eps.filter(function (e) { return e.deptId === d.id && e.status === 'active'; }).length; }).concat([1]));
+    html += '<div class="overview-grid"><section class="card"><h2>Departments</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Department</th><th>Staff</th><th>In care</th><th></th><th>To allot</th><th>Referrals</th><th>This week</th></tr></thead><tbody>' +
+      depts.map(function (d) {
+        const de = eps.filter(function (e) { return e.deptId === d.id; });
+        const care = de.filter(function (e) { return e.status === 'active'; }).length;
+        const ins = st.referrals.filter(function (r) { return r.status === 'pending' && r.toDeptId === d.id; }).length + (d.discipline === 'slp' ? st.referrals.filter(function (r) { return r.status === 'pending' && !r.toDeptId; }).length : 0);
+        const week = appts.filter(function (a) { return apptDept(a) === d.id && a.date >= today && a.date <= weekEnd; }).length;
+        return '<tr><td><a href="#/dept?dept=' + d.id + '&tab=' + (isSpeechDept(d) ? 'in' : 'care') + '"><strong>' + esc(d.name) + '</strong></a><div class="muted small">' + esc(deptLabel(d)) + '</div></td>' +
+          '<td>' + st.users.filter(function (x) { return x.deptId === d.id; }).length + '</td><td>' + care + '</td><td><div class="bar" aria-hidden="true"><span style="width:' + Math.round(care / max * 100) + '%"></span></div></td>' +
+          '<td>' + de.filter(function (e) { return e.status === 'waiting'; }).length + '</td><td>' + (ins ? '<span class="badge badge-warn">' + ins + '</span>' : '0') + '</td><td>' + week + '</td></tr>';
+      }).join('') + '</tbody></table></div></section>';
+    const attention = [];
+    refsIn.slice().sort(function (a, b) { return PRIORITY.indexOf(b.priority) - PRIORITY.indexOf(a.priority) || a.at.localeCompare(b.at); }).slice(0, 5).forEach(function (r) {
+      const p = pm[r.patientId];
+      attention.push('<li>' + prioBadge(r.priority) + ' <a href="' + (r.toDeptId ? '#/dept?dept=' + r.toDeptId + '&tab=in' : '#/cases?tab=allot') + '">' + esc(p ? pseud(p) : '—') + '</a> → ' + esc(r.toDeptId ? deptName(r.toDeptId) : 'Speech therapy') +
+        '<div class="muted small">' + esc(r.reason || r.notes || '') + ' · since ' + esc(L.formatDate(r.at, { day: 'numeric', month: 'short' })) + '</div></li>');
+    });
+    devAlerts.slice(0, 4).forEach(function (x) {
+      const p = pm[x.d.patientId];
+      attention.push('<li><a href="#/patients/' + x.d.patientId + '?tab=devices">' + esc(deviceTitle(x.d)) + '</a> · ' + esc(p ? pseud(p) : '') + '<div class="muted small">' + esc(x.a.join(' · ')) + '</div></li>');
+    });
+    if (drafts.length) attention.push('<li>' + drafts.length + ' evaluation' + (drafts.length === 1 ? '' : 's') + ' still in draft</li>');
+    html += '<div class="stack"><section class="card"><h2>Needs attention</h2>' + (attention.length ? '<ul class="feed">' + attention.join('') + '</ul>' : '<p class="muted small">Nothing waiting. All referrals answered and devices reviewed.</p>') + '</section>';
+    if (lead) {
+      const recent = st.audit.slice(-8).reverse();
+      html += '<section class="card"><h2>Recent activity</h2>' + (recent.length ? '<ul class="feed">' + recent.map(function (e) {
+        return '<li>' + esc(e.action) + (e.detail ? ' <span class="muted">' + esc(e.detail) + '</span>' : '') + '<div class="muted small">' + esc(e.user || '') + ' · ' + esc(fmtStamp(e.at)) + '</div></li>';
+      }).join('') + '</ul>' : '<p class="muted small">No activity yet.</p>') + '</section>';
+    }
+    return html + '</div></div>';
+  }
+
   /* ---------- router ---------- */
 
   function render() {
@@ -4281,7 +4345,7 @@
     const r = parseHash();
     let section = r.parts[0];
     if (section === 'settings') section = 'privacy';
-    if (!section) section = u.role === 'admin' ? 'intake' : u.role === 'diagnostician' && isSpeechDept(S.dept(u.deptId) || S.dept('dep_dx')) ? 'diagnostics' : seesDeptView(u) && u.role !== 'supervisor' ? 'dept' : 'schedule';
+    if (!section) section = u.role === 'admin' ? 'intake' : u.role === 'diagnostician' && isSpeechDept(S.dept(u.deptId) || S.dept('dep_dx')) ? 'diagnostics' : seesDeptView(u) && u.role !== 'supervisor' ? 'dept' : u.role === 'supervisor' ? 'overview' : 'schedule';
     bar.innerHTML = (S.isDemo() ? demoBanner() : '') + rolebar();
     document.querySelectorAll('.nav a').forEach(function (a) {
       a.hidden = !navAllowed(a.dataset.nav, u);
@@ -4293,6 +4357,7 @@
     let html;
     if (NAV_ROLES[section] && !navAllowed(section, u)) html = noAccess();
     else if (section === 'intake') html = viewIntake(r.params);
+    else if (section === 'overview') html = viewOverview();
     else if (section === 'dept') html = viewDept(r.params);
     else if (section === 'eval') html = viewEval(r.parts[1]);
     else if (section === 'diagnostics') html = viewDiagnostics(r.params);

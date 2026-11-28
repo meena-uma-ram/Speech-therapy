@@ -646,11 +646,6 @@ code.hash { word-break: break-all; font-size: .75rem; }
 .dept-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 14px; }
 .dept-strip-label { font-size: .78rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
 .dept-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: .9rem; }
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin: 0 0 16px; }
-.stat { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-.stat-label { font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.stat-value { font-size: 1.8rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.stat-sub { font-size: .85rem; color: var(--muted); }
 .intake-route { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0; }
 .intake-route legend { font-weight: 600; padding: 0 4px; }
 
@@ -699,6 +694,179 @@ code.hash { word-break: break-all; font-size: .75rem; }
 .inline-form label { flex: 0 1 18rem; }
 .bridge details { margin-top: 8px; }
 
+/* =====================================================================
+ * Executive theme: deep navy rail, warm ivory page, serif headings, one restrained gold accent.
+ * This layer comes last and only overrides tokens and the shell; components above keep their structure.
+ * ===================================================================== */
+:root {
+  --bg: #f5f3ee;
+  --surface: #ffffff;
+  --surface-2: #faf9f6;
+  --text: #16202c;
+  --muted: #5d6776;
+  --border: #e4dfd5;
+  --border-strong: #d3ccbf;
+  --primary: #1f3a5f;
+  --primary-ink: #ffffff;
+  --primary-soft: #e8eef6;
+  --accent: #a8823f;
+  --accent-soft: #f5eddc;
+  --good: #23704b; --good-soft: #e3f1e9;
+  --bad: #a83a2c; --bad-soft: #f8e6e2;
+  --info: #3d4fa0; --info-soft: #e9ebf8;
+  --warn: #8a5a0b; --warn-soft: #f8edd6;
+  --rail: #13213a; --rail-2: #1b2c49; --rail-text: #c9d3e3; --rail-muted: #8796ad;
+  --overlay: rgba(10, 18, 30, .5);
+  --radius: 12px;
+  --shadow: 0 1px 2px rgba(22, 32, 44, .04), 0 4px 16px rgba(22, 32, 44, .04);
+  --shadow-lg: 0 12px 40px rgba(22, 32, 44, .16);
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-body: "Atkinson Hyperlegible", -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e141d; --surface: #151d29; --surface-2: #19222f; --text: #e7ebf1; --muted: #9ba6b6; --border: #263244; --border-strong: #33415a;
+    --primary: #93b4e3; --primary-ink: #0d1726; --primary-soft: #1c2a40; --accent: #d6b47a; --accent-soft: #33291a;
+    --good: #67cf9b; --good-soft: #15301f; --bad: #f08a78; --bad-soft: #3a1f1a; --info: #a9b5f2; --info-soft: #252a46; --warn: #e9bd6a; --warn-soft: #382a13;
+    --rail: #0a101a; --rail-2: #142034; --rail-text: #c3cddc; --rail-muted: #7e8ca2;
+    --shadow: none; --shadow-lg: 0 12px 40px rgba(0, 0, 0, .5);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e141d; --surface: #151d29; --surface-2: #19222f; --text: #e7ebf1; --muted: #9ba6b6; --border: #263244; --border-strong: #33415a;
+  --primary: #93b4e3; --primary-ink: #0d1726; --primary-soft: #1c2a40; --accent: #d6b47a; --accent-soft: #33291a;
+  --good: #67cf9b; --good-soft: #15301f; --bad: #f08a78; --bad-soft: #3a1f1a; --info: #a9b5f2; --info-soft: #252a46; --warn: #e9bd6a; --warn-soft: #382a13;
+  --rail: #0a101a; --rail-2: #142034; --rail-text: #c3cddc; --rail-muted: #7e8ca2;
+  --shadow: none; --shadow-lg: 0 12px 40px rgba(0, 0, 0, .5);
+}
+
+body { font-size: 15px; background: var(--bg); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { font-family: var(--font-display); letter-spacing: 0; }
+h1 { font-size: 2rem; font-weight: 600; line-height: 1.12; }
+h2 { font-size: 1.2rem; font-weight: 600; }
+.eyebrow { color: var(--accent); letter-spacing: .12em; font-size: .72rem; }
+
+/* rail */
+.sidebar { width: 236px; background: var(--rail); border-right: 0; padding: 22px 14px; color: var(--rail-text); }
+.brand { color: #fff; font-size: 1.45rem; font-weight: 600; letter-spacing: .02em; padding: 2px 10px 22px; border-bottom: 1px solid rgba(255, 255, 255, .08); margin-bottom: 14px; }
+.brand svg { width: 26px; height: 26px; stroke: var(--accent); }
+.brand::after { content: "Clinical workspace"; display: block; font-family: var(--font-body); font-size: .68rem; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--rail-muted); }
+.brand { flex-wrap: wrap; }
+.brand::after { flex-basis: 100%; margin-top: 2px; }
+.nav { gap: 1px; }
+.nav a { color: var(--rail-text); padding: 9px 12px; border-radius: 8px; font-size: .93rem; position: relative; }
+.nav a svg { stroke: var(--rail-muted); }
+.nav a:hover { background: var(--rail-2); color: #fff; }
+.nav a:hover svg { stroke: #fff; }
+.nav a.active { background: var(--rail-2); color: #fff; font-weight: 600; }
+.nav a.active svg { stroke: var(--accent); }
+.nav a.active::before { content: ""; position: absolute; left: -14px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.nav-count { background: var(--accent); color: #1a1408; }
+.nav a:focus-visible { outline-color: var(--accent); }
+
+/* top bar */
+.rolebar { background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: none; padding-block: 10px; }
+.rb-dept { color: var(--accent); letter-spacing: .12em; }
+.rb-link { border-color: var(--border); background: var(--surface-2); font-size: .85rem; }
+.rb-link:hover { border-color: var(--primary); }
+.rb-btn { border-color: var(--border); background: var(--surface); font-size: .85rem; }
+.rb-me strong { font-weight: 600; }
+
+/* main column */
+main { max-width: 1140px; padding-block: 34px 48px; }
+.page-head { align-items: flex-end; padding-bottom: 18px; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
+.page-head > div:first-child > .muted { margin-top: 6px; }
+.back { font-size: .85rem; letter-spacing: .02em; }
+.credit { color: var(--muted); }
+
+/* surfaces */
+.card, .list, .empty, .appt, .summary > *, .checklist { border-radius: var(--radius); border-color: var(--border); }
+.card { padding: 18px 20px; box-shadow: var(--shadow); }
+.card h2 + .small, .card h2 + p { margin-top: 4px; }
+.list { box-shadow: var(--shadow); }
+.row { padding: 13px 18px; }
+a.row:hover { background: var(--surface-2); }
+.empty { background: var(--surface-2); border-style: dashed; border-color: var(--border-strong); }
+
+/* buttons */
+.btn { border-radius: 8px; font-weight: 600; font-size: .9rem; border-color: var(--border-strong); letter-spacing: .01em; }
+.btn:hover { border-color: var(--primary); }
+.btn-primary { background: var(--primary); border-color: var(--primary); box-shadow: 0 1px 0 rgba(0, 0, 0, .06); }
+.btn-primary:hover { filter: none; background: color-mix(in srgb, var(--primary) 88%, #000); }
+.btn-ghost { border-color: transparent; color: var(--primary); }
+.btn-ghost:hover { background: var(--primary-soft); border-color: transparent; }
+
+/* tabs */
+.tabs { gap: 2px; border-bottom-color: var(--border); margin-bottom: 20px; }
+.tab { padding: 10px 14px; font-weight: 600; font-size: .9rem; }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); }
+
+/* tables */
+.tbl th { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; background: var(--surface-2); }
+.tbl td { border-bottom-color: var(--border); }
+.table-wrap { border-radius: var(--radius); border-color: var(--border); background: var(--surface); }
+.table-wrap .tbl tbody tr:hover td { background: var(--surface-2); }
+.table-wrap .tbl tbody tr:last-child td { border-bottom: 0; }
+
+/* badges & chips */
+.badge { font-size: .7rem; letter-spacing: .02em; padding: 2px 9px; }
+.chip { background: var(--accent-soft); color: var(--warn); border-radius: 99px; }
+
+/* forms */
+input, select, textarea { border-radius: 8px; border-color: var(--border-strong); background: var(--surface); }
+input:focus, select:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--primary) 35%, transparent); outline-offset: 0; border-color: var(--primary); }
+label { color: var(--text); }
+dialog { border-radius: 16px; box-shadow: var(--shadow-lg); }
+.dept-chip { background: var(--surface); border-color: var(--border-strong); }
+.dept-strip-label { color: var(--accent); }
+
+/* KPI tiles (Overview, Intake) */
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin: 0 0 22px; }
+.kpi { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); position: relative; overflow: hidden; color: var(--text); }
+.kpi::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--accent); opacity: .8; }
+a.kpi:hover { text-decoration: none; border-color: var(--primary); }
+.kpi-label { font-size: .7rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.kpi-value { font-family: var(--font-display); font-size: 2.1rem; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums lining-nums; }
+.kpi-sub { font-size: .83rem; color: var(--muted); }
+.kpi.alert::before { background: var(--warn); opacity: 1; }
+
+/* Overview */
+.overview-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.overview-grid .card { margin: 0; }
+.bar { height: 6px; border-radius: 99px; background: var(--primary-soft); overflow: hidden; min-width: 60px; }
+.bar > span { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
+.feed { list-style: none; margin: 0; padding: 0; }
+.feed li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: .9rem; }
+.feed li:last-child { border-bottom: 0; }
+@media (max-width: 900px) { .overview-grid { grid-template-columns: 1fr; } }
+
+/* phones: the rail becomes a dark bottom bar */
+@media (max-width: 760px) {
+  .sidebar { background: var(--rail); border-top: 0; padding-top: 6px; }
+  .nav { overflow-x: auto; justify-content: flex-start; gap: 0; }
+  .nav a { min-width: 64px; color: var(--rail-text); }
+  .nav a.active::before { left: 18px; right: 18px; top: -6px; bottom: auto; width: auto; height: 3px; border-radius: 0 0 3px 3px; }
+  main { padding-block: 20px 28px; }
+  h1 { font-size: 1.55rem; }
+  .page-head { padding-bottom: 12px; margin-bottom: 14px; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi-value { font-size: 1.6rem; }
+}
+@media print { .kpi::before { display: none; } .page-head { border-bottom: 0; } }
+.stack { display: flex; flex-direction: column; gap: 18px; }
+.kpi-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.overview-grid .tbl th { white-space: nowrap; }
+.page-head .head-actions .btn-ghost { border-color: var(--border-strong); background: var(--surface); }
+.page-head .head-actions .btn-ghost:hover { border-color: var(--primary); background: var(--surface); }
+@media (max-width: 760px) {
+  .sidebar { width: auto; height: auto; }
+  .rolebar { flex-wrap: nowrap; flex-direction: column; align-items: stretch; gap: 6px; }
+  .rb-left, .rb-right { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .rb-left::-webkit-scrollbar, .rb-right::-webkit-scrollbar { display: none; }
+  .rb-link, .rb-btn, .rb-me { flex-shrink: 0; }
+  .demo-banner { font-size: .82rem; }
+}
+
 </style>
 </head>
 <body>
@@ -708,6 +876,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 10.5h.01M12 10.5h.01M16 10.5h.01"/></svg> TJS</div>
       <nav class="nav" aria-label="Main">
         <a href="#/inbox" data-nav="inbox"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/></svg> Inbox <span class="nav-count" hidden></span></a>
+        <a href="#/overview" data-nav="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg> Overview</a>
         <a href="#/intake" data-nav="intake"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v6H4z"/><path d="M4 14h7v6H4zM15 14h5v6h-5z"/><path d="M12 10v4"/></svg> Intake</a>
         <a href="#/dept" data-nav="dept"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6M9 11h.01M15 11h.01"/></svg> Department</a>
         <a href="#/schedule" data-nav="schedule"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg> Schedule</a>
@@ -4936,6 +5105,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
   /* ---------- people, access and privacy helpers ---------- */
 
   const NAV_ROLES = {
+    overview: ['supervisor'],
     intake: ['admin', 'supervisor'],
     dept: ['supervisor', 'therapist', 'student', 'diagnostician'],
     schedule: ['supervisor', 'therapist', 'student'],
@@ -7844,8 +8014,8 @@ code.hash { word-break: break-all; font-size: .75rem; }
     });
     let html = '<header class="page-head"><div><p class="eyebrow">Front desk</p><h1>Intake</h1><p class="muted">Register patients and send them to the right department</p></div>' +
       '<button class="btn btn-primary" data-action="new-intake">+ Register patient</button></header>';
-    html += '<section class="stat-grid">' + counts.map(function (c) {
-      return '<div class="stat"><span class="stat-label">' + esc(c.d.name) + '</span><span class="stat-value">' + c.active + '</span><span class="stat-sub">in care · ' + c.waiting + ' to allot · ' + c.referred + ' referred</span></div>';
+    html += '<section class="kpi-grid">' + counts.map(function (c) {
+      return '<div class="kpi"><span class="kpi-label">' + esc(c.d.name) + '</span><span class="kpi-value">' + c.active + '</span><span class="kpi-sub">in care · ' + c.waiting + ' to allot · ' + c.referred + ' referred</span></div>';
     }).join('') + '</section>';
     if (!recent.length) return html + '<div class="empty"><p>No patients registered yet.</p></div>';
     return html + '<section class="card"><h2>Recently registered</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Patient</th><th>Registered</th><th>Departments</th><th></th></tr></thead><tbody>' +
@@ -8335,6 +8505,69 @@ code.hash { word-break: break-all; font-size: .75rem; }
     }, function (e) { toast(e.status ? e.message : 'The bridge is not running on this PC.'); });
   });
 
+  /* ---------- Overview: the organisation (or one department) at a glance ---------- */
+  function viewOverview() {
+    const u = me(), st = S.state, today = L.todayISO(), weekEnd = L.addDays(today, 6);
+    const depts = deptsIManage();
+    const ids = depts.map(function (d) { return d.id; });
+    const lead = L.isOrgLead(u);
+    const eps = st.episodes.filter(function (e) { return ids.indexOf(e.deptId) >= 0; });
+    const inCare = eps.filter(function (e) { return e.status === 'active'; });
+    const waiting = eps.filter(function (e) { return e.status === 'waiting'; });
+    const refsIn = st.referrals.filter(function (r) { return r.status === 'pending' && (r.toDeptId ? ids.indexOf(r.toDeptId) >= 0 : lead || ids.indexOf('dep_slt') >= 0); });
+    const pm = S.byId(st.patients);
+    const apptDept = function (a) { if (a.deptId) return a.deptId; const p = pm[a.patientId]; return p && p.status === 'active' ? (S.departments().find(function (d) { return d.discipline === 'slp'; }) || {}).id : ''; };
+    const appts = st.appointments.filter(function (a) { return a.status !== 'cancelled' && !a.busy && (lead || ids.indexOf(apptDept(a)) >= 0); });
+    const todays = appts.filter(function (a) { return a.date === today; });
+    const devices = st.devices.filter(function (d) { return lead || ids.indexOf(d.deptId) >= 0 || eps.some(function (e) { return e.patientId === d.patientId; }); });
+    const devAlerts = devices.map(function (d) { return { d: d, a: L.deviceAlerts(d, st.fittings, today) }; }).filter(function (x) { return x.a.length; });
+    const drafts = st.evaluations.filter(function (ev) { return ev.status === 'draft' && ids.indexOf(ev.deptId) >= 0; });
+    const cover = st.appointments.filter(function (a) { return a.coverNeeded && a.date >= today; });
+    const kpi = function (label, value, sub, href, alert) {
+      return '<a class="kpi' + (alert ? ' alert' : '') + '" href="' + href + '"><span class="kpi-label">' + esc(label) + '</span><span class="kpi-value">' + value + '</span><span class="kpi-sub">' + esc(sub) + '</span></a>';
+    };
+    let html = '<header class="page-head"><div><p class="eyebrow">' + esc(lead ? 'Organisation' : depts[0] ? depts[0].name : '') + ' · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p>' +
+      '<h1>Overview</h1><p class="muted">' + (lead ? depts.length + ' departments' : 'Your department') + ' · ' + esc(u.name) + '</p></div>' +
+      '<div class="head-actions"><a class="btn" href="#/intake">Intake</a><a class="btn btn-primary" href="#/dept?tab=in">Referrals</a></div></header>';
+    html += '<section class="kpi-grid">' +
+      kpi('In care', inCare.length, 'patients across ' + depts.length + ' department' + (depts.length === 1 ? '' : 's'), '#/dept?tab=care') +
+      kpi('Today', todays.length, 'session' + (todays.length === 1 ? '' : 's') + ' booked', '#/team') +
+      kpi('Referrals waiting', refsIn.length, 'to accept or allot', refsIn.some(function (r) { return r.toDeptId; }) ? '#/dept?tab=in' : '#/cases?tab=allot', refsIn.length > 0) +
+      kpi('To allot', waiting.length, 'accepted, no clinician yet', '#/dept?tab=allot', waiting.length > 0) +
+      kpi('Devices to review', devAlerts.length, 'warranty or overdue review', '#/patients', devAlerts.length > 0) +
+      kpi('Needs cover', cover.length, 'upcoming sessions', '#/leave', cover.length > 0) + '</section>';
+    const max = Math.max.apply(null, depts.map(function (d) { return eps.filter(function (e) { return e.deptId === d.id && e.status === 'active'; }).length; }).concat([1]));
+    html += '<div class="overview-grid"><section class="card"><h2>Departments</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Department</th><th>Staff</th><th>In care</th><th></th><th>To allot</th><th>Referrals</th><th>This week</th></tr></thead><tbody>' +
+      depts.map(function (d) {
+        const de = eps.filter(function (e) { return e.deptId === d.id; });
+        const care = de.filter(function (e) { return e.status === 'active'; }).length;
+        const ins = st.referrals.filter(function (r) { return r.status === 'pending' && r.toDeptId === d.id; }).length + (d.discipline === 'slp' ? st.referrals.filter(function (r) { return r.status === 'pending' && !r.toDeptId; }).length : 0);
+        const week = appts.filter(function (a) { return apptDept(a) === d.id && a.date >= today && a.date <= weekEnd; }).length;
+        return '<tr><td><a href="#/dept?dept=' + d.id + '&tab=' + (isSpeechDept(d) ? 'in' : 'care') + '"><strong>' + esc(d.name) + '</strong></a><div class="muted small">' + esc(deptLabel(d)) + '</div></td>' +
+          '<td>' + st.users.filter(function (x) { return x.deptId === d.id; }).length + '</td><td>' + care + '</td><td><div class="bar" aria-hidden="true"><span style="width:' + Math.round(care / max * 100) + '%"></span></div></td>' +
+          '<td>' + de.filter(function (e) { return e.status === 'waiting'; }).length + '</td><td>' + (ins ? '<span class="badge badge-warn">' + ins + '</span>' : '0') + '</td><td>' + week + '</td></tr>';
+      }).join('') + '</tbody></table></div></section>';
+    const attention = [];
+    refsIn.slice().sort(function (a, b) { return PRIORITY.indexOf(b.priority) - PRIORITY.indexOf(a.priority) || a.at.localeCompare(b.at); }).slice(0, 5).forEach(function (r) {
+      const p = pm[r.patientId];
+      attention.push('<li>' + prioBadge(r.priority) + ' <a href="' + (r.toDeptId ? '#/dept?dept=' + r.toDeptId + '&tab=in' : '#/cases?tab=allot') + '">' + esc(p ? pseud(p) : '—') + '</a> → ' + esc(r.toDeptId ? deptName(r.toDeptId) : 'Speech therapy') +
+        '<div class="muted small">' + esc(r.reason || r.notes || '') + ' · since ' + esc(L.formatDate(r.at, { day: 'numeric', month: 'short' })) + '</div></li>');
+    });
+    devAlerts.slice(0, 4).forEach(function (x) {
+      const p = pm[x.d.patientId];
+      attention.push('<li><a href="#/patients/' + x.d.patientId + '?tab=devices">' + esc(deviceTitle(x.d)) + '</a> · ' + esc(p ? pseud(p) : '') + '<div class="muted small">' + esc(x.a.join(' · ')) + '</div></li>');
+    });
+    if (drafts.length) attention.push('<li>' + drafts.length + ' evaluation' + (drafts.length === 1 ? '' : 's') + ' still in draft</li>');
+    html += '<div class="stack"><section class="card"><h2>Needs attention</h2>' + (attention.length ? '<ul class="feed">' + attention.join('') + '</ul>' : '<p class="muted small">Nothing waiting. All referrals answered and devices reviewed.</p>') + '</section>';
+    if (lead) {
+      const recent = st.audit.slice(-8).reverse();
+      html += '<section class="card"><h2>Recent activity</h2>' + (recent.length ? '<ul class="feed">' + recent.map(function (e) {
+        return '<li>' + esc(e.action) + (e.detail ? ' <span class="muted">' + esc(e.detail) + '</span>' : '') + '<div class="muted small">' + esc(e.user || '') + ' · ' + esc(fmtStamp(e.at)) + '</div></li>';
+      }).join('') + '</ul>' : '<p class="muted small">No activity yet.</p>') + '</section>';
+    }
+    return html + '</div></div>';
+  }
+
   /* ---------- router ---------- */
 
   function render() {
@@ -8370,7 +8603,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const r = parseHash();
     let section = r.parts[0];
     if (section === 'settings') section = 'privacy';
-    if (!section) section = u.role === 'admin' ? 'intake' : u.role === 'diagnostician' && isSpeechDept(S.dept(u.deptId) || S.dept('dep_dx')) ? 'diagnostics' : seesDeptView(u) && u.role !== 'supervisor' ? 'dept' : 'schedule';
+    if (!section) section = u.role === 'admin' ? 'intake' : u.role === 'diagnostician' && isSpeechDept(S.dept(u.deptId) || S.dept('dep_dx')) ? 'diagnostics' : seesDeptView(u) && u.role !== 'supervisor' ? 'dept' : u.role === 'supervisor' ? 'overview' : 'schedule';
     bar.innerHTML = (S.isDemo() ? demoBanner() : '') + rolebar();
     document.querySelectorAll('.nav a').forEach(function (a) {
       a.hidden = !navAllowed(a.dataset.nav, u);
@@ -8382,6 +8615,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     let html;
     if (NAV_ROLES[section] && !navAllowed(section, u)) html = noAccess();
     else if (section === 'intake') html = viewIntake(r.params);
+    else if (section === 'overview') html = viewOverview();
     else if (section === 'dept') html = viewDept(r.params);
     else if (section === 'eval') html = viewEval(r.parts[1]);
     else if (section === 'diagnostics') html = viewDiagnostics(r.params);
