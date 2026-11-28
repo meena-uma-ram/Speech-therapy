@@ -24,7 +24,7 @@ So you can always show TJS to people with a full, realistic demo, and your clini
 
 Consent has its own page (**Patient → Details & consent → Record consent**), and new patients go straight to it after registration.
 
-1. **Language and format:** English, Tamil, Hindi, Malayalam or Kannada; **accessible mode** (pictures, simple sentences, larger text, read aloud, a witness) for aphasia, dementia, low literacy or low vision.
+1. **Language and format:** English, Tamil, Hindi, Malayalam or Kannada (Swedish and English for Swedish clinics); **accessible mode** (pictures, simple sentences, larger text, read aloud, a witness) for aphasia, dementia, low literacy or low vision.
 2. **Who consents:** the patient, a parent, a guardian, or a legal guardian / nominated representative of an adult, with the **legal basis** and a reference.
 3. **Answers per purpose, nothing pre-ticked.** Consent to *assessment and therapy* (clinical) is separate from each use of data: keeping records, supervised students, reports to the family, reminders, pseudonymised teaching use.
 4. **Their consent, given by them:** signature on screen, a photo of a signed paper form, or a thumbprint with a witness. The clinician never answers for them.
@@ -33,7 +33,7 @@ Consent has its own page (**Patient → Details & consent → Record consent**),
 
 **Withdrawal** is per purpose and takes effect at once: no students → the case comes off the student and goes back to *To allot*, students are removed as observers; no treatment → upcoming sessions are cancelled; no reminders → reminders stop; no teaching → coursework can't be copied out; no records → the supervisor is asked to review for erasure. **Ask again** is flagged when a child turns 18, the guardian changes, a new purpose is added, the notice changes, or consent predates the ledger (*Cases → Consent to ask again*).
 
-The notice text is versioned. **English is a draft for clinical and legal review; the other four languages are draft translations** that must be checked by a qualified translator. The app says so, and asks the clinician to confirm the notice was explained.
+The notice text is versioned. **English is a draft for clinical and legal review; the other languages are draft translations** that must be checked by a qualified translator. The app says so, and asks the clinician to confirm the notice was explained.
 
 ## Files: scanned reports, letters, photos, voice notes
 
@@ -43,7 +43,7 @@ Each patient has a **Files** tab. Add scanned reports, referral letters, audiogr
 - **From WhatsApp on Android:** install TJS as an app, then in WhatsApp press and hold the photo, PDF or voice note → **Share → TJS**. It lands in **Files to file** (top bar and Inbox), where you choose the patient. On iPhone: *Share → Save to Files*, then *Choose files*.
 - Files are **encrypted** with the patient's own key (on the clinic server: encrypted on the server's disk), shown only to people who can see that patient, included in backups, and **erased with the patient**.
 - *Open* shows photos, plays audio and video, and opens PDFs in a new tab. *Save a copy* writes an unencrypted copy: delete it when done.
-- **Automatic intake** from the clinic's own email address or WhatsApp Business number needs the online version (see docs/BACKEND-PLAN.md).
+- **Automatic intake** from the clinic's own email address or WhatsApp Business number needs the online version (see [docs/BACKEND-PLAN.md](docs/BACKEND-PLAN.md)).
 
 ## Emails after an assessment
 
@@ -134,7 +134,7 @@ Documents are **pre-filled** from what the app already knows. The pre-assessment
 |---|---|
 | Security (Art. 32) | Passphrase encrypts all data at rest (AES-256-GCM, PBKDF2 key), required in the clinic workspace before patients; auto-lock after inactivity; lock button |
 | Data minimisation | Need-to-know screens by role (on one device a screen filter, not a security barrier; on the clinic server, enforced by the server); case codes; coursework pseudonymised; "Hide names" for screens others can see |
-| No third parties | No web fonts, CDNs, analytics or trackers: the page makes no network requests at all; `no-referrer` |
+| No third parties | No web fonts, CDNs, analytics or trackers: the page talks to no one but its own server (and only when it is the clinic server); `no-referrer` |
 | Consent | Append-only, sealed consent ledger per purpose, with notice version and language; withdrawal with immediate effect; re-consent triggers. Allotment to students, family reports, reminders and coursework export check it |
 | Accountability | Access log of opening, editing, sharing, allotting, reviewing, exporting and erasing records, visible only to supervisors |
 | Right of access & portability | "Copy full record" exports everything held about a person as JSON |
@@ -206,9 +206,13 @@ The first screen offers the **demo** (five people, patients at each stage, cours
 
 The repository is connected to the Cloudflare Worker **speech-therapy**. Every push to `main` publishes the app (Workers Builds runs `npx wrangler deploy`; settings in `wrangler.jsonc`, no build step).
 
-- Only the app is published: `index.html`, `tjs.html`, `css/`, `js/`, `icons/`, the manifest, the offline worker and the licence. `.assetsignore` keeps the server code, database schema, tests and documents off the site.
+- `.assetsignore` keeps the server code, database schema, tests, documents and TJS Pay off the site. Everything else in the folder is published: the app (`index.html`, `tjs.html`, `css/`, `js/`, `icons/`, the manifest, the offline worker), `404.html`, the old `therapy-planner.html` redirect, `LICENSE`, `NOTICE` and the `demo-video/` folder.
 - `_headers` adds the security headers (HTTPS only, content security policy, no framing, no referrer).
 - Data still stays in each visitor's browser: the published site has no server behind it. It is the single-device version, so use the **demo** there, or a clinic workspace on your own device.
+
+## TJS Pay: billing (a separate app)
+
+`pay/` holds **TJS Pay**, a billing app built for the PayPal AI Hackathon: invoices, reminders and payments through PayPal, with billing and finance assistants that use Anthropic's Claude. It is its own Cloudflare Worker with its own database (Cloudflare D1), deployed on its own, and shares no data with TJS. Unlike TJS, it does send data to third parties: billing details (names, emails, services with department codes, amounts) to PayPal, and billing facts (patient and caregiver names, payers, amounts, dates) to Anthropic when the AI is used. The demo uses made-up patients only. Details: [pay/README.md](pay/README.md); where its data goes: [docs/legal/06-data-map.md](docs/legal/06-data-map.md).
 
 ## Install it as an app
 
@@ -237,19 +241,23 @@ To try it locally: `npm start` (it opens the browser for you).
 | [docs/LEGAL.md](docs/LEGAL.md) | Licence and data protection law in detail |
 | [docs/legal/](docs/legal/README.md) | Drafts: privacy notice, consent forms, terms, DPA, sub-processors, data map, risk assessment, retention, breach plan, GDPR position, questions for the lawyer, pentest scope |
 | [docs/SECURITY-PLAN.md](docs/SECURITY-PLAN.md) | Security design and launch plan |
+| [pay/README.md](pay/README.md) | TJS Pay: billing with PayPal and Claude, a separate app (see below) |
 
 ## Development
 
 ```
 js/logic.js   pure helpers (accuracy, trends, materials-for-the-day, report text, free slots), unit tested
-js/consent.js consent purposes, versioned notices (5 languages), sealed ledger, re-consent triggers, unit tested
+js/consent.js consent purposes, versioned notices (6 languages), sealed ledger, re-consent triggers, unit tested
+js/regions.js countries: law, authority, guardianship, consent languages, hosting region
 js/sync.js    record-level changes, who sees what, who may change what (shared by browser and server), unit tested
-js/store.js   localStorage persistence, clinic-server sync, demo data
-server/       clinic server (Node.js, no dependencies), tested end to end
-supabase/     hosted backend schema with row-level security  →  npm run test:db (needs PostgreSQL)
+js/store.js   localStorage persistence, clinic-server sync, demo data, unit tested
 js/app.js     hash router, views, forms
 css/styles.css
+server/       clinic server and its SMTP mailer (Node.js, no dependencies), tested end to end
+supabase/     hosted backend schema with row-level security  →  npm run test:db (needs PostgreSQL 15+)
+scripts/      serve.js (npm start) and build-single.js (npm run build)
 tests/        node --test unit and server tests  →  npm test
+pay/          TJS Pay, a separate Cloudflare Worker with its own tests  →  cd pay && npm test
 ```
 
 After changing any source file, rebuild the single-file version with `npm run build`.

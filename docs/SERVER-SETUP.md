@@ -36,12 +36,14 @@ To try it first with the demo clinic (password `demo1234`), use a separate folde
 node server/server.js --host 127.0.0.1 --port 8080
 ```
 
-With `THERAPY_DATA_PASSPHRASE` set as above. `--host 127.0.0.1` means only this computer can reach it directly; the VPN step below gives everyone else a secure address. Data is kept in `clinic-data/` next to the code (change it with `--data`).
+With `THERAPY_DATA_PASSPHRASE` set as above (without it the server refuses to add patients or files, except in the demo). `--host 127.0.0.1` means only this computer can reach it directly; the VPN step below gives everyone else a secure address. Data is kept in `clinic-data/` next to the code (change it with `--data`).
 
 | File in `clinic-data/` | What it is |
 |---|---|
 | `clinic-data.json` | All records (encrypted with the passphrase) |
 | `patient-keys.json` | Per-patient keys for crypto-shredded backups, kept apart from the records |
+| `files/` | Patients' files (scans, letters, photos, recordings), one encrypted `.bin` each |
+| `mail-settings.json` | The clinic's email account and password (encrypted), see step 5 |
 | `access.log` | Sign-ins, records opened, changes made: who, when, from which address. No patient names or notes |
 
 **Start it automatically**
@@ -123,6 +125,6 @@ node server/server.js --help
 | `--host` | 0.0.0.0 | `127.0.0.1` behind `tailscale serve`; env `HOST` |
 | `--data` | `./clinic-data` | env `THERAPY_DATA_DIR` |
 | `--tls-cert`, `--tls-key` | – | serve HTTPS directly; env `TLS_CERT`, `TLS_KEY` |
-| `--source` | this repository | link shown to users for the source code (AGPL §13) |
+| `--source` | this repository | link shown to users for the source code (AGPL §13); env `THERAPY_SOURCE_URL` |
 | `--demo` | – | start with demo data if the folder is empty |
 | `--init-admin "Name" email` | – | create a supervisor and exit |

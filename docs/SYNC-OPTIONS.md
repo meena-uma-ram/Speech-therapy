@@ -31,7 +31,7 @@
 | 6 | **Cloud server** in an Indian region (AWS Mumbai/Hyderabad, Azure Pune, Google Cloud Mumbai/Delhi, or an Indian provider) | The same `server/server.js` runs on a rented server with HTTPS | Always on, no dependency on one office PC, proper backups, power and uptime | Monthly cost; someone must patch it. The host is your data processor (contract needed). Exposed to the internet, so HTTPS, updates and monitoring are a must | **Best next step** when you have more than one site or a pilot with real patients |
 | 7 | **Shared file in Google Drive / Dropbox / OneDrive / Syncthing** | Everyone opens the same exported file | No server | Two people saving at once overwrite each other; files corrupt; every copy holds every patient; no role rules; a third-party cloud holds health data | **Reject** |
 | 8 | **Peer-to-peer sync** (CRDTs, no server) | Every device holds a full copy and syncs with the others | Works offline | Every laptop holds every patient's record, which breaks need-to-know and makes erasure nearly impossible to prove. Complex | **Reject** for this use |
-| 9 | **Hosted database** (Firebase, Supabase) | Rewrite the app on a vendor's backend | Managed sync | Full rewrite, vendor lock-in, a processor that may be abroad | Not needed |
+| 9 | **Hosted database** (Firebase, Supabase) | Rewrite the app on a vendor's backend | Managed sync | Full rewrite, vendor lock-in, a processor that may be abroad | Not needed for one clinic. For a hosted service for many clinics it is the plan: Supabase in Mumbai, see [BACKEND-PLAN.md](BACKEND-PLAN.md) |
 
 ## The choice
 

@@ -34,16 +34,33 @@ Written from the code as it stands. Update it whenever a feature adds a new plac
 | Old copies of the data file | Disk blocks after a rewrite; any copy of the folder | Whoever has the disk or the copy | Yes, if the passphrase was set when written | Until overwritten | Full-disk encryption; don't copy the folder (use in-app backups) |
 | Network metadata | VPN coordination service (e.g. Tailscale) | The provider | n/a | Provider's policy | Provider's policy |
 
-## Hosted version (planned: Supabase Mumbai + Cloudflare Pages)
+## Hosted version (planned: Supabase Mumbai, or an EU region for EU clinics, + Cloudflare for the front end)
 
 | What | Where | Encrypted | Notes |
 |---|---|---|---|
-| Records | Supabase Postgres, ap-south-1 | Identifying and clinical fields as ciphertext with per-patient keys; disk encryption by the provider | Row-level security |
+| Records | Supabase Postgres, ap-south-1 | Identifying and clinical fields as ciphertext with per-patient keys; disk encryption by the provider | Row-level security; MFA (aal2) required |
 | Wrapped patient keys | Separate key store, ap-south-1 (planned) | Wrapped by KMS | Short backup retention: sets the crypto-shredding window |
 | Signatures, scans | Supabase Storage, ap-south-1 | Encrypted before upload | Removed by `erase_patient()` (to add) |
 | Database backups | Supabase, same region | Ciphertext fields stay ciphertext | Retention per plan |
-| Audit log | Postgres `audit_log` | No content in it | Append-only |
+| Audit log | Postgres `audit_log` | No content in it (actor, role, action, case code, table, record id) | Append-only; supervisors only; kept after erasure with the case code only. No automatic expiry yet: set one to match the retention schedule (at least 1 year) |
+| Deletion receipts | Postgres `deletion_receipts` | No names: case code, counts, who erased it (staff name) and why | Append-only; supervisors only |
+| Family report links | Postgres `report_links` | Token and OTP stored only as hashes | Single use, expiry; erased with the patient |
+| Reminders sent | Postgres `reminders_sent` | Channel, provider reference, time | Erased with the patient |
 | Auth data (staff emails, password hashes, MFA factors) | Supabase Auth | Provider | Staff personal data |
 | SMS / WhatsApp | Provider (after DLT approval) | Provider | Phone number + neutral text only |
-| Front-end code | Cloudflare Pages | – | No patient data |
+| Front-end code | Cloudflare (Worker serving static files) | – | No patient data |
 | Logs | Supabase and Cloudflare logs | – | Must never contain names or notes; check log drains and regions |
+
+## TJS Pay (`pay/`, a separate billing app; demo only today)
+
+Its own Cloudflare Worker and database, sharing nothing with TJS. Written from `pay/src/` as it stands.
+
+| What | Where | Who can read it | Encrypted | Kept | Erased by |
+|---|---|---|---|---|---|
+| All billing data: patients (name, "known as"), caregivers (name, relationship, email), payer (family, school, council, charity, insurer), services with department codes, sessions, invoices, payments and reported payments, claims, budgets and money requests, sliding-scale band, the activity log | Cloudflare D1 `tjs-pay`, one JSON document per practice (`practice` table) | Anyone with the passcode (clinic copy) or anyone (public demo); the Cloudflare account owner | Provider's encryption at rest only | Until changed: no retention rule or erasure function yet | By hand only. **Gap:** add per-patient erasure and a retention rule before real use |
+| Invoices, reminders, payments, deposit holds, payouts | PayPal | PayPal, and the payer through PayPal's emails | In transit (TLS) | PayPal's policy (payment records are kept for PayPal's legal duties) | Outside TJS Pay: can't be erased from here |
+| Assistant requests and AI writing jobs | Anthropic API (USA) | Anthropic, under its API terms | In transit (TLS) | Anthropic's API retention policy | Outside TJS Pay. Only when `ANTHROPIC_API_KEY` is set; capped by `AI_DAILY_LIMIT` |
+| Family pay and check-in links | The family's phone, SMS or email, browser history | Whoever has the link | Signed (HMAC), not encrypted: they show only the period and amount, or the visit and price choices | No expiry: the signature covers only the invoice (or visit) id, so a link works as long as the record exists | Rotating `LINK_SECRET` voids every link |
+| Secrets (PayPal keys, passcode, link secret, AI key) | Cloudflare Worker secrets | The Cloudflare account owner | Yes (Cloudflare secrets) | Until rotated | `wrangler secret delete` |
+| Worker logs | Cloudflare (if logs or tail are on) | The Cloudflare account owner | – | Cloudflare's policy | Keep logging off or minimal for real data |
+

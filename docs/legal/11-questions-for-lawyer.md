@@ -19,7 +19,7 @@ Under the Medical Devices Rules 2017 (CDSCO), software can be a medical device i
 
 **TJS's position:** a planning, scheduling, documentation and consent tool. It records what clinicians decide. It does **not** diagnose, score or interpret tests automatically, suggest diagnoses or severity, or recommend treatment. Accuracy percentages are arithmetic on the clinician's own trial counts; "trend" labels describe the clinician's recorded numbers.
 
-Rules we follow so it stays that way: no automated diagnosis; no treatment recommendations; no risk scores; any future AI feature (e.g. writing help) stays assistive, shown as a suggestion the clinician must review, and never makes clinical decisions.
+Rules we follow so it stays that way: no automated diagnosis; no treatment recommendations; no risk scores; any future AI feature (e.g. writing help) stays assistive, shown as a suggestion the clinician must review, and never makes clinical decisions. The only AI so far is in TJS Pay (`pay/`), for billing wording and billing actions, with no clinical data.
 
 Questions:
 1. Do you agree TJS is not a medical device under the 2017 Rules and CDSCO's notifications on software?

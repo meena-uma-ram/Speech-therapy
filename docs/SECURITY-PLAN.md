@@ -17,7 +17,7 @@ Privacy → *Where your data is stored* lists each item, its size and whether it
 |---|---|
 | Encryption at rest on the device | AES-256-GCM, key derived from a passphrase (PBKDF2), auto-lock |
 | Per-patient keys and crypto-shredding | Each patient has their own key. Backups store each patient encrypted with it, and keys are never put in a backup. Erasure destroys the key, so the patient cannot be restored from any earlier backup |
-| Deletion receipts | Receipt number, case code, date, who erased it and why. No personal data is kept |
+| Deletion receipts | Receipt number, case code, date, who erased it and why. No names or clinical content (the case code is a pseudonym) |
 | Automatic retention rule | Discharged records erased N years after therapy ends (daily check), each with a receipt |
 | Deletion test | One click: creates a fake patient, backs it up, erases it, then checks live data, stored data, the key and the old backup |
 | Access control | Individual sign-in (no account without a password); need-to-know screens by role, which on one device are a screen filter only, not a security barrier; enforced by the server in the clinic server and by row-level security in the hosted schema; access log |

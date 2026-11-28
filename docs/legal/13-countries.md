@@ -37,7 +37,8 @@ Last checked against the law: **October 2026**. Check again at least once a year
 
 ## AI: where TJS stands
 
-- **TJS contains no AI system.** Reports, suggested goals, cover picks and reminders follow fixed rules written in the code. Under the Commission's guidelines on the AI system definition, rule-based software like this is not an AI system. **Keep it that way, or classify any AI feature before adding it** (could it be a medical device, or high-risk under Annex III?).
+- **The TJS app (`js/`, `server/`) contains no AI system.** Reports, suggested goals, cover picks and reminders follow fixed rules written in the code. Under the Commission's guidelines on the AI system definition, rule-based software like this is not an AI system. **Keep it that way, or classify any AI feature before adding it** (could it be a medical device, or high-risk under Annex III?).
+- **TJS Pay (`pay/`, billing) does use AI:** Anthropic's Claude drafts invoice notes and reminders, reads payments typed in plain words, and runs billing and finance assistants that propose actions a person approves. No clinical data goes in. In the EU it makes the clinic a deployer of a general-purpose AI model's output: check the Art. 50 transparency duties (e.g. AI-written messages to families) and the processor contract with Anthropic (USA).
 - **The risk is the tools around it.** Zoom AI Companion, Google Meet "take notes for me" (Gemini) and Teams Copilot / Facilitator transcribe and summarise a therapy session: that is health data going to an AI service. In the EU it makes the clinic an AI Act *deployer*, and under GDPR/DPDP it needs a lawful basis, a DPIA and a processor contract. The app's country card tells clinics to switch these off unless all three are in place.
 - **University clinics (EU):** AI emotion recognition of students or staff is prohibited (Art. 5(1)(f)), outside medical or safety reasons.
 

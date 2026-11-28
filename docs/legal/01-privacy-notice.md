@@ -4,7 +4,7 @@
 
 **Versioning.** Every change gets a new version number. A change to a purpose, a recipient or the retention period is a *major* change (1.x → 2.0) and makes the app ask patients again. Wording fixes are minor (1.0 → 1.1). Keep every version, with its dates, for as long as consents given under it are kept.
 
-**Languages.** English, Tamil, Hindi, Malayalam and Kannada (and any other language of the Eighth Schedule a patient asks for: DPDP Rules, Rule 3). Translations by a qualified translator, checked by a clinician; status "approved" only after that.
+**Languages.** In India: English, Tamil, Hindi, Malayalam and Kannada (and any other language of the Eighth Schedule a patient asks for: DPDP Rules, Rule 3). In Sweden: Swedish and English. The app offers the languages set for the clinic's country (`js/regions.js`). Translations by a qualified translator, checked by a clinician; status "approved" only after that.
 
 ---
 
@@ -28,7 +28,7 @@ Version [1.0] · in force from [date] · [languages available]
 | Pseudonymised use in teaching and coursework | Your consent | Yes |
 | Medical emergency | Legitimate use (DPDP Act s. 7) | – |
 
-**Who sees it.** Only the clinicians caring for the patient and their supervisors; students only with your consent. Our service providers process it for us under contract: [TJS / hosting provider, SMS provider, WhatsApp provider – see the list at …]. We don't sell information or use it for advertising.
+**Who sees it.** Only the clinicians caring for the patient and their supervisors; students only with your consent. Our service providers process it for us under contract: [TJS / hosting provider, SMS provider, WhatsApp provider, our email provider; if we bill with TJS Pay: PayPal for invoices and payments, and Anthropic for the AI billing assistant – see the list at …]. We don't sell information or use it for advertising.
 
 **Where it is stored.** [On the clinic's own computer in [city]] / [On servers in Mumbai, India]. [If anything is processed outside India, say where and why.]
 

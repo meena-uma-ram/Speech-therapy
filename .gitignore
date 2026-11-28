@@ -3,3 +3,7 @@ clinic-data-demo/
 node_modules/
 *.tmp
 .wrangler/
+# Secrets: never commit them (keep them in Cloudflare/Supabase secret settings)
+.env
+.env.*
+.dev.vars

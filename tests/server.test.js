@@ -300,11 +300,13 @@ test('a temporary password changes nothing; a new own password signs out the oth
     assert.strictEqual((await fetch(s.base + 'api/state', { headers: { cookie: tmp } })).status, 200, 'may still look');
 
     const other = await rawCookie(s.base, 'priya@clinic.example');
-    assert.strictEqual((await sup('POST', 'api/password', { userId: 'u_sup', password: 'a-new-password' })).status, 200);
+    assert.strictEqual((await sup('POST', 'api/password', { userId: 'u_sup', password: 'a-new-password' })).status, 403, 'needs the current password');
+    assert.strictEqual((await sup('POST', 'api/password', { userId: 'u_sup', password: 'a-new-password', current: 'wrong-one' })).status, 403);
+    assert.strictEqual((await sup('POST', 'api/password', { userId: 'u_sup', password: 'a-new-password', current: 'demo1234' })).status, 200);
     assert.strictEqual((await sup('GET', 'api/state')).status, 200, 'this session stays');
     assert.strictEqual((await fetch(s.base + 'api/state', { headers: { cookie: other } })).status, 401, 'the other session ends');
-    assert.strictEqual((await sup('POST', 'api/password', { userId: 'u_sup', password: 'y'.repeat(2000) })).status, 400);
-    assert.strictEqual((await sup('POST', 'api/password', { userId: 'u_sup', password: ['a-new-password'] })).status, 400);
+    assert.strictEqual((await sup('POST', 'api/password', { userId: 'u_sup', password: 'y'.repeat(2000), current: 'a-new-password' })).status, 400);
+    assert.strictEqual((await sup('POST', 'api/password', { userId: 'u_sup', password: ['a-new-password'], current: 'a-new-password' })).status, 400);
   } finally { await s.stop(); }
 });
 

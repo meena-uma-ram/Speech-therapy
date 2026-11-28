@@ -1,6 +1,6 @@
 # Consent form wording (5.2) – DRAFT
 
-👩 clinical wording, ⚖️ legal review, translator for each language. The live wording is in `js/consent.js` (notice v1.0); change it there, give it a new version, and mark the language "approved" only after review.
+👩 clinical wording, ⚖️ legal review, translator for each language. The live wording is in `js/consent.js` (notice v1.0: English, Tamil, Hindi, Malayalam, Kannada, Swedish); change it there, give it a new version, and mark the language "approved" only after review. The hosted schema accepts the same language codes (`supabase/migrations/0001_tjs_schema.sql`, `notices` and `consent_entries`): add a new language in both places.
 
 ## Rules the form follows (built into the app)
 

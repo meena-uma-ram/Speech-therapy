@@ -32,7 +32,7 @@
   --shadow: 0 1px 2px rgba(16, 40, 42, .06), 0 2px 8px rgba(16, 40, 42, .04);
   --fam-language: #2f5fb3; --fam-language-soft: #e7eefb;
   --fam-speech: #7a4fb5; --fam-speech-soft: #f1eafa;
-  --fam-fluency: #a8601a; --fam-fluency-soft: #fcefe0;
+  --fam-fluency: #9a5716; --fam-fluency-soft: #fcefe0;
   --fam-social: #a63d6c; --fam-social-soft: #fae7ef;
   --fam-swallow: #487a1e; --fam-swallow-soft: #ebf4e0;
   --fam-voice: #86680a; --fam-voice-soft: #f7f0d5;
@@ -92,6 +92,7 @@ p { margin: .4rem 0; }
 .small { font-size: .85rem; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
+:where(a, button, summary, [tabindex]:not(main)):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .skip { position: absolute; left: -9999px; }
 .skip:focus { left: 8px; top: 8px; z-index: 10; background: var(--surface); padding: 8px; }
 
@@ -152,7 +153,7 @@ main { min-width: 0; padding-block: 28px 40px; padding-left: max(32px, env(safe-
 }
 .badge-good { background: var(--good-soft); color: var(--good); border-color: transparent; }
 .badge-info { background: var(--info-soft); color: var(--info); border-color: transparent; }
-.badge-muted { opacity: .7; }
+.badge-muted { border-style: dashed; } /* not opacity: faded text fails contrast */
 .chip { font-size: .72rem; font-weight: 600; color: var(--primary); background: var(--primary-soft); padding: 2px 8px; border-radius: 6px; }
 
 /* date nav */
@@ -173,7 +174,8 @@ main { min-width: 0; padding-block: 28px 40px; padding-left: max(32px, env(safe-
   border-radius: var(--radius); padding: 14px 16px; color: var(--text); box-shadow: var(--shadow);
 }
 .appt:hover { border-color: var(--primary); text-decoration: none; }
-.appt.cancelled { opacity: .55; }
+.appt.cancelled { background: var(--bg); border-style: dashed; box-shadow: none; }
+.appt.cancelled .appt-title strong { text-decoration: line-through; }
 .appt-time { width: 90px; flex-shrink: 0; display: flex; flex-direction: column; }
 .appt-body { flex: 1; min-width: 0; }
 .appt-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -236,7 +238,7 @@ input, select, textarea {
   font: inherit; font-size: .95rem; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--surface); color: var(--text); width: 100%;
 }
-input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary-soft); border-color: var(--primary); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); outline-offset: 0; border-color: var(--primary); }
 textarea { resize: vertical; }
 .grid-2, .grid-3, .grid-4 { display: grid; gap: 10px; }
 .grid-2 { grid-template-columns: 1fr 1fr; }
@@ -298,7 +300,9 @@ dialog::backdrop { background: var(--overlay); }
 .confirm-form { padding: 18px; }
 .confirm-form p { margin: 0 0 6px; font-size: 1rem; }
 .stat, .appt-time, .tbl td { font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}
 
 /* toolbar */
 .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -347,7 +351,7 @@ dialog::backdrop { background: var(--overlay); }
   background: var(--fam-s, var(--fam-other-soft)); color: var(--text); font-size: .82rem; line-height: 1.3; }
 .tt-block:hover { text-decoration: none; box-shadow: 0 0 0 2px var(--fam-c, var(--primary)); }
 .tt-block:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
-.tt-block.cancelled { opacity: .5; text-decoration: line-through; }
+.tt-block.cancelled { --fam-c: var(--muted); --fam-s: var(--bg); border-style: dashed; text-decoration: line-through; }
 .tt-line { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
 .tt-time { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fam-c, var(--text)); }
 .tt-name { font-size: .92rem; }
@@ -585,7 +589,8 @@ body.locked .demo-banner { border-radius: var(--radius); margin: 16px auto 0; ma
 .ws-btn { display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; padding: 16px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
 .ws-btn strong { font-size: 1.05rem; color: var(--primary); }
 .ws-btn span { color: var(--muted); font-size: .9rem; }
-.ws-btn:hover, .ws-btn:focus-visible { border-color: var(--primary); outline: none; box-shadow: 0 0 0 2px var(--primary-soft); }
+.ws-btn:hover { border-color: var(--primary); }
+.ws-btn:focus-visible { border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: 2px; }
 .notice-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .new-patients h2 { display: flex; align-items: center; gap: 8px; }
 
@@ -940,9 +945,14 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return toISODate(new Date(y + n, m - 1, d));
   }
 
-  /* Discharged records whose retention period has run out. */
+  /*
+   * Discharged records whose retention period has run out. Erasure cannot be undone, so a missing, zero or
+   * otherwise invalid period never makes a record due (an empty settings field must not erase everyone discharged).
+   */
   function isPastRetention(p, years, today) {
-    return p.status === 'discharged' && !!p.dischargedAt && addYears(p.dischargedAt, Number(years) || 0) <= (today || todayISO());
+    const y = Number(years);
+    if (!(y > 0) || !isFinite(y)) return false;
+    return p.status === 'discharged' && !!p.dischargedAt && addYears(p.dischargedAt, y) <= (today || todayISO());
   }
 
   const DOC_TYPES = {
@@ -995,7 +1005,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
         return '• ' + g.title + ': ' + (e.trials ? e.correct + '/' + e.trials + ' ' : '') + (acc != null ? '(' + acc + '%)' : 'no score') + (e.cueing ? ', ' + e.cueing.toLowerCase() + ' cues' : '') + (e.note ? ' – ' + e.note : '');
       }).filter(Boolean).join('\n') : '';
       const assess = log ? (log.entries || []).filter(function (e) { return e.progress && byId[e.goalId]; })
-        .map(function (e) { return byId[e.goalId].title + ': ' + PROGRESS_LABELS[e.progress].toLowerCase(); }).join('; ') : '';
+        .map(function (e) { return byId[e.goalId].title + ': ' + (PROGRESS_LABELS[e.progress] || String(e.progress)).toLowerCase(); }).join('; ') : '';
       return { subjective: log ? log.notes || '' : '', objective: objective, assessment: assess, plan: log && log.homework ? 'Home practice: ' + log.homework : '' };
     }
     if (type === 'conclusion') {
@@ -1082,7 +1092,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     };
     const ranked = ctx.users.filter(function (u) {
       if (u.id === ctx.awayId || (u.role !== 'therapist' && u.role !== 'student')) return false;
-      if (u.role === 'student' && !(p.consent && p.consent.students)) return false;
+      if (u.role === 'student' && !(p && p.consent && p.consent.students)) return false;
       return !onLeave(u.id, appt.date, ctx.leaves) && !busy(u);
     }).map(function (u) {
       return { user: u, day: sessionsFor(u.id, ctx.appts, ctx.patientsById, appt.date, appt.date).length, load: sessionsFor(u.id, ctx.appts, ctx.patientsById).length };
@@ -1135,9 +1145,17 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return { subject: 'From ' + (c.clinic || 'the clinic'), body: ['Dear ,', '', '', sign].join('\n') };
   }
 
-  /* A mailto: link opens the person's own email program with the draft filled in. Long texts are cut short by some programs. */
+  /*
+   * A mailto: link opens the person's own email program with the draft filled in. Long texts are cut short by some programs.
+   * Only well-formed addresses go in the "to" part (separated by commas or semicolons); anything else, such as
+   * "x@y.in?cc=other@z.in", is left out rather than passed to the email program.
+   */
+  const EMAIL = /^[^\s@,;?&=<>"'()\/\\:%]+@[^\s@,;?&=<>"'()\/\\:%]+\.[^\s@,;?&=<>"'()\/\\:%.][^\s@,;?&=<>"'()\/\\:%]*$/;
+  function emailList(to) {
+    return String(to || '').split(/[,;]/).map(function (x) { return x.trim(); }).filter(function (x) { return EMAIL.test(x); });
+  }
   function mailtoLink(to, subject, body) {
-    return 'mailto:' + encodeURIComponent(to || '').replace(/%40/g, '@') + '?subject=' + encodeURIComponent(subject || '') + '&body=' + encodeURIComponent(String(body || '').replace(/\n/g, '\r\n'));
+    return 'mailto:' + emailList(to).map(function (x) { return encodeURIComponent(x).replace(/%40/g, '@'); }).join(',') + '?subject=' + encodeURIComponent(subject || '') + '&body=' + encodeURIComponent(String(body || '').replace(/\n/g, '\r\n'));
   }
 
   /* ---------- online sessions and calendars ---------- */
@@ -1165,11 +1183,20 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   function icsStamp(date, time) { return date.replace(/-/g, '') + 'T' + time.replace(':', '') + '00'; }
   function icsText(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1'); }
-  /* Lines longer than 75 octets are folded, as the iCalendar format requires (counted in characters: close enough for ASCII). */
+  /*
+   * Lines longer than 75 octets are folded, as the iCalendar format requires (RFC 5545 3.1). Counted in UTF-8 octets,
+   * so names in Tamil or Hindi (3 octets a letter) fold correctly, and never inside a character.
+   */
+  function utf8Len(ch) { const c = ch.codePointAt(0); return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; }
   function icsFold(line) {
     const out = [];
-    while (line.length > 75) { out.push(line.slice(0, 75)); line = ' ' + line.slice(75); }
-    out.push(line);
+    let cur = '', octets = 0;
+    for (const ch of line) {
+      const n = utf8Len(ch);
+      if (octets + n > 75) { out.push(cur); cur = ' '; octets = 1; }
+      cur += ch; octets += n;
+    }
+    out.push(cur);
     return out.join('\r\n');
   }
   function endOf(item) {
@@ -1309,16 +1336,21 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return out;
   }
 
-  /* SMS length: 160 characters per part (70 if any non-GSM character such as Hindi or emoji). */
+  /*
+   * SMS length: 160 GSM characters per part (70 if any non-GSM character such as Hindi or emoji).
+   * ^ { } \\ [ ] ~ | and € are in the GSM extension table and take two places each; ` is not GSM at all.
+   */
   function smsParts(text) {
-    const gsm = /^[\x0A\x0D\x20-\x7E£¥èéùìòÇØøÅå_ÆæßÉ¡ÄÖÑÜ§¿äöñüà]*$/.test(text);
+    text = String(text || '');
+    const gsm = /^[\x0A\x0D\x20-\x5F\x61-\x7E£¥èéùìòÇØøÅå_ÆæßÉ¡ÄÖÑÜ§¿äöñüàΔΦΓΛΩΠΨΣΘΞ€]*$/.test(text);
+    const units = gsm ? text.length + (text.match(/[\^{}\\[\]~|€]/g) || []).length : text.length;
     const single = gsm ? 160 : 70, multi = gsm ? 153 : 67;
-    return { chars: text.length, unicode: !gsm, parts: text.length <= single ? 1 : Math.ceil(text.length / multi) };
+    return { chars: text.length, unicode: !gsm, parts: units <= single ? 1 : Math.ceil(units / multi) };
   }
 
   function maskPhone(phone) {
     const d = String(phone || '').replace(/\s+/g, '');
-    return d.length > 4 ? d.slice(0, d.length - 7).replace(/./g, function (c, i) { return i < 3 ? c : '•'; }) + '•••' + d.slice(-4) : d;
+    return d.length > 4 ? d.slice(0, Math.max(0, d.length - 7)).replace(/./g, function (c, i) { return i < 3 ? c : '•'; }) + '•••' + d.slice(-4) : d;
   }
 
   const PROGRESS_LABELS = {
@@ -1388,7 +1420,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
-    weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink,
+    weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink, emailList: emailList,
     MEETING_APPS: MEETING_APPS, meetingLink: meetingLink, icsCalendar: icsCalendar, calendarLinks: calendarLinks,
     CHANNELS: CHANNELS, reminderChannel: reminderChannel, fillTemplate: fillTemplate, templateWarnings: templateWarnings, smsParts: smsParts, maskPhone: maskPhone
   };
@@ -1406,6 +1438,8 @@ code.hash { word-break: break-all; font-size: .75rem; }
 (function (root) {
   'use strict';
   const L = typeof module !== 'undefined' && module.exports ? require('./logic.js') : root.Logic;
+  // consent.js loads after this file in the browser, so it is looked up when first needed.
+  function consentLib() { return typeof module !== 'undefined' && module.exports ? require('./consent.js') : root.Consent; }
 
   // Per-device display preferences: never sent to the server.
   const LOCAL_SETTINGS = ['currentUserId', 'hideNames', 'scheduleView'];
@@ -1415,6 +1449,24 @@ code.hash { word-break: break-all; font-size: .75rem; }
   const SECRET = ['pwHash', 'pwSalt'];
   const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters'];
   const AUDIT_MAX = 5000;
+
+  // Record ids end up in links and HTML attributes, so only simple tokens are accepted from another device or a file.
+  const SAFE_ID = /^[\w-]{1,128}$/;
+  function safeId(id) { return typeof id === 'string' && SAFE_ID.test(id); }
+  function safeRecord(x) { return !!x && safeId(x.id) && (x.patientId == null || x.patientId === '' || safeId(x.patientId)); }
+  /* Drop records whose id (or patient id) is not a simple token. Returns how many were dropped. */
+  function dropUnsafeIds(state) {
+    let n = 0;
+    Object.keys(state || {}).forEach(function (c) {
+      if (!Array.isArray(state[c])) return;
+      state[c] = state[c].filter(function (x) {
+        const ok = !x || typeof x !== 'object' || x.id === undefined || safeRecord(x);
+        if (!ok) n++;
+        return ok;
+      });
+    });
+    return n;
+  }
 
   function clone(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
   function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
@@ -1561,9 +1613,17 @@ code.hash { word-break: break-all; font-size: .75rem; }
       if (old && old.busy) return 'Placeholder record';
       if (!op.del && op.v && op.v.busy) return 'Placeholder record';
       if (!op.del && (!op.v || op.v.id !== op.id)) return 'Malformed change';
+      if (!op.del && !safeRecord(op.v)) return 'Record ids may only use letters, digits, _ and -';
       // The consent ledger is append-only: entries are added, never changed. Only erasure (a supervisor) removes them.
       if (op.c === 'consents' && old && !op.del) return 'Consent records cannot be changed; record a new decision instead';
       if (op.c === 'consents' && op.del && !lead) return 'Only a supervisor can erase consent records';
+      // A new entry must be sealed correctly and follow the patient's latest entry, so the chain can never fork.
+      if (op.c === 'consents' && !old && !op.del && consentLib()) {
+        const bad = consentLib().checkAppend(s.consents || [], op.v);
+        if (bad) return bad;
+      }
+      // Deleting a patient erases them everywhere and destroys their key: a supervisor's decision only.
+      if (op.c === 'patients' && op.del && !lead) return 'Only a supervisor can erase a patient';
       if (op.c === 'users') {
         if (!lead) return 'Only a supervisor can change accounts';
         if (op.del && op.id === user.id) return 'You cannot delete your own account';
@@ -1609,7 +1669,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
         SECRET.forEach(function (k) { if (old) { if (old[k]) op.v[k] = old[k]; else delete op.v[k]; } });
       }
       if (op.c === 'audit' && !op.del) { op.v.userId = user.id; op.v.user = user.name; }
-      if (op.c === 'settings' && op.k === 'nextCaseNo') op.v = Math.max(Number(op.v) || 0, Number(s.settings.nextCaseNo) || 0);
+      if (op.c === 'settings' && op.k === 'nextCaseNo') op.v = Math.max(Number(op.v) || 0, Number((s.settings || {}).nextCaseNo) || 0);
       if (op.c === 'patients' && op.del) erased.push(op.id);
       applyOne(s, op);
       applied++;
@@ -1620,7 +1680,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   const api = {
     LOCAL_SETTINGS: LOCAL_SETTINGS, clone: clone, diff: diff, apply: apply, ensureIds: ensureIds, viewFor: viewFor, checkWrite: checkWrite,
-    applyFrom: applyFrom, canRead: canRead, visiblePatients: visiblePatients, clinicianOf: clinicianOf, isAttendee: isAttendee, publicUser: publicUser
+    applyFrom: applyFrom, canRead: canRead, safeId: safeId, dropUnsafeIds: dropUnsafeIds, visiblePatients: visiblePatients, clinicianOf: clinicianOf, isAttendee: isAttendee, publicUser: publicUser
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Sync = api;
@@ -1779,7 +1839,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     }
   };
 
-  function region(code) { return REGIONS[code] || REGIONS.IN; }
+  function region(code) { return Object.prototype.hasOwnProperty.call(REGIONS, code) ? REGIONS[code] : REGIONS.IN; }
 
   // When these entries were last checked against the law. Laws change: check again at least once a year.
   const CHECKED = 'October 2026';
@@ -1812,7 +1872,11 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const out = [];
     for (let i = 0; i < str.length; i++) {
       let c = str.charCodeAt(i);
-      if (c >= 0xd800 && c < 0xdc00 && i + 1 < str.length) { c = 0x10000 + ((c - 0xd800) << 10) + (str.charCodeAt(++i) - 0xdc00); }
+      // A surrogate pair is one character; a lone surrogate becomes U+FFFD, as TextEncoder, Node and Postgres encode it.
+      if (c >= 0xd800 && c < 0xdc00) {
+        const lo = i + 1 < str.length ? str.charCodeAt(i + 1) : 0;
+        if (lo >= 0xdc00 && lo < 0xe000) { c = 0x10000 + ((c - 0xd800) << 10) + (lo - 0xdc00); i++; } else c = 0xfffd;
+      } else if (c >= 0xdc00 && c < 0xe000) c = 0xfffd;
       if (c < 0x80) out.push(c);
       else if (c < 0x800) out.push(0xc0 | c >> 6, 0x80 | c & 63);
       else if (c < 0x10000) out.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63);
@@ -2043,11 +2107,34 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   /* ---------- the ledger ---------- */
 
-  // What the seal covers: everything except the seal itself.
+  /*
+   * What the seal covers: everything except the seal itself, as canonical JSON (keys sorted at every level), so the
+   * seal survives storage that reorders keys inside objects (e.g. Postgres jsonb, other languages' JSON libraries).
+   */
+  function canonical(v) {
+    if (Array.isArray(v)) return v.map(canonical);
+    if (v && typeof v === 'object') {
+      const o = {};
+      Object.keys(v).sort().forEach(function (k) { o[k] = canonical(v[k]); });
+      return o;
+    }
+    return v;
+  }
   function body(e) {
     const o = {};
     Object.keys(e).sort().forEach(function (k) { if (k !== 'hash') o[k] = e[k]; });
+    return JSON.stringify(canonical(o));
+  }
+  // Entries sealed before canonical JSON: only the top-level keys were sorted.
+  function legacyBody(e) {
+    const o = {};
+    Object.keys(e).sort().forEach(function (k) { if (k !== 'hash') o[k] = e[k]; });
     return JSON.stringify(o);
+  }
+  function sealOk(e) {
+    const sealed = Object.assign({}, e);
+    delete sealed.evidence;
+    return sha256(body(sealed)) === e.hash || sha256(legacyBody(sealed)) === e.hash;
   }
   // Pictures (signature, scan) are sealed by their own hash so the chain can be checked without them.
   function evidenceDigest(ev) {
@@ -2093,15 +2180,27 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const chain = forPatient(entries, pid), problems = [];
     let prev = '';
     chain.forEach(function (e, i) {
-      const sealed = Object.assign({}, e);
-      delete sealed.evidence;
-      if (sha256(body(sealed)) !== e.hash) problems.push('Entry ' + (i + 1) + ' (' + e.receiptId + ') was changed after it was sealed');
+      if (!sealOk(e)) problems.push('Entry ' + (i + 1) + ' (' + e.receiptId + ') was changed after it was sealed');
       if (e.prev !== prev) problems.push('Entry ' + (i + 1) + ' does not follow the one before it');
       const now = evidenceDigest(e.evidence);
       Object.keys(now).forEach(function (k) { if (JSON.stringify(now[k]) !== JSON.stringify((e.evidenceDigest || {})[k])) problems.push('Evidence "' + k + '" in entry ' + (i + 1) + ' was changed'); });
       prev = e.hash;
     });
     return { ok: !problems.length, problems: problems, count: chain.length };
+  }
+
+  /*
+   * Can this entry be added to the ledger as it stands? Its seal must be right and it must follow the last entry
+   * for the patient. Used by the clinic server so two devices cannot fork a patient's chain. Returns '' or the reason.
+   */
+  function checkAppend(entries, e) {
+    if (!e || !e.patientId || typeof e.hash !== 'string' || !Array.isArray(e.decisions)) return 'Malformed consent record';
+    if (!sealOk(e)) return 'Consent record seal does not match its contents';
+    const now = evidenceDigest(e.evidence), sealedDigest = e.evidenceDigest || {};
+    if (Object.keys(now).some(function (k) { return JSON.stringify(now[k]) !== JSON.stringify(sealedDigest[k]); })) return 'Consent evidence does not match its seal';
+    const chain = forPatient(entries, e.patientId), last = chain[chain.length - 1];
+    if (e.seq !== (last ? last.seq + 1 : 1) || e.prev !== (last ? last.hash : '')) return 'Someone else recorded consent for this patient at the same time: reload and record it again';
+    return '';
   }
 
   /* Where each purpose stands now: { purpose: { action, at, entry } }. */
@@ -2113,36 +2212,55 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return out;
   }
 
+  /* The local calendar date (YYYY-MM-DD) of a moment, or of now: a UTC slice is a day out for part of the day in India. */
+  function localDate(at) {
+    const d = at ? new Date(at) : new Date();
+    if (isNaN(d)) return String(at || '').slice(0, 10);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
   /* The yes/no flags the rest of the app checks (patient.consent). */
   function flags(entries, pid) {
     const cur = current(entries, pid), chain = forPatient(entries, pid), last = chain[chain.length - 1];
-    const f = { recordedOn: last ? last.at.slice(0, 10) : '', givenBy: last ? RELATIONSHIPS[last.giver.relationship] || '' : '', ledger: true };
+    const f = { recordedOn: last ? localDate(last.at) : '', givenBy: last ? RELATIONSHIPS[last.giver.relationship] || '' : '', ledger: true };
     PURPOSES.forEach(function (p) { f[p.flag] = !!cur[p.id] && cur[p.id].action === 'grant'; });
     return f;
   }
 
   function ageOn(dob, iso) {
     if (!dob) return null;
-    const b = new Date(dob + 'T00:00:00'), d = new Date((iso || new Date().toISOString().slice(0, 10)) + 'T00:00:00');
+    const b = new Date(dob + 'T00:00:00'), d = new Date((iso || localDate()) + 'T00:00:00');
     let a = d.getFullYear() - b.getFullYear();
     if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) a--;
     return a;
   }
 
-  /* Reasons to ask again: turned 18, guardian changed, a new purpose, a new notice version, or nothing in the ledger. */
+  /*
+   * Reasons to ask again: turned 18, guardian changed, a new purpose, a new notice version, or nothing in the ledger.
+   * Judged on the entries each purpose currently rests on, not only the latest entry: a later single change (say the
+   * patient withdrawing one purpose) does not make a parent's or a code-only agreement to the other purposes current.
+   */
   function reviewNeeded(p, entries, today, adultAge) {
     const chain = forPatient(entries, p.id), last = chain[chain.length - 1], cur = current(entries, p.id), out = [];
     if (!last) return [{ code: 'none', text: 'No consent recorded in the ledger yet' }];
+    const relied = [], grants = [];
+    Object.keys(cur).forEach(function (k) {
+      const e = cur[k].entry;
+      if (relied.indexOf(e) < 0) relied.push(e);
+      if (cur[k].action === 'grant' && grants.indexOf(e) < 0) grants.push(e);
+    });
     if (chain.every(function (e) { return e.method === 'legacy'; })) out.push({ code: 'legacy', text: 'Recorded before the consent ledger: ask again with a notice' });
-    if (last.method === 'otp') out.push({ code: 'otp-only', text: 'Confirmed only with a one-time code, which is not consent: ask again with a signature or form' });
-    const giverForChild = last.giver.relationship === 'parent' || last.giver.relationship === 'guardian';
+    if (grants.some(function (e) { return e.method === 'otp'; })) out.push({ code: 'otp-only', text: 'Confirmed only with a one-time code, which is not consent: ask again with a signature or form' });
+    const byParent = relied.filter(function (e) { return e.giver && (e.giver.relationship === 'parent' || e.giver.relationship === 'guardian'); });
     const age = ageOn(p.dob, today);
     const adult = adultAge || 18;
-    if (giverForChild && age != null && age >= adult) out.push({ code: 'adult', text: 'Turned ' + adult + ': ask the patient themselves' });
-    if (giverForChild && p.guardian && last.giver.name && p.guardian.trim().toLowerCase() !== last.giver.name.trim().toLowerCase()) out.push({ code: 'guardian', text: 'Guardian changed (consent was given by ' + last.giver.name + ')' });
+    if (byParent.length && age != null && age >= adult) out.push({ code: 'adult', text: 'Turned ' + adult + ': ask the patient themselves' });
+    const other = p.guardian ? byParent.filter(function (e) { return e.giver.name && p.guardian.trim().toLowerCase() !== e.giver.name.trim().toLowerCase(); }) : [];
+    if (other.length) out.push({ code: 'guardian', text: 'Guardian changed (consent was given by ' + other[other.length - 1].giver.name + ')' });
     PURPOSES.forEach(function (pp) { if (!cur[pp.id]) out.push({ code: 'purpose', purpose: pp.id, text: 'Not asked yet: ' + notice('en').purposes[pp.id].label }); });
     const major = function (v) { return Number(String(v || '0').split('.')[0]); };
-    if (major(last.notice && last.notice.version) < major(NOTICES.current)) out.push({ code: 'notice', text: 'Privacy notice updated (v' + last.notice.version + ' → v' + NOTICES.current + ')' });
+    const oldest = (grants.length ? grants : [last]).reduce(function (a, e) { return major(e.notice && e.notice.version) < major(a.notice && a.notice.version) ? e : a; });
+    if (major(oldest.notice && oldest.notice.version) < major(NOTICES.current)) out.push({ code: 'notice', text: 'Privacy notice updated (v' + oldest.notice.version + ' → v' + NOTICES.current + ')' });
     return out;
   }
 
@@ -2158,7 +2276,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   const api = {
     sha256: sha256, PURPOSES: PURPOSES, RELATIONSHIPS: RELATIONSHIPS, ON_BEHALF: ON_BEHALF, GUARDIAN_BASIS: GUARDIAN_BASIS, METHODS: METHODS, IDENTITY: IDENTITY, ACTIONS: ACTIONS,
-    LANGUAGES: LANGUAGES, NOTICES: NOTICES, notice: notice, makeEntry: makeEntry, verify: verify, current: current, flags: flags, forPatient: forPatient,
+    LANGUAGES: LANGUAGES, NOTICES: NOTICES, notice: notice, makeEntry: makeEntry, verify: verify, checkAppend: checkAppend, current: current, flags: flags, forPatient: forPatient,
     reviewNeeded: reviewNeeded, receiptText: receiptText, ageOn: ageOn
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -2260,6 +2378,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
     s.settings.messaging = Object.assign({}, EMPTY.settings.messaging, s.settings.messaging);
     ['users', 'assessments', 'referrals', 'documents', 'audit', 'messages', 'leave', 'deletionReceipts', 'reminders', 'events', 'consents', 'attachments', 'letters'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
     Sync.ensureIds(s);
+    // Records from a file, another device or the server whose ids are not simple tokens are never shown (ids go into links and HTML).
+    const dropped = Sync.dropUnsafeIds(s);
+    if (dropped) console.warn('Left out ' + dropped + ' record(s) with unsafe ids');
     s.appointments.forEach(function (a) {
       if (a.status === 'completed') a.status = 'attended';
       if (!a.reschedules) a.reschedules = [];
@@ -2351,10 +2472,11 @@ code.hash { word-break: break-all; font-size: .75rem; }
     });
   }
 
-  function writeEncrypted(json) {
+  // The key and the salt it was derived from always travel together, so a stored payload can always be opened.
+  function writeEncrypted(json, key, salt) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, cryptoKey, enc.encode(json)).then(function (ct) {
-      localStorage.setItem(ENC_KEY, JSON.stringify({ v: 1, salt: b64(cryptoSalt), iv: b64(iv), ct: b64(new Uint8Array(ct)) }));
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(json)).then(function (ct) {
+      localStorage.setItem(ENC_KEY, JSON.stringify({ v: 1, salt: b64(salt), iv: b64(iv), ct: b64(new Uint8Array(ct)) }));
       localStorage.removeItem(KEY);
     });
   }
@@ -2365,7 +2487,8 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const json = JSON.stringify(state);
     if (cryptoKey) {
       // Writes are chained so the newest state always lands last.
-      writing = writing.then(function () { return writeEncrypted(json); }).catch(function (e) { console.warn('Could not save', e); });
+      const key = cryptoKey, salt = cryptoSalt;
+      writing = writing.then(function () { return writeEncrypted(json, key, salt); }).catch(function (e) { console.warn('Could not save', e); });
       return;
     }
     try { localStorage.setItem(KEY, json); }
@@ -2400,9 +2523,10 @@ code.hash { word-break: break-all; font-size: .75rem; }
   }
 
   function setPassphrase(pass) {
-    cryptoSalt = crypto.getRandomValues(new Uint8Array(16));
-    return deriveKey(pass, cryptoSalt).then(function (key) {
-      cryptoKey = key;
+    // Changing the passphrase: until the new key is ready, saves keep using the old key with its own salt.
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    return deriveKey(pass, salt).then(function (key) {
+      cryptoKey = key; cryptoSalt = salt;
       save();
       return persistKeyring();
     });
@@ -2890,18 +3014,23 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const p = patientId && state.patients.find(function (x) { return x.id === patientId; });
     state.audit.push({ id: L.uid('aud'), at: new Date().toISOString(), userId: u ? u.id : '', user: u ? u.name : '', action: action,
       patientId: patientId || null, target: p ? p.caseCode : '', detail: detail || '' });
-    if (state.audit.length > AUDIT_MAX) state.audit.splice(0, state.audit.length - AUDIT_MAX);
+    // On a clinic server the server keeps (and trims) the access log; trimming here would send deletions of its older entries.
+    if (!REMOTE && state.audit.length > AUDIT_MAX) state.audit.splice(0, state.audit.length - AUDIT_MAX);
     save();
   }
 
-  /* Everything held about one person, for a subject access or portability request. */
+  /*
+   * Everything held about one person, for a subject access or portability request: including the consent ledger
+   * (what they agreed to, and when), letters, reminders and a description of each stored file.
+   */
   function patientRecord(pid) {
-    const pick = function (k) { return state[k].filter(function (x) { return x.patientId === pid; }); };
+    const pick = function (k) { return (state[k] || []).filter(function (x) { return x.patientId === pid; }); };
     return {
       exportedAt: new Date().toISOString(),
       patient: state.patients.find(function (p) { return p.id === pid; }),
       assessments: pick('assessments'), referrals: pick('referrals'), goals: pick('goals'),
       appointments: pick('appointments'), sessionLogs: pick('logs'), documents: pick('documents'),
+      consents: C.forPatient(state.consents, pid), letters: pick('letters'), reminders: pick('reminders'), files: pick('attachments'),
       accessLog: state.audit.filter(function (e) { return e.patientId === pid; })
     };
   }
@@ -2929,9 +3058,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
       });
     });
   }
-  function passwordKey(password, salt) {
+  function passwordKey(password, salt, iterations) {
     return crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']).then(function (base) {
-      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: BACKUP_ITERATIONS, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iterations || BACKUP_ITERATIONS, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     });
   }
   /* The inside of a backup, for restoring and for the deletion test. */
@@ -2939,7 +3068,10 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const data = typeof text === 'string' ? JSON.parse(text) : text;
     if (data.format !== 'tjs-backup') return Promise.resolve(data);
     if (!password) return Promise.reject(Object.assign(new Error('This backup needs its backup password.'), { needsPassword: true }));
-    return passwordKey(password, unb64(data.kdf.salt)).then(function (k) {
+    // Open with the work factor the file was written with, so raising BACKUP_ITERATIONS later keeps old backups readable.
+    const iterations = Number(data.kdf && data.kdf.iterations) || BACKUP_ITERATIONS;
+    if (iterations < 100000 || iterations > 10000000) return Promise.reject(new Error('This backup file is damaged or was not made by TJS.'));
+    return passwordKey(password, unb64(data.kdf.salt), iterations).then(function (k) {
       return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(data.iv), additionalData: enc.encode('tjs-backup') }, k, unb64(data.ct));
     }).then(function (pt) { return JSON.parse(dec.decode(pt)); }, function () { throw Object.assign(new Error('That backup password is not correct.'), { needsPassword: true }); });
   }
@@ -3564,6 +3696,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  /* Links that come from data or the address bar: only in-app routes (#/...), or only web links, never javascript: or data: URLs. */
+  function safeHash(h) { return typeof h === 'string' && /^#\/[^"'<>\s]*$/.test(h) ? h : ''; }
+  function safeUrl(u) { return typeof u === 'string' && /^https?:\/\//i.test(u.trim()) ? u.trim() : ''; }
   function opt(value, label, selected) {
     return '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + '>' + esc(label) + '</option>';
   }
@@ -3577,8 +3712,11 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const params = {};
     (qs || '').split('&').filter(Boolean).forEach(function (kv) {
       const [k, v] = kv.split('=');
-      params[decodeURIComponent(k)] = decodeURIComponent(v || '');
+      try { params[decodeURIComponent(k)] = decodeURIComponent(v || ''); } catch (e) { /* malformed escape: ignore it */ }
     });
+    // Dates go straight into links and attributes, so anything but YYYY-MM-DD is dropped.
+    if (params.date && !/^\d{4}-\d{2}-\d{2}$/.test(params.date)) delete params.date;
+    if (params.next) params.next = safeHash(params.next);
     return { parts: path.split('/').filter(Boolean), params: params };
   }
   let route = location.hash || '#/schedule';
@@ -3636,9 +3774,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
       (extra || '') + '</div>';
   }
   function tabs(baseHash, current, list) {
-    return '<nav class="tabs" role="tablist">' + list.map(function (t) {
-      return '<a role="tab" class="tab' + (t[0] === current ? ' active' : '') + '" href="' + baseHash + '?tab=' + t[0] + '"' +
-        (t[0] === current ? ' aria-selected="true"' : '') + '>' + esc(t[1]) + '</a>';
+    return '<nav class="tabs" aria-label="Sections">' + list.map(function (t) {
+      return '<a class="tab' + (t[0] === current ? ' active' : '') + '" href="' + baseHash + '?tab=' + t[0] + '"' +
+        (t[0] === current ? ' aria-current="page"' : '') + '>' + esc(t[1]) + '</a>';
     }).join('') + '</nav>';
   }
   function trendClass(t) { return t === 'up' ? 'good' : t === 'down' ? 'bad' : ''; }
@@ -3968,12 +4106,12 @@ code.hash { word-break: break-all; font-size: .75rem; }
       html += sorted.length ? sorted.map(function (log) {
         return '<article class="card"><div class="card-head"><strong>' + esc(L.formatDate(log.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })) + '</strong>' +
           (log.appointmentId ? '<a class="small" href="#/session/' + log.appointmentId + '?tab=log">Open</a>' : '') + '</div>' +
-          '<table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
+          '<div class="table-wrap"><table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
           log.entries.map(function (e) {
             const g = m.goals[e.goalId];
             return '<tr><td>' + esc(g ? g.title : '(deleted goal)') + (e.note ? '<div class="muted small">' + esc(e.note) + '</div>' : '') + '</td><td>' + esc(e.trials != null ? e.correct + '/' + e.trials : '') + '</td><td>' +
               esc(e.accuracy != null ? e.accuracy + '%' : '') + '</td><td>' + esc(e.cueing || '') + '</td><td>' + esc(L.PROGRESS_LABELS[e.progress] || '') + '</td></tr>';
-          }).join('') + '</tbody></table>' +
+          }).join('') + '</tbody></table></div>' +
           (log.notes ? '<p class="small"><strong>Notes:</strong> ' + esc(log.notes) + '</p>' : '') +
           (log.homework ? '<p class="small"><strong>Home practice:</strong> ' + esc(log.homework) + '</p>' : '') + '</article>';
       }).join('') : '<p class="muted">No sessions logged yet.</p>';
@@ -4090,6 +4228,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
   /* ---------- forms in a modal ---------- */
 
   function openModal(title, body, onSubmit, onDelete) {
+    modal.setAttribute('aria-label', title);
     modal.innerHTML = '<form method="dialog" class="modal-form"><header><h2>' + esc(title) + '</h2>' +
       '<button type="button" class="btn btn-ghost" data-close aria-label="Close">✕</button></header>' +
       '<div class="modal-body">' + body + '</div><footer>' +
@@ -4261,11 +4400,11 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const links = L.calendarLinks(item);
     const app = L.MEETING_APPS[rec.meetingApp];
     return '<div class="actions wrap online-bar">' +
-      (app && rec.meetingUrl ? '<a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="' + esc(rec.meetingUrl) + '">Join on ' + esc(app.label) + ' ↗</a>'
+      (app && safeUrl(rec.meetingUrl) ? '<a class="btn btn-primary" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(rec.meetingUrl)) + '">Join on ' + esc(app.label) + ' ↗</a>'
         : app ? '<span class="small muted">Online on ' + esc(app.label) + ': no join link yet.</span>' : '') +
       '<button type="button" class="btn btn-sm" data-action="ics" data-kind="' + kind + '" data-id="' + rec.id + '">Add to calendar (.ics)</button>' +
-      '<a class="btn btn-sm btn-ghost" target="_blank" rel="noopener noreferrer" href="' + esc(links.google) + '">Google Calendar ↗</a>' +
-      '<a class="btn btn-sm btn-ghost" target="_blank" rel="noopener noreferrer" href="' + esc(links.outlook) + '">Outlook / Teams ↗</a></div>';
+      '<a class="btn btn-sm btn-ghost" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(links.google)) + '">Google Calendar ↗</a>' +
+      '<a class="btn btn-sm btn-ghost" target="_blank" rel="noopener noreferrer" href="' + esc(safeUrl(links.outlook)) + '">Outlook / Teams ↗</a></div>';
   }
 
   /* Everything on my own calendar from today: sessions I run, cover or observe, and meetings I'm invited to. */
@@ -4372,12 +4511,12 @@ code.hash { word-break: break-all; font-size: .75rem; }
   }
   function isStudentCase(p) { const u = S.user(p.assignedTo); return !!u && u.role === 'student'; }
   function docChip(d) {
-    return '<a class="doc-chip st-' + d.status + '" href="#/doc/' + d.id + '">' + esc(L.DOC_STATUS[d.status]) + '</a>';
+    return '<a class="doc-chip st-' + esc(d.status) + '" href="#/doc/' + d.id + '">' + esc(L.DOC_STATUS[d.status]) + '</a>';
   }
-  function tick(v) { return v ? '<span class="yes">✓</span>' : '<span class="no">✗</span>'; }
+  function tick(v) { return v ? '<span class="yes" role="img" aria-label="Yes">✓</span>' : '<span class="no" role="img" aria-label="No">✗</span>'; }
   // A caution (true, but worth knowing) and a neutral note (does not apply here).
-  function caution() { return '<span class="caution" aria-label="Caution">⚠</span>'; }
-  function neutral() { return '<span class="neutral" aria-label="Not needed here">–</span>'; }
+  function caution() { return '<span class="caution" role="img" aria-label="Caution">⚠</span>'; }
+  function neutral() { return '<span class="neutral" role="img" aria-label="Not needed here">–</span>'; }
   function fmtStamp(iso) {
     const d = new Date(iso);
     return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -4457,7 +4596,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return '<div class="lock"><form id="unlock-form" class="card lock-card">' +
       '<h1>TJS is locked</h1><p class="muted">Patient data on this device is encrypted. Enter the passphrase to continue.</p>' +
       '<label>Passphrase<input type="password" name="pass" id="unlock-pass" autocomplete="current-password" required></label>' +
-      '<p class="form-error" id="unlock-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="unlock-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Unlock</button></div>' +
       '<p class="muted small">If the passphrase is lost, the data cannot be recovered. Restore from a backup instead.</p></form></div>';
   }
@@ -4626,7 +4765,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
         const c = p.consent || {};
         return '<article class="card referral"><div class="card-head"><div><strong>' + esc(nm(p)) + '</strong> ' + caseTag(p) +
           '<div class="muted small">' + esc(p.caseCode) + (p.dob ? ' · Age ' + L.age(p.dob) : '') + ' · referred ' + esc(L.formatDate(r.at, { day: 'numeric', month: 'short' })) + ' by ' + esc(userName(r.fromId)) + '</div></div>' +
-          '<span class="badge prio-' + r.priority.toLowerCase() + '">' + esc(r.priority) + '</span></div>' +
+          '<span class="badge prio-' + esc(String(r.priority || '').toLowerCase()) + '">' + esc(r.priority) + '</span></div>' +
           '<p><strong>' + esc(a.diagnosis || '') + '</strong>' + (a.severity ? ' · ' + esc(a.severity) : '') + '</p>' +
           (a.recommendations ? '<p class="small">' + esc(a.recommendations) + (a.frequency ? ' <span class="muted">(' + esc(a.frequency) + ')</span>' : '') + '</p>' : '') +
           (r.notes ? '<p class="small note">' + esc(r.notes) + '</p>' : '') +
@@ -4789,7 +4928,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     let html = '<a class="back" href="#/cases/' + p.id + '">‹ ' + esc(pseud(p)) + '</a>' +
       '<header class="page-head"><div><h1>' + esc(L.DOC_TYPES[d.type].label) + '</h1>' +
       '<p class="muted">' + esc(pseud(p)) + ' · ' + caseTag(p) + (a ? ' · Session ' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })) : '') +
-      ' <span class="doc-chip st-' + d.status + '">' + esc(L.DOC_STATUS[d.status]) + '</span></p>' +
+      ' <span class="doc-chip st-' + esc(d.status) + '">' + esc(L.DOC_STATUS[d.status]) + '</span></p>' +
       '<p class="small muted">By ' + esc(userName(d.authorId)) + ' · Reviewer: ' + esc(userName(d.reviewerId)) + '</p></div>' +
       '<div class="head-actions">' + (p.consent && p.consent.teaching ? '<button class="btn btn-ghost" data-action="copy-doc" data-id="' + d.id + '">Copy for coursework</button>' : '<span class="small muted">No teaching consent: can\u2019t be copied out</span>') + '</div></header>' +
       '<p class="small muted privacy-note">Coursework is pseudonymised: the case code and initials only. Someone who knows the case could still recognise it, so don\'t add names, addresses or other identifiers.</p>';
@@ -4870,7 +5009,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       '<label>Sessions allotted<input type="number" name="sessions" min="1" max="100" value="' + (p.sessionsAllotted || 12) + '" required></label>' +
       '<label>Supervisor (for student clinicians)<select name="supervisor">' + st.users.filter(function (x) { return x.role === 'supervisor'; })
         .map(function (x) { return opt(x.id, x.name, x.id === me().id); }).join('') + '</select></label>' +
-      '<p class="form-error" id="allot-error" hidden></p>',
+      '<p class="form-error" role="alert" id="allot-error" hidden></p>',
       function (fd) {
         const who = S.user(fd.get('assignee'));
         const check = L.canAllot(p, who);
@@ -4898,7 +5037,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   /* AGPL section 13: everyone who uses the app over a network can get its source code. Section 7(b): the author credit stays visible (see NOTICE). */
   function licenceSection() {
-    const src = S.serverInfo().source || SOURCE_URL;
+    const src = safeUrl(S.serverInfo().source) || SOURCE_URL;
     return '<section class="card"><h2>Licence &amp; source code</h2>' +
       '<p><strong>TJS · Created by Meenakshi Ramesh.</strong> Copyright \u00a9 2026 Meenakshi Ramesh.</p>' +
       '<p class="small">TJS is free software under the <strong>GNU Affero General Public License v3 or later</strong> (AGPL-3.0-or-later), with additional terms under section 7. You may use, study, change and share it. ' +
@@ -4960,7 +5099,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       html += '<form id="pass-form"><p class="small">Choose a passphrase of at least 10 characters. If it is lost, the data cannot be recovered, so keep a backup.</p>' +
         '<div class="grid-2"><label>Passphrase<input type="password" name="pass" minlength="10" autocomplete="new-password" required></label>' +
         '<label>Repeat passphrase<input type="password" name="pass2" minlength="10" autocomplete="new-password" required></label></div>' +
-        '<p class="form-error" id="pass-error" hidden></p><div class="actions"><button class="btn btn-primary" type="submit">Encrypt data on this device</button></div></form>';
+        '<p class="form-error" role="alert" id="pass-error" hidden></p><div class="actions"><button class="btn btn-primary" type="submit">Encrypt data on this device</button></div></form>';
     } else {
       html += '<div class="actions wrap"><button class="btn" data-action="lock-now">Lock now</button><button class="btn btn-danger" data-action="remove-pass">Remove encryption</button></div>';
     }
@@ -4970,7 +5109,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       '<label class="check"><input type="checkbox" name="hideNames"' + (set.hideNames ? ' checked' : '') + '> Hide patient names on screen (show case code and initials)</label>' +
       (srv && !isLead ? '<p class="small muted">Clinic-wide settings are shared by everyone, so only a supervisor can change them.</p>' : '') +
       '<div class="grid-3"><label>Sign out / lock after (minutes idle)<input type="number" min="1" max="120" name="autoLockMinutes" value="' + esc(set.autoLockMinutes) + '"' + (srv && !isLead ? ' disabled' : '') + '></label>' +
-      '<label>Keep records after therapy ends (years)<input type="number" min="0" max="30" name="retentionYears" value="' + esc(set.retentionYears) + '"' + (isLead ? '' : ' disabled') + '></label>' +
+      '<label>Keep records after therapy ends (years)<input type="number" min="1" max="30" required name="retentionYears" value="' + esc(set.retentionYears) + '"' + (isLead ? '' : ' disabled') + '></label>' +
       '<label>Name used to sign family reports<input name="therapistName" value="' + esc(set.therapistName) + '"' + (srv && !isLead ? ' disabled' : '') + '></label></div>' +
       '<div class="grid-2"><label>Country (privacy law, authority, guardianship, consent languages)<select name="region"' + (isLead ? '' : ' disabled') + '>' +
       Object.keys(R.REGIONS).map(function (k) { return opt(k, R.REGIONS[k].name, (set.region || 'IN') === k); }).join('') + '</select></label>' +
@@ -5087,7 +5226,14 @@ code.hash { word-break: break-all; font-size: .75rem; }
       else { p.status = 'discharged'; p.dischargedAt = L.todayISO(); S.audit('Discharged', p.id); }
       S.save(); render();
     },
-    'remove-user': function (el) { S.remove('users', el.dataset.id); render(); },
+    'remove-user': function (el) {
+      const x = S.user(el.dataset.id);
+      if (!x) return;
+      ask('Remove ' + x.name + '\u2019s account? They will no longer be able to sign in.', 'Remove').then(function (ok) {
+        if (!ok) return;
+        S.remove('users', x.id); S.audit('Removed account', null, x.name); render(); toast(x.name + ' removed');
+      });
+    },
     'copy-audit': function () {
       if (me().role !== 'supervisor') return;
       copyText(S.state.audit.map(function (e) { return [e.at, e.user, e.action, e.target, e.detail].join('\t'); }).join('\n'));
@@ -5184,7 +5330,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
         out.innerHTML = '<div class="callout ' + (pass ? 'ok' : 'warn') + '"><strong>Deletion test ' + (pass ? 'passed' : 'failed') + '</strong><ul class="plain">' +
           checks.map(function (c) { return '<li>' + tick(c[1]) + ' ' + esc(c[0]) + '</li>'; }).join('') + '</ul></div>';
       });
-    }).catch(function (e) { out.innerHTML = '<p class="form-error">The test could not run: ' + esc(e.message) + '</p>'; });
+    }).catch(function (e) { out.innerHTML = '<p class="form-error" role="alert">The test could not run: ' + esc(e.message) + '</p>'; });
   }
 
   function eraseRecord(pid, reason) {
@@ -5297,7 +5443,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       (S.isServer() ? '<p class="small muted">Connected to ' + esc(info.clinic || 'your clinic') + '\u2019s server at ' + esc(location.host) + (info.https ? '' : ' (use only inside the clinic VPN)') + '.</p>' : '') +
       '<label>Email or name<input name="login" id="login-name" autocomplete="username" required></label>' +
       '<label>Password<input type="password" name="pass" autocomplete="current-password"></label>' +
-      '<p class="form-error" id="login-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="login-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Sign in</button></div>' +
       (demo ? '<div class="demo-accounts"><p class="small"><strong>Demo accounts</strong> (password <code>' + esc(S.demoPassword) + '</code>):</p><ul class="small">' +
         accounts.map(function (u) {
@@ -5312,7 +5458,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       '<h1>Choose your password</h1><p class="muted">Welcome, ' + esc(u.name) + '. Set a password only you know before continuing.</p>' +
       '<label>New password<input type="password" name="p1" minlength="8" autocomplete="new-password" required></label>' +
       '<label>Repeat password<input type="password" name="p2" minlength="8" autocomplete="new-password" required></label>' +
-      '<p class="form-error" id="newpw-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="newpw-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Save and continue</button></div></form></div>';
   }
 
@@ -5390,7 +5536,8 @@ code.hash { word-break: break-all; font-size: .75rem; }
     if (run) {
       h += '<div class="st-row"><span class="meta-label">Attendance</span><div class="seg-toggle" role="group" aria-label="Attendance">' +
         [['attended', 'Attended'], ['missed', 'Did not attend'], ['cancelled', 'Cancelled'], ['scheduled', 'Not yet']].map(function (x) {
-          return '<button class="' + (st === x[0] || (x[0] === 'attended' && st === 'completed') ? 'on' : '') + '" data-action="attend" data-id="' + a.id + '" data-status="' + x[0] + '">' + x[1] + '</button>';
+          const on = st === x[0] || (x[0] === 'attended' && st === 'completed');
+          return '<button class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" data-action="attend" data-id="' + a.id + '" data-status="' + x[0] + '">' + x[1] + '</button>';
         }).join('') + '</div></div>';
     }
     if (a.coverBy || a.coverNeeded) {
@@ -5483,7 +5630,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
         '<p class="pre">' + esc(m.body) + '</p><div class="actions wrap">' +
         (m.kind === 'invite' && mine && mine.status === 'invited' ? '<button class="btn btn-primary" data-action="invite-reply" data-appt="' + a.id + '" data-answer="accepted">Accept</button><button class="btn" data-action="invite-reply" data-appt="' + a.id + '" data-answer="declined">Decline</button>' : '') +
         (mine && mine.status !== 'invited' ? '<span class="badge">' + (mine.status === 'accepted' ? 'You accepted' : 'You declined') + '</span>' : '') +
-        (m.link && (m.kind !== 'invite' || (mine && mine.status === 'accepted')) ? '<a class="btn btn-primary" href="' + esc(m.link) + '">Open</a>' : '') +
+        (safeHash(m.link) && (m.kind !== 'invite' || (mine && mine.status === 'accepted')) ? '<a class="btn btn-primary" href="' + esc(safeHash(m.link)) + '">Open</a>' : '') +
         (m.from ? '<button class="btn" data-action="compose" data-to="' + esc(m.from) + '" data-subject="' + esc('Re: ' + m.subject) + '">Reply</button>' : '') +
         '</div></article>';
       return html;
@@ -6129,6 +6276,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const e = S.state.events.find(function (x) { return x.id === id; });
     if (!e || !canSeeEvent(e)) return;
     const when = L.formatDate(e.date, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + L.formatTime(e.time) + '–' + L.formatTime(L.fromMinutes(L.toMinutes(e.time) + (Number(e.duration) || 30)));
+    modal.setAttribute('aria-label', e.title);
     modal.innerHTML = '<div class="modal-form"><header><h2>' + esc(e.title) + '</h2><button type="button" class="btn btn-ghost" data-close aria-label="Close">✕</button></header>' +
       '<div class="modal-body"><p>' + esc(when) + ' ' + meetingBadge(e) + '</p>' + (e.note ? '<p class="small">' + esc(e.note) + '</p>' : '') +
       '<p class="small muted">With ' + esc((e.attendees || []).map(userName).join(', ')) + '. Organised by ' + esc(userName(e.createdBy)) + '.</p>' + onlineBar(e, 'event') + '</div>' +
@@ -6212,7 +6360,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       '<p class="small muted">Use accessible mode for aphasia, dementia, low literacy or low vision. A witness then confirms that the information was explained.</p></section>';
     if (draft) html += '<div class="callout warn"><strong>' + esc(n.statusLabel) + '</strong><span>' + (S.isDemo() ? 'Fine for the demo.' : 'Have it reviewed before relying on it with patients.') + (n.status === 'draft-translation' ? ' The clinician must confirm it was explained in this language.' : '') + '</span></div>';
 
-    html += '<form id="consent-form" class="consent-form' + (access ? ' accessible' : '') + '" data-pid="' + p.id + '" data-lang="' + lang + '" data-access="' + (access ? 1 : 0) + '" data-next="' + esc(params.next || '') + '" lang="' + lang + '">';
+    html += '<form id="consent-form" class="consent-form' + (access ? ' accessible' : '') + '" data-pid="' + p.id + '" data-lang="' + lang + '" data-access="' + (access ? 1 : 0) + '" data-next="' + esc(safeHash(params.next)) + '" lang="' + lang + '">';
     html += '<section class="card"><h2>2. Who is giving consent</h2>' +
       (child ? '<p class="small muted">' + esc(nm(p)) + ' is a child: a parent or guardian gives consent. Involve the child as far as they can understand.</p>' : '') +
       '<div class="grid-2"><label>Full name<input name="giverName" required autocomplete="off" placeholder="' + esc(child ? (p.guardian || 'Parent or guardian') : nm(p)) + '"></label>' +
@@ -6250,7 +6398,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       '<div><button type="button" class="btn" data-action="otp-send">Send code</button></div></div><p class="small" id="otp-note"></p>' +
       '<label>Code they received<input name="otpCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label></div>' +
       (draft && n.status === 'draft-translation' ? '<label class="check"><input type="checkbox" name="interpreter"> I explained this in ' + esc(C.LANGUAGES[lang].name) + ' (or an interpreter did) and checked it was understood</label>' : '') +
-      '<p class="form-error" id="consent-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="consent-error" hidden></p>' +
       '<div class="actions end"><button class="btn btn-primary" type="submit">Seal consent</button></div></section></form>';
     return html;
   }
@@ -6379,7 +6527,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const e = S.recordConsent({ patientId: p.id, decisions: decisions, giver: { name: v('giverName'), relationship: rel, basis: v('basis'), basisRef: v('basisRef') },
       noticeVersion: C.NOTICES.current, language: form.dataset.lang, method: form.dataset.access === '1' && method !== 'thumbprint' ? method : method, accessible: form.dataset.access === '1', evidence: ev });
     lastEffects[e.id] = consentEffects(p, before);
-    go('#/consent-receipt/' + e.id + (form.dataset.next ? '?next=' + encodeURIComponent(form.dataset.next) : ''));
+    go('#/consent-receipt/' + e.id + (safeHash(form.dataset.next) ? '?next=' + encodeURIComponent(form.dataset.next) : ''));
   }
 
   function viewConsentReceipt(id, params) {
@@ -6414,7 +6562,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       '<p class="small muted">Seal <code class="hash">' + esc(e.hash) + '</code> · ledger ' + (ver.ok ? '✓ intact (' + ver.count + ' entries)' : '⚠ ' + esc(ver.problems[0])) + '</p></article>' +
       '<div class="actions wrap no-print"><button class="btn btn-primary" data-action="print">Print or save as PDF</button>' +
       '<button class="btn" data-action="copy-consent-receipt" data-id="' + e.id + '" data-text="' + esc(text) + '">Copy as text</button>' +
-      (params.next ? '<a class="btn" href="' + esc(params.next) + '">Continue ›</a>' : '') + '</div>' +
+      (safeHash(params.next) ? '<a class="btn" href="' + esc(safeHash(params.next)) + '">Continue ›</a>' : '') + '</div>' +
       '<p class="small muted no-print">Give the family a copy: print it, or copy the text into a message. Sending it to their phone directly comes with the online version.</p>';
   }
 
@@ -6518,7 +6666,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       '<div class="grid-2"><label>Your password<input type="password" name="p1" minlength="10" required autocomplete="new-password"></label><label>Repeat password<input type="password" name="p2" minlength="10" required autocomplete="new-password"></label></div>' +
       '<h2>Encrypt this device’s data</h2><p class="small">Patients can only be added once the data is encrypted. Choose a passphrase of at least 10 characters, different from your password. <strong>If it is lost, the data cannot be recovered</strong>, so keep it somewhere safe and make backups.</p>' +
       '<div class="grid-2"><label>Passphrase<input type="password" name="k1" minlength="10" required autocomplete="new-password"></label><label>Repeat passphrase<input type="password" name="k2" minlength="10" required autocomplete="new-password"></label></div>' +
-      '<p class="form-error" id="setup-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="setup-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Create clinic</button></div>' +
       '<p class="small"><button type="button" class="link" data-action="choose-workspace" data-ws="demo">Open the demo instead</button></p></form></div>';
   }
@@ -6684,9 +6832,12 @@ code.hash { word-break: break-all; font-size: .75rem; }
       const body = /^image/.test(a.type) ? '<img src="' + viewerUrl + '" alt="' + esc(a.name) + '">'
         : /^audio/.test(a.type) ? '<audio controls src="' + viewerUrl + '"></audio>'
         : /^video/.test(a.type) ? '<video controls src="' + viewerUrl + '"></video>'
-        : '<p>PDFs open in a new tab.</p><a class="btn btn-primary" href="' + viewerUrl + '" target="_blank" rel="noopener">Open PDF</a>';
+        : a.type === 'application/pdf' ? '<p>PDFs open in a new tab.</p><a class="btn btn-primary" href="' + viewerUrl + '" target="_blank" rel="noopener">Open PDF</a>'
+          // Never open other types in a tab: a blob: page runs with this app's origin.
+          : '<p>This kind of file can\u2019t be shown here. Use <strong>Save a copy</strong> to open it.</p>';
       dlg.innerHTML = '<div class="viewer"><header class="notice-head"><div><h2>' + esc(a.name) + '</h2><p class="muted small">' + esc(a.category) + ' · ' + esc(fileSize(a.size)) + '</p></div>' +
         '<button class="btn btn-ghost" data-action="viewer-close" aria-label="Close">✕</button></header><div class="viewer-body">' + body + '</div></div>';
+      dlg.setAttribute('aria-label', a.name);
       dlg.onclose = function () { dlg.innerHTML = ''; if (viewerUrl) { URL.revokeObjectURL(viewerUrl); viewerUrl = null; } };
       dlg.onclick = function (ev) { if (ev.target === dlg) dlg.close(); };
       dlg.showModal();
@@ -6938,7 +7089,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       '<label>For appointments<select name="remDays">' + [1, 2, 3].map(function (d) { return opt(d, d === 1 ? 'Tomorrow' : 'In ' + d + ' days', Number(r.daysAhead || 1) === d); }).join('') + '</select></label></div>' +
       (m.lastReminderRun ? '<p class="small muted">Last run ' + esc(fmtStamp(m.lastReminderRun.at)) + ' for ' + esc(m.lastReminderRun.date) + ': ' + m.lastReminderRun.sent + ' sent' + (m.lastReminderRun.failed ? ', <strong>' + m.lastReminderRun.failed + ' failed</strong>' : '') + '.</p>' : '') +
       '<p class="small muted">The email says only the clinic name, day, time and link, like the SMS. It uses the server computer’s clock, so keep that computer on.</p>' +
-      '<p class="form-error" id="mail-error" hidden></p>' +
+      '<p class="form-error" role="alert" id="mail-error" hidden></p>' +
       '<div class="actions wrap"><button class="btn btn-primary" type="submit">Save</button><button class="btn" type="button" data-action="mail-test">Send a test email to me</button>' +
       '<button class="btn" type="button" data-action="mail-reminders-now">Send reminders now</button></div>' +
       (m.demo && (m.outbox || []).length ? '<h3>Demo outbox</h3><ul class="plain small">' + m.outbox.slice(0, 10).map(function (x) {
@@ -7064,6 +7215,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
       a.classList.toggle('active', a.dataset.nav === navKey);
       if (a.dataset.nav === navKey) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    // A redraw (new page, tab, saved form) can remove the focused element: keep keyboard and screen reader users in the page.
+    const fa = document.activeElement;
+    if (!modal.open && (!fa || fa === document.body || !fa.isConnected)) view.focus({ preventScroll: true });
     if (pendingNotice) { pendingNotice = false; showNotices(); }
     if (S.state.settings.autoErase && S.state.settings.lastRetentionRun !== L.todayISO() && (!S.isServer() || u.role === 'supervisor')) {
       const erased = S.runRetention();
@@ -7230,13 +7384,19 @@ code.hash { word-break: break-all; font-size: .75rem; }
     if (form.id === 'settings-form') {
       ev.preventDefault();
       const set = S.state.settings;
+      const reg = form.querySelector('[name=region]');
+      const ret = form.querySelector('[name=retentionYears]');
+      if (!ret.disabled) {
+        // An empty or zero period would make every discharged record due for erasure; never save one.
+        const years = Number(ret.value), minYears = R.region(reg && !reg.disabled ? reg.value : set.region).minRetentionYears || 1;
+        if (!Number.isFinite(years) || years < minYears || years > 30) { toast('Keep records for ' + minYears + ' to 30 years'); ret.focus(); return; }
+        set.retentionYears = years;
+      }
       set.hideNames = form.querySelector('[name=hideNames]').checked;
       set.autoLockMinutes = Number(form.querySelector('[name=autoLockMinutes]').value) || 10;
       const ae = form.querySelector('[name=autoErase]');
       if (ae) set.autoErase = ae.checked;
-      if (!form.querySelector('[name=retentionYears]').disabled) set.retentionYears = Number(form.querySelector('[name=retentionYears]').value) || 0;
       S.state.settings.therapistName = form.querySelector('[name=therapistName]').value.trim();
-      const reg = form.querySelector('[name=region]');
       if (reg && !reg.disabled) { if (set.region !== reg.value) S.audit('Changed country', null, reg.value); set.region = reg.value; set.privacyContact = form.querySelector('[name=privacyContact]').value.trim(); }
       ['dayStart', 'lunchStart', 'lunchEnd', 'dayEnd'].forEach(function (k) {
         const v = form.querySelector('[name=' + k + ']').value;

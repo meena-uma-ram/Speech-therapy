@@ -10,8 +10,9 @@ The app holds one retention period per clinic (years after therapy ends), plus a
 | Consent ledger entries and receipts | As long as the clinical record | | | Proof of the basis for processing |
 | Student coursework (pseudonymised) | | | End of the course + [ ] | University regulations |
 | Access log | At least 1 year | | | DPDP Rules (Rule 6); CERT-In: 180 days for ICT logs |
-| Deletion receipts | [ ] years | | | No personal data in them |
+| Deletion receipts | [ ] years | | | No names or clinical content: case code (a pseudonym) and the staff member who erased it. Append-only in the hosted schema |
 | Appointment reminders log | [ ] months | | | Short |
 | Backups | [ ] days rolling | | | Sets how long erased data survives in backups |
 | Key store backups (hosted) | [7–30] days | | | Sets the crypto-shredding window |
 | Staff and student accounts | Until they leave + [ ] | | | Employment records rules |
+| Billing records (TJS Pay: invoices, payments) | [ ] years | | | Tax and accounting law (e.g. GST records in India; HMRC in the UK). TJS Pay has no retention rule yet. Invoices also stay in PayPal under PayPal's own rules |

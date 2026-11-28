@@ -39,7 +39,7 @@ function parseArgs(argv) {
     data: process.env.THERAPY_DATA_DIR || path.join(ROOT, 'clinic-data'),
     tlsCert: process.env.TLS_CERT || '', tlsKey: process.env.TLS_KEY || '',
     source: process.env.THERAPY_SOURCE_URL || (PKG.repository && PKG.repository.url) || '',
-    demo: false, initAdmin: null, help: false, quiet: false
+    demo: false, initAdmin: null, help: false
   };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
@@ -50,7 +50,6 @@ function parseArgs(argv) {
     else if (a === '--tls-key') o.tlsKey = next();
     else if (a === '--source') o.source = next();
     else if (a === '--demo') o.demo = true;
-    else if (a === '--quiet') o.quiet = true;
     else if (a === '--init-admin') o.initAdmin = { name: next(), email: next() };
     else if (a === '--help' || a === '-h') o.help = true;
     else throw new Error('Unknown option ' + a);
@@ -506,6 +505,8 @@ function createServer(opts) {
       if (target.id !== me.id && me.role !== 'supervisor') return json(res, 403, { error: 'Only a supervisor can reset someone else\'s password' });
       if (typeof body.password !== 'string' || body.password.length < 8) return json(res, 400, { error: 'Use at least 8 characters.' });
       if (body.password.length > MAX_PASSWORD) return json(res, 400, { error: 'Use at most ' + MAX_PASSWORD + ' characters.' });
+      // Changing your own password (other than the first, temporary one) needs the current one, so a borrowed session can't take the account.
+      if (target.id === me.id && !me.mustChange && !(typeof body.current === 'string' && body.current.length <= MAX_PASSWORD && checkPassword(me, body.current))) return json(res, 403, { error: 'Enter your current password.' });
       Object.assign(target, hashPassword(body.password), { mustChange: target.id === me.id ? false : !!body.mustChange });
       // A new password signs out every other session of that account (on your own: all but this one).
       endSessionsOf(target.id, target.id === me.id ? sess.token : undefined);

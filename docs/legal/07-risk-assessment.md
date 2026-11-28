@@ -18,5 +18,6 @@ Likelihood and severity: 1 (low) – 3 (high). Residual risk after the measures.
 | 10 | Bugs in AI-assisted code | 2 | 3 | Tests (app, server, RLS) | Independent security review and pentest before real data | Medium until reviewed |
 | 11 | Provider abroad accesses data | 1 | 3 | India region, ciphertext fields, keys under your control | Sub-processor DPAs; region pinning checks | Low |
 | 12 | Software treated as a medical device | 1 | 2 | No automated diagnosis or treatment recommendations | Lawyer confirms | Low |
+| 13 | TJS Pay (if used): billing data that hints at health (services, department codes) reaches PayPal and Anthropic (USA); no erasure or retention rule; family links never expire | 2 | 2 | Billing facts only, no clinical notes; AI optional with a daily cap; nothing sent without a human; signed links show only period and amount | DPAs and transfer assessment; per-patient erasure and retention; link expiry; generic invoice wording on request | Medium until built |
 
 **Consultation:** ask 2–3 clinicians, a parent, and (for accessibility) a person with aphasia or their carer to try the consent flow. **Sign-off:** [clinic], [date]. Review every year or when something major changes.
