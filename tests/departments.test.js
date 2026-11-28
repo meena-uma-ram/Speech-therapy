@@ -173,3 +173,39 @@ test('arriving in a speech department joins its own queues; speech screens keep 
   L.admitToDept(s, { patientId: 'p10', deptId: 'dep_dx', source: 'intake' }, s.users[1]);
   assert.strictEqual(s.patients.find((x) => x.id === 'p10').status, 'waiting');
 });
+
+test('audiogram: four-frequency average per ear, WHO grades, no response counts as 120', () => {
+  const ag = { R: { air: { 500: 20, 1000: 30, 2000: 45, 4000: 60 }, bone: { 500: 15, 1000: 25, 2000: 40, 4000: 55 }, nr: {} },
+    L: { air: { 500: 70, 1000: 80, 2000: 90 }, bone: {}, nr: { 4000: true } } };
+  const s = L.audiogramSummary(ag);
+  assert.deepStrictEqual(s.R, { pta: 38.8, grade: 'Moderate' });
+  assert.deepStrictEqual(s.L, { pta: 90, grade: 'Profound' });
+  assert.deepStrictEqual(L.audiogramSummary({ R: { air: { 500: 10 } } }).R, { pta: null, grade: '' });
+  assert.deepStrictEqual(L.airBoneGaps(ag).R, [5, 5, 5, 5]);
+  assert.strictEqual(L.hearingGrade(19), 'Normal');
+  assert.strictEqual(L.hearingGrade(20), 'Mild');
+  assert.strictEqual(L.hearingGrade(95), 'Complete or total');
+  assert.match(L.evaluationSummary({ template: 'aud-pta', data: { audiogram: ag } }), /^R: Moderate \(38.8 dB HL\) · L: Profound \(90 dB HL\)$/);
+});
+
+test('each department gets its own evaluation forms', () => {
+  const names = (d) => L.templatesFor(d).sort();
+  assert.ok(names({ discipline: 'audiology' }).includes('aud-pta'));
+  assert.deepStrictEqual(names({ discipline: 'ot' }), ['ot-eval']);
+  assert.deepStrictEqual(names({ discipline: 'medical', specialty: 'ent' }), ['med-consult', 'med-ent']);
+  assert.deepStrictEqual(names({ discipline: 'medical', specialty: 'neuro' }), ['med-consult', 'med-neuro']);
+  assert.deepStrictEqual(names({ discipline: 'slp' }), []);
+  // Every field has a key, label and known type; tables have columns.
+  const TYPES = ['text', 'textarea', 'number', 'select', 'date', 'check', 'ears', 'table', 'audiogram'];
+  Object.keys(L.TEMPLATES).forEach((k) => L.TEMPLATES[k].sections.forEach((sec) => sec.fields.forEach((f) => {
+    assert.ok(f.k && f.label && TYPES.includes(f.type), k + '.' + f.k);
+    if (f.type === 'table') assert.ok(f.cols.length > 1, k + '.' + f.k);
+  })));
+});
+
+test('a department session belongs to its clinician, not the speech therapist', () => {
+  const p = { id: 'p', assignedTo: 'u_slt' };
+  assert.strictEqual(L.clinicianFor({ patientId: 'p' }, p), 'u_slt');
+  assert.strictEqual(L.clinicianFor({ patientId: 'p', clinicianId: 'u_aud' }, p), 'u_aud');
+  assert.strictEqual(L.clinicianFor({ patientId: 'p', clinicianId: 'u_aud', coverBy: 'u_cov' }, p), 'u_cov');
+});

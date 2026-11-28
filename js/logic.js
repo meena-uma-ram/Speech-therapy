@@ -488,6 +488,145 @@
     return touched;
   }
 
+  /* ---------- evaluations for every discipline ----------
+   * A template is data: sections of fields, rendered and read back by one form engine in the app.
+   * Field types: text, textarea, number, select, date, check, ears (one value per ear), table (rows × columns), audiogram.
+   */
+  const EARS = ['R', 'L'];
+  const AG_FREQS = [250, 500, 1000, 2000, 3000, 4000, 6000, 8000];
+  const AG_BONE = [500, 1000, 2000, 4000];
+  const ADL = ['Independent', 'Supervision', 'Some help', 'Full help', 'Not assessed'];
+  const T = function (k, label, type, more) { return Object.assign({ k: k, label: label, type: type || 'text' }, more || {}); };
+
+  const TEMPLATES = {
+    'aud-pta': { discipline: 'audiology', label: 'Pure-tone audiometry', sections: [
+      { title: 'Test conditions', fields: [T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] }), T('method', 'Method', 'select', { options: ['Conventional', 'Play audiometry', 'Visual reinforcement (VRA)', 'Sound field'] }), T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Supra-aural headphones', 'Sound field'] }), T('masking', 'Masking used', 'check')] },
+      { title: 'Audiogram (dB HL)', fields: [T('audiogram', 'Thresholds', 'audiogram')] },
+      { title: 'Result', fields: [T('lossType', 'Type of loss', 'ears', { options: ['Normal', 'Conductive', 'Sensorineural', 'Mixed', 'Auditory neuropathy', 'Not tested'] }), T('impression', 'Impression', 'textarea', { rows: 3 }), T('plan', 'Plan', 'textarea', { rows: 2 })] }] },
+    'aud-tymp': { discipline: 'audiology', label: 'Tympanometry & reflexes', sections: [
+      { title: 'Tympanometry (226 Hz unless stated)', fields: [T('probe', 'Probe tone', 'select', { options: ['226 Hz', '1000 Hz'] }), T('type', 'Type', 'ears', { options: ['A', 'As', 'Ad', 'B', 'C'] }), T('ecv', 'Ear canal volume (ml)', 'ears', { input: 'number', step: 0.01 }),
+        T('pressure', 'Peak pressure (daPa)', 'ears', { input: 'number' }), T('compliance', 'Compliance (ml)', 'ears', { input: 'number', step: 0.01 })] },
+      { title: 'Acoustic reflexes', fields: [T('reflexes', 'Ipsilateral reflexes', 'ears', { options: ['Present', 'Elevated', 'Absent', 'Not tested'] }), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-oae': { discipline: 'audiology', label: 'Otoacoustic emissions (OAE)', sections: [
+      { title: 'OAE', fields: [T('kind', 'Test', 'select', { options: ['TEOAE', 'DPOAE'] }), T('result', 'Result', 'ears', { options: ['Pass', 'Refer', 'Could not test'] }), T('noise', 'Test conditions / noise', 'text'), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-abr': { discipline: 'audiology', label: 'Auditory brainstem response (ABR)', sections: [
+      { title: 'ABR', fields: [T('stimulus', 'Stimulus', 'select', { options: ['Click', 'Tone burst 500 Hz', 'Tone burst 1 kHz', 'Tone burst 2 kHz', 'Tone burst 4 kHz', 'CE-Chirp'] }), T('state', 'State', 'select', { options: ['Natural sleep', 'Sedated', 'Awake'] }),
+        T('threshold', 'Threshold (dB nHL)', 'ears', { input: 'number' }), T('waveV', 'Wave V latency at 80 dB (ms)', 'ears', { input: 'number', step: 0.01 }), T('cm', 'Cochlear microphonic', 'ears', { options: ['Absent', 'Present', 'Not assessed'] }),
+        T('interpretation', 'Interpretation', 'textarea', { rows: 3 })] }] },
+    'aud-speech': { discipline: 'audiology', label: 'Speech audiometry', sections: [
+      { title: 'Speech audiometry', fields: [T('material', 'Test material / language', 'text'), T('srt', 'Speech reception threshold (dB HL)', 'ears', { input: 'number' }), T('wrs', 'Word recognition (%)', 'ears', { input: 'number' }),
+        T('wrsLevel', 'Presented at (dB HL)', 'ears', { input: 'number' }), T('aided', 'Aided speech in quiet (%)', 'ears', { input: 'number' }), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-hae': { discipline: 'audiology', label: 'Hearing aid evaluation', sections: [
+      { title: 'Candidacy', fields: [T('candidate', 'Candidate for amplification', 'ears', { options: ['Yes', 'No', 'Trial'] }), T('style', 'Recommended style', 'select', { options: ['BTE', 'RIC / RITE', 'ITE', 'ITC / CIC', 'Bone conduction / BAHA', 'CROS / BiCROS'] }),
+        T('coupling', 'Coupling', 'select', { options: ['Custom earmould', 'Open dome', 'Closed dome', 'Power dome', 'Headband / softband'] }), T('features', 'Features needed', 'text', { placeholder: 'e.g. Bluetooth, telecoil, remote microphone' }),
+        T('targets', 'Prescription', 'select', { options: ['NAL-NL2', 'DSL v5 child', 'DSL v5 adult', 'Manufacturer first fit'] }), T('counselling', 'Counselling & expectations', 'textarea', { rows: 3 })] }] },
+    'aud-ci': { discipline: 'audiology', label: 'Cochlear / brainstem implant candidacy', sections: [
+      { title: 'Hearing', fields: [T('device', 'Being considered for', 'select', { options: ['Cochlear implant', 'Auditory brainstem implant', 'Hybrid / EAS', 'Bone-anchored'] }), T('aidedPta', 'Best aided thresholds, average (dB HL)', 'ears', { input: 'number' }),
+        T('aidedSpeech', 'Best aided speech score (%)', 'ears', { input: 'number' }), T('trial', 'Hearing aid trial (months)', 'number')] },
+      { title: 'Medical & imaging', fields: [T('mri', 'MRI', 'text', { placeholder: 'e.g. cochlear nerves present bilaterally' }), T('ct', 'CT', 'text'), T('nerve', 'Cochlear nerve', 'ears', { options: ['Present', 'Hypoplastic', 'Absent', 'Unknown'] }), T('aetiology', 'Aetiology', 'text')] },
+      { title: 'Decision', fields: [T('team', 'Team (ENT, audiology, AVT, psychology)', 'text'), T('ear', 'Ear to implant', 'select', { options: ['Right', 'Left', 'Bilateral', 'Not yet decided'] }), T('decision', 'Recommendation', 'textarea', { rows: 3 })] }] },
+    'ot-eval': { discipline: 'ot', label: 'Occupational therapy evaluation', sections: [
+      { title: 'Background', fields: [T('concern', 'Main concerns (patient / family / school)', 'textarea', { rows: 3 }), T('history', 'Relevant history', 'textarea', { rows: 2 })] },
+      { title: 'Standardised assessments', fields: [T('tests', 'Results', 'table', { cols: ['Test', 'Subtest / area', 'Score', 'Percentile / SS', 'Interpretation'], rows: 4 })] },
+      { title: 'Daily living', fields: [T('feeding', 'Feeding', 'select', { options: ADL }), T('dressing', 'Dressing', 'select', { options: ADL }), T('toileting', 'Toileting', 'select', { options: ADL }), T('grooming', 'Grooming', 'select', { options: ADL })] },
+      { title: 'Performance', fields: [T('fineMotor', 'Fine motor & handwriting', 'textarea', { rows: 2 }), T('sensory', 'Sensory processing', 'textarea', { rows: 2 }), T('visual', 'Visual perception', 'textarea', { rows: 2 }), T('impression', 'Impression & recommendations', 'textarea', { rows: 3 })] }] },
+    'pt-eval': { discipline: 'pt', label: 'Physiotherapy evaluation', sections: [
+      { title: 'Background', fields: [T('concern', 'Presenting problem', 'textarea', { rows: 2 }), T('pain', 'Pain (0–10)', 'number'), T('gmfcs', 'GMFCS level (if CP)', 'select', { options: ['', 'I', 'II', 'III', 'IV', 'V'] })] },
+      { title: 'Range of motion & strength', fields: [T('rom', 'Range of motion (degrees)', 'table', { cols: ['Joint / movement', 'Right', 'Left', 'Normal'], rows: 4 }), T('mmt', 'Muscle strength (MMT 0–5)', 'table', { cols: ['Muscle group', 'Right', 'Left'], rows: 4 }), T('tone', 'Tone (e.g. Modified Ashworth)', 'text')] },
+      { title: 'Function', fields: [T('balance', 'Balance', 'textarea', { rows: 2 }), T('gait', 'Gait & mobility aids', 'textarea', { rows: 2 }), T('outcome', 'Outcome measure (e.g. GMFM-66, Berg, TUG)', 'table', { cols: ['Measure', 'Score'], rows: 2 }), T('plan', 'Plan', 'textarea', { rows: 3 })] }] },
+    'avt-eval': { discipline: 'avt', label: 'Auditory-verbal evaluation', sections: [
+      { title: 'Hearing technology', fields: [T('devices', 'Devices worn', 'ears', { options: ['Hearing aid', 'Cochlear implant', 'ABI', 'Bone conduction', 'None'] }), T('wearTime', 'Wear time (hours a day)', 'number'), T('hearingAge', 'Hearing age (months since fitting / switch-on)', 'number')] },
+      { title: 'Ling six-sound check', fields: [T('ling', 'Response', 'table', { cols: ['Sound', 'Detects', 'Identifies', 'Distance'], rows: 6, rowLabels: ['m', 'oo', 'ee', 'ah', 'sh', 's'] })] },
+      { title: 'Listening & language', fields: [T('auditory', 'Auditory skill level', 'select', { options: ['Detection', 'Discrimination', 'Identification', 'Comprehension'] }), T('listening', 'Listening observations', 'textarea', { rows: 2 }),
+        T('language', 'Receptive / expressive language', 'textarea', { rows: 2 }), T('parent', 'Parent coaching focus', 'textarea', { rows: 2 })] }] },
+    'bt-eval': { discipline: 'bt', label: 'Behaviour assessment (FBA)', sections: [
+      { title: 'Target behaviours', fields: [T('targets', 'Behaviours', 'table', { cols: ['Behaviour', 'Operational definition', 'Frequency / day', 'Duration', 'Intensity'], rows: 3 })] },
+      { title: 'Observation', fields: [T('abc', 'Antecedent – Behaviour – Consequence notes', 'textarea', { rows: 4 }), T('settings', 'Settings observed', 'text'), T('function', 'Likely function', 'select', { options: ['Attention', 'Escape / avoidance', 'Access to tangibles', 'Sensory / automatic', 'Unclear'] })] },
+      { title: 'Plan', fields: [T('replacement', 'Replacement behaviours', 'textarea', { rows: 2 }), T('strategies', 'Strategies (prevention, teaching, response)', 'textarea', { rows: 3 }), T('measure', 'How progress is measured', 'text')] }] },
+    'med-consult': { discipline: 'medical', label: 'Consultation', sections: [
+      { title: 'History', fields: [T('complaint', 'Presenting complaint', 'textarea', { rows: 2 }), T('history', 'History of presenting illness', 'textarea', { rows: 3 }), T('past', 'Past, birth & developmental history', 'textarea', { rows: 2 }),
+        T('meds', 'Medications', 'text'), T('allergies', 'Allergies', 'text'), T('family', 'Family history', 'text')] },
+      { title: 'Examination', fields: [T('weight', 'Weight (kg)', 'number', { step: 0.1 }), T('height', 'Height (cm)', 'number', { step: 0.1 }), T('hc', 'Head circumference (cm)', 'number', { step: 0.1 }), T('exam', 'Findings', 'textarea', { rows: 4 })] },
+      { title: 'Assessment & plan', fields: [T('impression', 'Impression / diagnosis', 'textarea', { rows: 2 }), T('investigations', 'Investigations', 'table', { cols: ['Test', 'Reason', 'Result'], rows: 3 }), T('plan', 'Plan & prescriptions', 'textarea', { rows: 3 }), T('review', 'Review on', 'date')] }] },
+    'med-neuro': { discipline: 'medical', specialty: 'neuro', label: 'Neurological examination', sections: [
+      { title: 'Neurology', fields: [T('cranial', 'Cranial nerves', 'textarea', { rows: 2 }), T('motor', 'Motor (tone, power, reflexes)', 'textarea', { rows: 3 }), T('sensory', 'Sensory', 'text'), T('coordination', 'Coordination & gait', 'text'),
+        T('seizures', 'Seizures', 'select', { options: ['None', 'Controlled', 'Uncontrolled', 'Under evaluation'] }), T('eeg', 'EEG / imaging', 'textarea', { rows: 2 }), T('impression', 'Impression & plan', 'textarea', { rows: 3 })] }] },
+    'med-ent': { discipline: 'medical', specialty: 'ent', label: 'ENT examination', sections: [
+      { title: 'Ears, nose and throat', fields: [T('otoscopy', 'Otoscopy', 'ears', { options: ['Normal', 'Wax', 'Effusion', 'Perforation', 'Retraction', 'Discharge', 'Grommet in place'] }), T('tuning', 'Tuning fork (Rinne / Weber)', 'text'),
+        T('nose', 'Nose & sinuses', 'text'), T('throat', 'Oral cavity & throat (tonsils, palate)', 'text'), T('airway', 'Airway / sleep concerns', 'text'), T('impression', 'Impression & plan', 'textarea', { rows: 3 }),
+        T('surgery', 'Surgery advised', 'select', { options: ['None', 'Grommets', 'Adenotonsillectomy', 'Cochlear implant', 'Other'] })] }] },
+    'med-paeds': { discipline: 'medical', specialty: 'paeds', label: 'Developmental screen', sections: [
+      { title: 'Milestones', fields: [T('milestones', 'Domains', 'table', { cols: ['Domain', 'Age level (months)', 'Concern'], rows: 5, rowLabels: ['Gross motor', 'Fine motor', 'Language', 'Social', 'Self-care'] }),
+        T('screen', 'Screening tool & result', 'text'), T('impression', 'Impression & referrals', 'textarea', { rows: 3 })] }] }
+  };
+  TEMPLATES['med-devpaeds'] = Object.assign({}, TEMPLATES['med-paeds'], { specialty: 'devpaeds' });
+
+  /* Templates a department uses: its discipline's own, plus the medical ones for its specialty. */
+  function templatesFor(dept) {
+    if (!dept) return [];
+    return Object.keys(TEMPLATES).filter(function (k) {
+      const t = TEMPLATES[k];
+      return t.discipline === dept.discipline && (!t.specialty || t.specialty === dept.specialty);
+    });
+  }
+
+  /* Goal areas per discipline (speech keeps its own list in the app). */
+  const DISCIPLINE_AREAS = {
+    audiology: ['Device use', 'Listening', 'Tinnitus', 'Communication strategies', 'Other'],
+    ot: ['Fine motor', 'Handwriting', 'Sensory regulation', 'Self-care', 'Visual perception', 'Play', 'Other'],
+    pt: ['Gross motor', 'Strength', 'Balance', 'Gait', 'Range of motion', 'Endurance', 'Other'],
+    avt: ['Auditory skills', 'Listening & spoken language', 'Speech', 'Parent coaching', 'Other'],
+    bt: ['Reduce behaviour', 'Replacement skill', 'Communication', 'Social skills', 'Daily routines', 'Other'],
+    medical: ['Medical management', 'Medication', 'Monitoring', 'Other']
+  };
+
+  /* WHO 2021 grades of hearing loss from a four-frequency average (500, 1000, 2000, 4000 Hz). */
+  function hearingGrade(db) {
+    if (db == null || isNaN(db)) return '';
+    if (db < 20) return 'Normal';
+    if (db < 35) return 'Mild';
+    if (db < 50) return 'Moderate';
+    if (db < 65) return 'Moderately severe';
+    if (db < 80) return 'Severe';
+    if (db < 95) return 'Profound';
+    return 'Complete or total';
+  }
+  function num(v) { return v === '' || v == null || isNaN(Number(v)) ? null : Number(v); }
+  /* Four-frequency average for each ear (air conduction), with its grade. No-response points count as 120 dB. */
+  function audiogramSummary(ag) {
+    const out = {};
+    EARS.forEach(function (e) {
+      const air = (((ag || {})[e] || {}).air) || {};
+      const nr = (((ag || {})[e] || {}).nr) || {};
+      const v = [500, 1000, 2000, 4000].map(function (f) { return nr[f] ? 120 : num(air[f]); });
+      if (v.some(function (x) { return x == null; })) { out[e] = { pta: null, grade: '' }; return; }
+      const pta = Math.round(v.reduce(function (a, b) { return a + b; }, 0) / 4 * 10) / 10;
+      out[e] = { pta: pta, grade: hearingGrade(pta) };
+    });
+    return out;
+  }
+  /* Air–bone gap at each bone frequency, for spotting a conductive component (gap ≥ 15 dB). */
+  function airBoneGaps(ag) {
+    const out = {};
+    EARS.forEach(function (e) {
+      const x = (ag || {})[e] || {};
+      out[e] = AG_BONE.map(function (f) { const a = num((x.air || {})[f]), b = num((x.bone || {})[f]); return a == null || b == null ? null : a - b; });
+    });
+    return out;
+  }
+
+  /* One line for lists and letters, e.g. "R: Moderate (42 dB HL) · L: Mild (28 dB HL)". */
+  function evaluationSummary(ev) {
+    const d = ev.data || {};
+    if (ev.template === 'aud-pta') {
+      const s = audiogramSummary(d.audiogram);
+      return EARS.map(function (e) { return s[e].pta == null ? '' : e + ': ' + s[e].grade + ' (' + s[e].pta + ' dB HL)'; }).filter(Boolean).join(' · ');
+    }
+    const keys = ['impression', 'interpretation', 'decision', 'plan'];
+    for (let i = 0; i < keys.length; i++) if (d[keys[i]]) return String(d[keys[i]]).split('\n')[0].slice(0, 140);
+    return '';
+  }
+
   /* Can this patient be allotted to this clinician? */
   function canAllot(p, assignee) {
     if (!assignee) return { ok: false, reason: 'Choose who will take the case.' };
@@ -621,7 +760,7 @@
   }
 
   /* Who is actually seeing the patient in this session. */
-  function clinicianFor(appt, patient) { return appt.coverBy || (patient && patient.assignedTo) || ''; }
+  function clinicianFor(appt, patient) { return appt.coverBy || appt.clinicianId || (patient && patient.assignedTo) || ''; }
 
   /* A user's sessions (own patients not covered by someone else, plus sessions they cover) in a date range. */
   function sessionsFor(userId, appts, patientsById, from, to) {
@@ -803,7 +942,7 @@
 
   /* ---------- per-patient backup bundles (for crypto-shredding) ---------- */
 
-  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings'];
+  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'];
 
   /*
    * Split app data into what is shared (people, materials, settings, receipts) and one bundle per patient,
@@ -947,7 +1086,9 @@
     ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
     EPISODE_SOURCE: EPISODE_SOURCE, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
-    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
+    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech,
+    TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
+    hearingGrade: hearingGrade, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,

@@ -640,3 +640,37 @@ code.hash { word-break: break-all; font-size: .75rem; }
 .stat-sub { font-size: .85rem; color: var(--muted); }
 .intake-route { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0; }
 .intake-route legend { font-weight: 600; padding: 0 4px; }
+
+/* Evaluations: template sections, per-ear fields, audiogram */
+:root { --ag-right: #c0392b; --ag-left: #1f5fbf; --ag-band: rgba(14, 107, 107, .035); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ag-right: #ff8a7a; --ag-left: #8fb3f5; --ag-band: rgba(92, 196, 191, .05); } }
+:root[data-theme="dark"] { --ag-right: #ff8a7a; --ag-left: #8fb3f5; --ag-band: rgba(92, 196, 191, .05); }
+.tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; align-items: end; }
+.tpl-cell.wide { grid-column: 1 / -1; }
+.tpl-section h2 { margin-top: 0; }
+.tpl-table { border: 0; padding: 0; margin: 0; }
+.tpl-table legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.tpl-table td input, .ag-table input { width: 100%; min-width: 3.5rem; }
+.ears-field { display: grid; grid-template-columns: minmax(10rem, 1.2fr) 1fr 1fr; gap: 8px 12px; align-items: end; }
+.ears-label { font-weight: 600; align-self: center; }
+.ear { font-size: .85rem; }
+.ear-R { color: var(--ag-right); }
+.ear-L { color: var(--ag-left); }
+.ear select, .ear input { color: var(--text); }
+.audiogram { margin: 0 0 10px; max-width: 620px; }
+.audiogram svg { width: 100%; height: auto; display: block; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.ag-band { fill: var(--ag-band); }
+.ag-band.ag-mild, .ag-band.ag-modsev, .ag-band.ag-profound { fill: transparent; }
+.ag-grid { stroke: var(--border); stroke-width: 1; }
+.ag-grid.ag-mid { stroke-dasharray: 3 4; }
+.ag-tick { font-size: 11px; fill: var(--muted); }
+.ag-axis { font-size: 12px; fill: var(--muted); }
+.ag-sym { fill: none; stroke-width: 2; }
+.ag-line { fill: none; stroke-width: 1.5; }
+.ag-r { stroke: var(--ag-right); color: var(--ag-right); }
+.ag-l { stroke: var(--ag-left); color: var(--ag-left); }
+.ag-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .85rem; margin-top: 6px; }
+.ag-key { font-style: normal; font-weight: 700; margin-right: 3px; }
+.ag-table th, .ag-table td { padding: 4px; text-align: center; }
+@media (max-width: 640px) { .ears-field { grid-template-columns: 1fr 1fr; } .ears-label { grid-column: 1 / -1; } }
+@media print { .tpl-section { break-inside: avoid; } }

@@ -14,7 +14,7 @@
   const SHARED_SETTINGS = ['nextCaseNo', 'lastRetentionRun'];
   const MAPS = ['settings', 'packed'];
   const SECRET = ['pwHash', 'pwSalt'];
-  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters', 'episodes', 'devices', 'fittings'];
+  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'];
   // What the front desk may read for a patient: where they are in the clinic and their consent, never clinical records.
   const FRONT_DESK = ['referrals', 'episodes', 'consents'];
   const AUDIT_MAX = 5000;
@@ -63,7 +63,7 @@
    * them (supervisors stay organisation-wide) and open an episode for every patient. Safe to run more than once.
    */
   function migrateDepartments(state) {
-    ['departments', 'episodes', 'devices', 'fittings'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
+    ['departments', 'episodes', 'devices', 'fittings', 'evaluations'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
     if (!state.departments.length) state.departments = clone(L.DEFAULT_DEPARTMENTS);
     const has = {};
     state.departments.forEach(function (d) { has[d.id] = true; });

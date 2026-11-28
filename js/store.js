@@ -44,7 +44,7 @@
     },
     users: [], patients: [], goals: [], materials: [], appointments: [], logs: [],
     assessments: [], referrals: [], documents: [], audit: [], messages: [], leave: [], deletionReceipts: [], reminders: [], events: [], consents: [], attachments: [], letters: [],
-    departments: [], episodes: [], devices: [], fittings: [],
+    departments: [], episodes: [], devices: [], fittings: [], evaluations: [],
     packed: {} // { 'YYYY-MM-DD': { materialId: true } }
   };
 
@@ -710,7 +710,7 @@
     state[collection] = state[collection].filter(function (x) { return x.id !== id; });
     if (collection === 'patients') {
       // Erasure covers every record linked to the person, including messages and consent records about them.
-      ['messages', 'reminders', 'goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings'].forEach(function (k) {
+      ['messages', 'reminders', 'goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'].forEach(function (k) {
         state[k] = state[k].filter(function (x) { return x.patientId !== id; });
       });
       // The access log keeps a pseudonymised trail (case code only), so what happened stays accountable after erasure.
@@ -1274,6 +1274,8 @@
     mirrorSpeech: function (p) { L.mirrorSpeech(state, p); },
     dept: function (id) { return L.deptOf(state.departments, id); },
     departments: function (all) { return state.departments.filter(function (d) { return all || d.active !== false; }); },
+    evaluationsFor: function (pid) { return state.evaluations.filter(function (e) { return e.patientId === pid; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }); },
+    evaluation: function (id) { return state.evaluations.find(function (e) { return e.id === id; }); },
     episodesFor: function (pid) { return state.episodes.filter(function (e) { return e.patientId === pid; }); },
     remove: remove,
     audit: audit,

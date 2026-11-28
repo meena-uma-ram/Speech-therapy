@@ -654,6 +654,40 @@ code.hash { word-break: break-all; font-size: .75rem; }
 .intake-route { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0; }
 .intake-route legend { font-weight: 600; padding: 0 4px; }
 
+/* Evaluations: template sections, per-ear fields, audiogram */
+:root { --ag-right: #c0392b; --ag-left: #1f5fbf; --ag-band: rgba(14, 107, 107, .035); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ag-right: #ff8a7a; --ag-left: #8fb3f5; --ag-band: rgba(92, 196, 191, .05); } }
+:root[data-theme="dark"] { --ag-right: #ff8a7a; --ag-left: #8fb3f5; --ag-band: rgba(92, 196, 191, .05); }
+.tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; align-items: end; }
+.tpl-cell.wide { grid-column: 1 / -1; }
+.tpl-section h2 { margin-top: 0; }
+.tpl-table { border: 0; padding: 0; margin: 0; }
+.tpl-table legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.tpl-table td input, .ag-table input { width: 100%; min-width: 3.5rem; }
+.ears-field { display: grid; grid-template-columns: minmax(10rem, 1.2fr) 1fr 1fr; gap: 8px 12px; align-items: end; }
+.ears-label { font-weight: 600; align-self: center; }
+.ear { font-size: .85rem; }
+.ear-R { color: var(--ag-right); }
+.ear-L { color: var(--ag-left); }
+.ear select, .ear input { color: var(--text); }
+.audiogram { margin: 0 0 10px; max-width: 620px; }
+.audiogram svg { width: 100%; height: auto; display: block; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.ag-band { fill: var(--ag-band); }
+.ag-band.ag-mild, .ag-band.ag-modsev, .ag-band.ag-profound { fill: transparent; }
+.ag-grid { stroke: var(--border); stroke-width: 1; }
+.ag-grid.ag-mid { stroke-dasharray: 3 4; }
+.ag-tick { font-size: 11px; fill: var(--muted); }
+.ag-axis { font-size: 12px; fill: var(--muted); }
+.ag-sym { fill: none; stroke-width: 2; }
+.ag-line { fill: none; stroke-width: 1.5; }
+.ag-r { stroke: var(--ag-right); color: var(--ag-right); }
+.ag-l { stroke: var(--ag-left); color: var(--ag-left); }
+.ag-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .85rem; margin-top: 6px; }
+.ag-key { font-style: normal; font-weight: 700; margin-right: 3px; }
+.ag-table th, .ag-table td { padding: 4px; text-align: center; }
+@media (max-width: 640px) { .ears-field { grid-template-columns: 1fr 1fr; } .ears-label { grid-column: 1 / -1; } }
+@media print { .tpl-section { break-inside: avoid; } }
+
 </style>
 </head>
 <body>
@@ -1180,6 +1214,145 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return touched;
   }
 
+  /* ---------- evaluations for every discipline ----------
+   * A template is data: sections of fields, rendered and read back by one form engine in the app.
+   * Field types: text, textarea, number, select, date, check, ears (one value per ear), table (rows × columns), audiogram.
+   */
+  const EARS = ['R', 'L'];
+  const AG_FREQS = [250, 500, 1000, 2000, 3000, 4000, 6000, 8000];
+  const AG_BONE = [500, 1000, 2000, 4000];
+  const ADL = ['Independent', 'Supervision', 'Some help', 'Full help', 'Not assessed'];
+  const T = function (k, label, type, more) { return Object.assign({ k: k, label: label, type: type || 'text' }, more || {}); };
+
+  const TEMPLATES = {
+    'aud-pta': { discipline: 'audiology', label: 'Pure-tone audiometry', sections: [
+      { title: 'Test conditions', fields: [T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] }), T('method', 'Method', 'select', { options: ['Conventional', 'Play audiometry', 'Visual reinforcement (VRA)', 'Sound field'] }), T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Supra-aural headphones', 'Sound field'] }), T('masking', 'Masking used', 'check')] },
+      { title: 'Audiogram (dB HL)', fields: [T('audiogram', 'Thresholds', 'audiogram')] },
+      { title: 'Result', fields: [T('lossType', 'Type of loss', 'ears', { options: ['Normal', 'Conductive', 'Sensorineural', 'Mixed', 'Auditory neuropathy', 'Not tested'] }), T('impression', 'Impression', 'textarea', { rows: 3 }), T('plan', 'Plan', 'textarea', { rows: 2 })] }] },
+    'aud-tymp': { discipline: 'audiology', label: 'Tympanometry & reflexes', sections: [
+      { title: 'Tympanometry (226 Hz unless stated)', fields: [T('probe', 'Probe tone', 'select', { options: ['226 Hz', '1000 Hz'] }), T('type', 'Type', 'ears', { options: ['A', 'As', 'Ad', 'B', 'C'] }), T('ecv', 'Ear canal volume (ml)', 'ears', { input: 'number', step: 0.01 }),
+        T('pressure', 'Peak pressure (daPa)', 'ears', { input: 'number' }), T('compliance', 'Compliance (ml)', 'ears', { input: 'number', step: 0.01 })] },
+      { title: 'Acoustic reflexes', fields: [T('reflexes', 'Ipsilateral reflexes', 'ears', { options: ['Present', 'Elevated', 'Absent', 'Not tested'] }), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-oae': { discipline: 'audiology', label: 'Otoacoustic emissions (OAE)', sections: [
+      { title: 'OAE', fields: [T('kind', 'Test', 'select', { options: ['TEOAE', 'DPOAE'] }), T('result', 'Result', 'ears', { options: ['Pass', 'Refer', 'Could not test'] }), T('noise', 'Test conditions / noise', 'text'), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-abr': { discipline: 'audiology', label: 'Auditory brainstem response (ABR)', sections: [
+      { title: 'ABR', fields: [T('stimulus', 'Stimulus', 'select', { options: ['Click', 'Tone burst 500 Hz', 'Tone burst 1 kHz', 'Tone burst 2 kHz', 'Tone burst 4 kHz', 'CE-Chirp'] }), T('state', 'State', 'select', { options: ['Natural sleep', 'Sedated', 'Awake'] }),
+        T('threshold', 'Threshold (dB nHL)', 'ears', { input: 'number' }), T('waveV', 'Wave V latency at 80 dB (ms)', 'ears', { input: 'number', step: 0.01 }), T('cm', 'Cochlear microphonic', 'ears', { options: ['Absent', 'Present', 'Not assessed'] }),
+        T('interpretation', 'Interpretation', 'textarea', { rows: 3 })] }] },
+    'aud-speech': { discipline: 'audiology', label: 'Speech audiometry', sections: [
+      { title: 'Speech audiometry', fields: [T('material', 'Test material / language', 'text'), T('srt', 'Speech reception threshold (dB HL)', 'ears', { input: 'number' }), T('wrs', 'Word recognition (%)', 'ears', { input: 'number' }),
+        T('wrsLevel', 'Presented at (dB HL)', 'ears', { input: 'number' }), T('aided', 'Aided speech in quiet (%)', 'ears', { input: 'number' }), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-hae': { discipline: 'audiology', label: 'Hearing aid evaluation', sections: [
+      { title: 'Candidacy', fields: [T('candidate', 'Candidate for amplification', 'ears', { options: ['Yes', 'No', 'Trial'] }), T('style', 'Recommended style', 'select', { options: ['BTE', 'RIC / RITE', 'ITE', 'ITC / CIC', 'Bone conduction / BAHA', 'CROS / BiCROS'] }),
+        T('coupling', 'Coupling', 'select', { options: ['Custom earmould', 'Open dome', 'Closed dome', 'Power dome', 'Headband / softband'] }), T('features', 'Features needed', 'text', { placeholder: 'e.g. Bluetooth, telecoil, remote microphone' }),
+        T('targets', 'Prescription', 'select', { options: ['NAL-NL2', 'DSL v5 child', 'DSL v5 adult', 'Manufacturer first fit'] }), T('counselling', 'Counselling & expectations', 'textarea', { rows: 3 })] }] },
+    'aud-ci': { discipline: 'audiology', label: 'Cochlear / brainstem implant candidacy', sections: [
+      { title: 'Hearing', fields: [T('device', 'Being considered for', 'select', { options: ['Cochlear implant', 'Auditory brainstem implant', 'Hybrid / EAS', 'Bone-anchored'] }), T('aidedPta', 'Best aided thresholds, average (dB HL)', 'ears', { input: 'number' }),
+        T('aidedSpeech', 'Best aided speech score (%)', 'ears', { input: 'number' }), T('trial', 'Hearing aid trial (months)', 'number')] },
+      { title: 'Medical & imaging', fields: [T('mri', 'MRI', 'text', { placeholder: 'e.g. cochlear nerves present bilaterally' }), T('ct', 'CT', 'text'), T('nerve', 'Cochlear nerve', 'ears', { options: ['Present', 'Hypoplastic', 'Absent', 'Unknown'] }), T('aetiology', 'Aetiology', 'text')] },
+      { title: 'Decision', fields: [T('team', 'Team (ENT, audiology, AVT, psychology)', 'text'), T('ear', 'Ear to implant', 'select', { options: ['Right', 'Left', 'Bilateral', 'Not yet decided'] }), T('decision', 'Recommendation', 'textarea', { rows: 3 })] }] },
+    'ot-eval': { discipline: 'ot', label: 'Occupational therapy evaluation', sections: [
+      { title: 'Background', fields: [T('concern', 'Main concerns (patient / family / school)', 'textarea', { rows: 3 }), T('history', 'Relevant history', 'textarea', { rows: 2 })] },
+      { title: 'Standardised assessments', fields: [T('tests', 'Results', 'table', { cols: ['Test', 'Subtest / area', 'Score', 'Percentile / SS', 'Interpretation'], rows: 4 })] },
+      { title: 'Daily living', fields: [T('feeding', 'Feeding', 'select', { options: ADL }), T('dressing', 'Dressing', 'select', { options: ADL }), T('toileting', 'Toileting', 'select', { options: ADL }), T('grooming', 'Grooming', 'select', { options: ADL })] },
+      { title: 'Performance', fields: [T('fineMotor', 'Fine motor & handwriting', 'textarea', { rows: 2 }), T('sensory', 'Sensory processing', 'textarea', { rows: 2 }), T('visual', 'Visual perception', 'textarea', { rows: 2 }), T('impression', 'Impression & recommendations', 'textarea', { rows: 3 })] }] },
+    'pt-eval': { discipline: 'pt', label: 'Physiotherapy evaluation', sections: [
+      { title: 'Background', fields: [T('concern', 'Presenting problem', 'textarea', { rows: 2 }), T('pain', 'Pain (0–10)', 'number'), T('gmfcs', 'GMFCS level (if CP)', 'select', { options: ['', 'I', 'II', 'III', 'IV', 'V'] })] },
+      { title: 'Range of motion & strength', fields: [T('rom', 'Range of motion (degrees)', 'table', { cols: ['Joint / movement', 'Right', 'Left', 'Normal'], rows: 4 }), T('mmt', 'Muscle strength (MMT 0–5)', 'table', { cols: ['Muscle group', 'Right', 'Left'], rows: 4 }), T('tone', 'Tone (e.g. Modified Ashworth)', 'text')] },
+      { title: 'Function', fields: [T('balance', 'Balance', 'textarea', { rows: 2 }), T('gait', 'Gait & mobility aids', 'textarea', { rows: 2 }), T('outcome', 'Outcome measure (e.g. GMFM-66, Berg, TUG)', 'table', { cols: ['Measure', 'Score'], rows: 2 }), T('plan', 'Plan', 'textarea', { rows: 3 })] }] },
+    'avt-eval': { discipline: 'avt', label: 'Auditory-verbal evaluation', sections: [
+      { title: 'Hearing technology', fields: [T('devices', 'Devices worn', 'ears', { options: ['Hearing aid', 'Cochlear implant', 'ABI', 'Bone conduction', 'None'] }), T('wearTime', 'Wear time (hours a day)', 'number'), T('hearingAge', 'Hearing age (months since fitting / switch-on)', 'number')] },
+      { title: 'Ling six-sound check', fields: [T('ling', 'Response', 'table', { cols: ['Sound', 'Detects', 'Identifies', 'Distance'], rows: 6, rowLabels: ['m', 'oo', 'ee', 'ah', 'sh', 's'] })] },
+      { title: 'Listening & language', fields: [T('auditory', 'Auditory skill level', 'select', { options: ['Detection', 'Discrimination', 'Identification', 'Comprehension'] }), T('listening', 'Listening observations', 'textarea', { rows: 2 }),
+        T('language', 'Receptive / expressive language', 'textarea', { rows: 2 }), T('parent', 'Parent coaching focus', 'textarea', { rows: 2 })] }] },
+    'bt-eval': { discipline: 'bt', label: 'Behaviour assessment (FBA)', sections: [
+      { title: 'Target behaviours', fields: [T('targets', 'Behaviours', 'table', { cols: ['Behaviour', 'Operational definition', 'Frequency / day', 'Duration', 'Intensity'], rows: 3 })] },
+      { title: 'Observation', fields: [T('abc', 'Antecedent – Behaviour – Consequence notes', 'textarea', { rows: 4 }), T('settings', 'Settings observed', 'text'), T('function', 'Likely function', 'select', { options: ['Attention', 'Escape / avoidance', 'Access to tangibles', 'Sensory / automatic', 'Unclear'] })] },
+      { title: 'Plan', fields: [T('replacement', 'Replacement behaviours', 'textarea', { rows: 2 }), T('strategies', 'Strategies (prevention, teaching, response)', 'textarea', { rows: 3 }), T('measure', 'How progress is measured', 'text')] }] },
+    'med-consult': { discipline: 'medical', label: 'Consultation', sections: [
+      { title: 'History', fields: [T('complaint', 'Presenting complaint', 'textarea', { rows: 2 }), T('history', 'History of presenting illness', 'textarea', { rows: 3 }), T('past', 'Past, birth & developmental history', 'textarea', { rows: 2 }),
+        T('meds', 'Medications', 'text'), T('allergies', 'Allergies', 'text'), T('family', 'Family history', 'text')] },
+      { title: 'Examination', fields: [T('weight', 'Weight (kg)', 'number', { step: 0.1 }), T('height', 'Height (cm)', 'number', { step: 0.1 }), T('hc', 'Head circumference (cm)', 'number', { step: 0.1 }), T('exam', 'Findings', 'textarea', { rows: 4 })] },
+      { title: 'Assessment & plan', fields: [T('impression', 'Impression / diagnosis', 'textarea', { rows: 2 }), T('investigations', 'Investigations', 'table', { cols: ['Test', 'Reason', 'Result'], rows: 3 }), T('plan', 'Plan & prescriptions', 'textarea', { rows: 3 }), T('review', 'Review on', 'date')] }] },
+    'med-neuro': { discipline: 'medical', specialty: 'neuro', label: 'Neurological examination', sections: [
+      { title: 'Neurology', fields: [T('cranial', 'Cranial nerves', 'textarea', { rows: 2 }), T('motor', 'Motor (tone, power, reflexes)', 'textarea', { rows: 3 }), T('sensory', 'Sensory', 'text'), T('coordination', 'Coordination & gait', 'text'),
+        T('seizures', 'Seizures', 'select', { options: ['None', 'Controlled', 'Uncontrolled', 'Under evaluation'] }), T('eeg', 'EEG / imaging', 'textarea', { rows: 2 }), T('impression', 'Impression & plan', 'textarea', { rows: 3 })] }] },
+    'med-ent': { discipline: 'medical', specialty: 'ent', label: 'ENT examination', sections: [
+      { title: 'Ears, nose and throat', fields: [T('otoscopy', 'Otoscopy', 'ears', { options: ['Normal', 'Wax', 'Effusion', 'Perforation', 'Retraction', 'Discharge', 'Grommet in place'] }), T('tuning', 'Tuning fork (Rinne / Weber)', 'text'),
+        T('nose', 'Nose & sinuses', 'text'), T('throat', 'Oral cavity & throat (tonsils, palate)', 'text'), T('airway', 'Airway / sleep concerns', 'text'), T('impression', 'Impression & plan', 'textarea', { rows: 3 }),
+        T('surgery', 'Surgery advised', 'select', { options: ['None', 'Grommets', 'Adenotonsillectomy', 'Cochlear implant', 'Other'] })] }] },
+    'med-paeds': { discipline: 'medical', specialty: 'paeds', label: 'Developmental screen', sections: [
+      { title: 'Milestones', fields: [T('milestones', 'Domains', 'table', { cols: ['Domain', 'Age level (months)', 'Concern'], rows: 5, rowLabels: ['Gross motor', 'Fine motor', 'Language', 'Social', 'Self-care'] }),
+        T('screen', 'Screening tool & result', 'text'), T('impression', 'Impression & referrals', 'textarea', { rows: 3 })] }] }
+  };
+  TEMPLATES['med-devpaeds'] = Object.assign({}, TEMPLATES['med-paeds'], { specialty: 'devpaeds' });
+
+  /* Templates a department uses: its discipline's own, plus the medical ones for its specialty. */
+  function templatesFor(dept) {
+    if (!dept) return [];
+    return Object.keys(TEMPLATES).filter(function (k) {
+      const t = TEMPLATES[k];
+      return t.discipline === dept.discipline && (!t.specialty || t.specialty === dept.specialty);
+    });
+  }
+
+  /* Goal areas per discipline (speech keeps its own list in the app). */
+  const DISCIPLINE_AREAS = {
+    audiology: ['Device use', 'Listening', 'Tinnitus', 'Communication strategies', 'Other'],
+    ot: ['Fine motor', 'Handwriting', 'Sensory regulation', 'Self-care', 'Visual perception', 'Play', 'Other'],
+    pt: ['Gross motor', 'Strength', 'Balance', 'Gait', 'Range of motion', 'Endurance', 'Other'],
+    avt: ['Auditory skills', 'Listening & spoken language', 'Speech', 'Parent coaching', 'Other'],
+    bt: ['Reduce behaviour', 'Replacement skill', 'Communication', 'Social skills', 'Daily routines', 'Other'],
+    medical: ['Medical management', 'Medication', 'Monitoring', 'Other']
+  };
+
+  /* WHO 2021 grades of hearing loss from a four-frequency average (500, 1000, 2000, 4000 Hz). */
+  function hearingGrade(db) {
+    if (db == null || isNaN(db)) return '';
+    if (db < 20) return 'Normal';
+    if (db < 35) return 'Mild';
+    if (db < 50) return 'Moderate';
+    if (db < 65) return 'Moderately severe';
+    if (db < 80) return 'Severe';
+    if (db < 95) return 'Profound';
+    return 'Complete or total';
+  }
+  function num(v) { return v === '' || v == null || isNaN(Number(v)) ? null : Number(v); }
+  /* Four-frequency average for each ear (air conduction), with its grade. No-response points count as 120 dB. */
+  function audiogramSummary(ag) {
+    const out = {};
+    EARS.forEach(function (e) {
+      const air = (((ag || {})[e] || {}).air) || {};
+      const nr = (((ag || {})[e] || {}).nr) || {};
+      const v = [500, 1000, 2000, 4000].map(function (f) { return nr[f] ? 120 : num(air[f]); });
+      if (v.some(function (x) { return x == null; })) { out[e] = { pta: null, grade: '' }; return; }
+      const pta = Math.round(v.reduce(function (a, b) { return a + b; }, 0) / 4 * 10) / 10;
+      out[e] = { pta: pta, grade: hearingGrade(pta) };
+    });
+    return out;
+  }
+  /* Air–bone gap at each bone frequency, for spotting a conductive component (gap ≥ 15 dB). */
+  function airBoneGaps(ag) {
+    const out = {};
+    EARS.forEach(function (e) {
+      const x = (ag || {})[e] || {};
+      out[e] = AG_BONE.map(function (f) { const a = num((x.air || {})[f]), b = num((x.bone || {})[f]); return a == null || b == null ? null : a - b; });
+    });
+    return out;
+  }
+
+  /* One line for lists and letters, e.g. "R: Moderate (42 dB HL) · L: Mild (28 dB HL)". */
+  function evaluationSummary(ev) {
+    const d = ev.data || {};
+    if (ev.template === 'aud-pta') {
+      const s = audiogramSummary(d.audiogram);
+      return EARS.map(function (e) { return s[e].pta == null ? '' : e + ': ' + s[e].grade + ' (' + s[e].pta + ' dB HL)'; }).filter(Boolean).join(' · ');
+    }
+    const keys = ['impression', 'interpretation', 'decision', 'plan'];
+    for (let i = 0; i < keys.length; i++) if (d[keys[i]]) return String(d[keys[i]]).split('\n')[0].slice(0, 140);
+    return '';
+  }
+
   /* Can this patient be allotted to this clinician? */
   function canAllot(p, assignee) {
     if (!assignee) return { ok: false, reason: 'Choose who will take the case.' };
@@ -1313,7 +1486,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
   }
 
   /* Who is actually seeing the patient in this session. */
-  function clinicianFor(appt, patient) { return appt.coverBy || (patient && patient.assignedTo) || ''; }
+  function clinicianFor(appt, patient) { return appt.coverBy || appt.clinicianId || (patient && patient.assignedTo) || ''; }
 
   /* A user's sessions (own patients not covered by someone else, plus sessions they cover) in a date range. */
   function sessionsFor(userId, appts, patientsById, from, to) {
@@ -1495,7 +1668,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
 
   /* ---------- per-patient backup bundles (for crypto-shredding) ---------- */
 
-  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings'];
+  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'];
 
   /*
    * Split app data into what is shared (people, materials, settings, receipts) and one bundle per patient,
@@ -1639,7 +1812,9 @@ code.hash { word-break: break-all; font-size: .75rem; }
     ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
     EPISODE_SOURCE: EPISODE_SOURCE, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
-    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
+    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech,
+    TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
+    hearingGrade: hearingGrade, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
@@ -1670,7 +1845,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
   const SHARED_SETTINGS = ['nextCaseNo', 'lastRetentionRun'];
   const MAPS = ['settings', 'packed'];
   const SECRET = ['pwHash', 'pwSalt'];
-  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters', 'episodes', 'devices', 'fittings'];
+  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'];
   // What the front desk may read for a patient: where they are in the clinic and their consent, never clinical records.
   const FRONT_DESK = ['referrals', 'episodes', 'consents'];
   const AUDIT_MAX = 5000;
@@ -1719,7 +1894,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
    * them (supervisors stay organisation-wide) and open an episode for every patient. Safe to run more than once.
    */
   function migrateDepartments(state) {
-    ['departments', 'episodes', 'devices', 'fittings'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
+    ['departments', 'episodes', 'devices', 'fittings', 'evaluations'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
     if (!state.departments.length) state.departments = clone(L.DEFAULT_DEPARTMENTS);
     const has = {};
     state.departments.forEach(function (d) { has[d.id] = true; });
@@ -2506,7 +2681,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     },
     users: [], patients: [], goals: [], materials: [], appointments: [], logs: [],
     assessments: [], referrals: [], documents: [], audit: [], messages: [], leave: [], deletionReceipts: [], reminders: [], events: [], consents: [], attachments: [], letters: [],
-    departments: [], episodes: [], devices: [], fittings: [],
+    departments: [], episodes: [], devices: [], fittings: [], evaluations: [],
     packed: {} // { 'YYYY-MM-DD': { materialId: true } }
   };
 
@@ -3172,7 +3347,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     state[collection] = state[collection].filter(function (x) { return x.id !== id; });
     if (collection === 'patients') {
       // Erasure covers every record linked to the person, including messages and consent records about them.
-      ['messages', 'reminders', 'goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings'].forEach(function (k) {
+      ['messages', 'reminders', 'goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'].forEach(function (k) {
         state[k] = state[k].filter(function (x) { return x.patientId !== id; });
       });
       // The access log keeps a pseudonymised trail (case code only), so what happened stays accountable after erasure.
@@ -3736,6 +3911,8 @@ code.hash { word-break: break-all; font-size: .75rem; }
     mirrorSpeech: function (p) { L.mirrorSpeech(state, p); },
     dept: function (id) { return L.deptOf(state.departments, id); },
     departments: function (all) { return state.departments.filter(function (d) { return all || d.active !== false; }); },
+    evaluationsFor: function (pid) { return state.evaluations.filter(function (e) { return e.patientId === pid; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }); },
+    evaluation: function (id) { return state.evaluations.find(function (e) { return e.id === id; }); },
     episodesFor: function (pid) { return state.episodes.filter(function (e) { return e.patientId === pid; }); },
     remove: remove,
     audit: audit,
@@ -4255,7 +4432,8 @@ code.hash { word-break: break-all; font-size: .75rem; }
     if (!canSee(p)) return noAccess();
     if (lastViewed !== p.id) { lastViewed = p.id; S.audit('Opened patient record', p.id); }
     const desk = me().role === 'admin';
-    const tab = desk ? 'record' : params.tab || (p.status === 'active' ? 'goals' : 'record');
+    const deptCare = S.episodesFor(p.id).some(function (e) { return ['waiting', 'active'].indexOf(e.status) >= 0 && !isSpeechDept(S.dept(e.deptId)); }) || S.evaluationsFor(p.id).length > 0;
+    const tab = desk ? 'record' : params.tab || (p.status === 'active' ? 'goals' : deptCare ? 'evals' : 'record');
     const base = '#/patients/' + p.id;
     const goals = S.goalsForPatient(p.id);
     const logs = S.logsForPatient(p.id);
@@ -4267,13 +4445,14 @@ code.hash { word-break: break-all; font-size: .75rem; }
       '<p class="small muted">' + esc([p.guardian, p.contact].filter(Boolean).join(' · ')) + '</p>' +
       (p.status === 'active' || p.status === 'discharged' ? '<p class="small">' + countsLine(p) + '</p>' : '') + '</div>' +
       '<div class="head-actions">' + (canManage(p) ? '<button class="btn btn-ghost" data-action="edit-patient" data-id="' + p.id + '">Edit</button>' : '') +
-      (p.status === 'active' && me().role !== 'diagnostician' ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
+      ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && me().role === 'supervisor') ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
       (isStudentCase(p) ? '<a class="btn btn-ghost" href="#/cases/' + p.id + '">Coursework</a>' : '') + '</div></header>' +
       departmentsStrip(p) +
-      (desk ? '' : tabs(base, tab, [['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']]));
+      (desk ? '' : tabs(base, tab, [['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
     if (desk) return html + deskRecord(p);
     if (tab === 'record') return html + recordTab(p);
     if (tab === 'files') return html + filesTab(p);
+    if (tab === 'evals') return html + evalList(p);
 
     if (tab === 'goals') {
       html += '<div class="actions"><button class="btn btn-primary" data-action="new-goal" data-patient="' + p.id + '">+ Add SMART goal</button></div>';
@@ -4324,7 +4503,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     let html = '<header class="page-head"><div><h1>Goals</h1><p class="muted">SMART goals across your caseload</p></div>' +
       '<button class="btn btn-primary" data-action="new-goal">+ Add goal</button></header>' +
       '<div class="filters" id="goal-filters">' +
-      '<select name="patient" aria-label="Patient">' + opt('', 'All patients') + visiblePatients().filter(function (p) { return p.status === 'active'; }).map(function (p) { return opt(p.id, nm(p), f.patient === p.id); }).join('') + '</select>' +
+      '<select name="patient" aria-label="Patient">' + opt('', 'All patients') + visiblePatients().filter(isInCare).map(function (p) { return opt(p.id, nm(p), f.patient === p.id); }).join('') + '</select>' +
       '<select name="area" aria-label="Area">' + opt('', 'All areas') + AREAS.map(function (a) { return opt(a, a, f.area === a); }).join('') + '</select>' +
       '<select name="status" aria-label="Status">' + opt('', 'Any status', !f.status) + ['active', 'met', 'paused', 'discontinued'].map(function (s) { return opt(s, s[0].toUpperCase() + s.slice(1), f.status === s); }).join('') + '</select>' +
       '</div>';
@@ -4491,13 +4670,23 @@ code.hash { word-break: break-all; font-size: .75rem; }
       id && L.isOrgLead(me()) ? function () { const r = S.erasePatient(id, 'Erasure request'); toast('Erased · receipt ' + r.id); go('#/patients'); } : null);
   }
 
+  /* Speech areas, or the areas of the person's own discipline; the organisation lead gets them all. */
+  function goalAreas(current) {
+    const d = S.dept(me().deptId);
+    let list = d && !isSpeechDept(d) ? (L.DISCIPLINE_AREAS[d.discipline] || AREAS) : AREAS;
+    if (L.isOrgLead(me())) Object.keys(L.DISCIPLINE_AREAS).forEach(function (k) { list = list.concat(L.DISCIPLINE_AREAS[k]); });
+    list = list.filter(function (a, i, arr) { return arr.indexOf(a) === i; });
+    if (current && list.indexOf(current) < 0) list = [current].concat(list);
+    return list;
+  }
+
   function goalForm(id, patientId) {
-    const g = id ? S.goal(id) : { patientId: patientId || '', status: 'active', targetAccuracy: 80, materialIds: [], area: AREAS[0] };
+    const g = id ? S.goal(id) : { patientId: patientId || '', status: 'active', targetAccuracy: 80, materialIds: [], area: goalAreas()[0] };
     const st = S.state;
     openModal(id ? 'Edit SMART goal' : 'New SMART goal',
       '<div class="grid-2"><label>Patient<select name="patientId" required>' + opt('', 'Choose…') +
-      visiblePatients().filter(function (p) { return p.status === 'active' || p.id === g.patientId; }).map(function (p) { return opt(p.id, nm(p), g.patientId === p.id); }).join('') + '</select></label>' +
-      '<label>Area<select name="area">' + AREAS.map(function (a) { return opt(a, a, g.area === a); }).join('') + '</select></label></div>' +
+      visiblePatients().filter(function (p) { return isInCare(p) || p.id === g.patientId; }).map(function (p) { return opt(p.id, nm(p), g.patientId === p.id); }).join('') + '</select></label>' +
+      '<label>Area<select name="area">' + goalAreas(g.area).map(function (a) { return opt(a, a, g.area === a); }).join('') + '</select></label></div>' +
       '<label>Short title<input name="title" required placeholder="e.g. /s/ in initial position" value="' + esc(g.title) + '"></label>' +
       '<label><b>S</b>pecific – who will do what<textarea name="specific" rows="2" required placeholder="Ava will produce /s/ in the initial position of words">' + esc(g.specific) + '</textarea></label>' +
       '<label><b>M</b>easurable – criterion<input name="measurable" placeholder="with 80% accuracy across 3 consecutive sessions" value="' + esc(g.measurable) + '"></label>' +
@@ -4623,6 +4812,22 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return appts.concat(events);
   }
 
+  /*
+   * Who a session belongs to. Speech sessions follow the patient's speech clinician (p.assignedTo); a department
+   * session records its clinician and department, so a patient seen by audiology and OT has two separate calendars.
+   */
+  function sessionOwner(p, a) {
+    if (!p) return {};
+    if (a && a.clinicianId) return { clinicianId: a.clinicianId, deptId: a.deptId || '' };
+    const u = me();
+    const mineEp = myEpisode(p);
+    if (mineEp) return { clinicianId: u.id, deptId: mineEp.deptId };
+    if (p.status === 'active') return {};
+    const ep = S.episodesFor(p.id).find(function (e) { return e.status === 'active' && e.assignedTo && !isSpeechDept(S.dept(e.deptId)) && (headOf(e.deptId)); }) ||
+      S.episodesFor(p.id).find(function (e) { return e.status === 'active' && e.assignedTo && !isSpeechDept(S.dept(e.deptId)); });
+    return ep ? { clinicianId: ep.assignedTo, deptId: ep.deptId } : {};
+  }
+
   function apptForm(id, defaults) {
     const st = S.state;
     const a = id ? S.appointment(id) : Object.assign({ date: L.todayISO(), time: '09:00', duration: 30, room: '', goalIds: [], extraMaterialIds: [], status: 'scheduled', patientId: '' }, defaults || {});
@@ -4635,7 +4840,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
       }).join('');
     };
     const form = openModal(id ? 'Edit session' : 'New session',
-      '<label>Patient<select name="patientId" required>' + opt('', 'Choose…') + visiblePatients().filter(function (p) { return p.status === 'active' || p.id === a.patientId; }).map(function (p) { const c = L.caseLabel(p); return opt(p.id, nm(p) + (c ? ' (' + c + ')' : ''), a.patientId === p.id); }).join('') + '</select></label>' +
+      '<label>Patient<select name="patientId" required>' + opt('', 'Choose…') + visiblePatients().filter(function (p) { return isInCare(p) || p.id === a.patientId; }).map(function (p) { const c = L.caseLabel(p); return opt(p.id, nm(p) + (c ? ' (' + c + ')' : ''), a.patientId === p.id); }).join('') + '</select></label>' +
       '<div class="grid-3"><label>Date<input type="date" name="date" required value="' + esc(a.date) + '"' + (id ? ' readonly title="Use Reschedule to move a session"' : '') + '></label>' +
       '<label>Time<input type="time" name="time" required value="' + esc(a.time) + '"' + (id ? ' readonly title="Use Reschedule to move a session"' : '') + '></label>' +
       (id ? '<p class="small muted span-3">To move this session, use Reschedule on the session page so the reason is recorded.</p>' : '') +
@@ -4651,10 +4856,11 @@ code.hash { word-break: break-all; font-size: .75rem; }
       function (fd) {
         const online = readMeeting(fd);
         if (!online) return false;
+        const ap = S.patient(fd.get('patientId'));
         const base = Object.assign({
           patientId: fd.get('patientId'), time: fd.get('time'), duration: Number(fd.get('duration')) || 30,
           room: fd.get('room').trim(), status: fd.get('status'), goalIds: fd.getAll('goalIds'), extraMaterialIds: fd.getAll('extraMaterialIds')
-        }, online);
+        }, online, sessionOwner(ap, a));
         if (id) { S.upsert('appointments', Object.assign({}, a, base, { date: fd.get('date') })); return; }
         const n = Number(fd.get('repeat')) || 1;
         for (let i = 0; i < n; i++) S.upsert('appointments', Object.assign({ notes: '' }, base, { id: null, date: L.addDays(fd.get('date'), 7 * i) }));
@@ -7633,6 +7839,235 @@ code.hash { word-break: break-all; font-size: .75rem; }
       function (fd) { x.deptId = fd.get('dept'); S.upsert('users', x); S.audit('Changed department', null, x.name + ' → ' + (x.deptId ? deptName(x.deptId) : 'organisation')); });
   };
 
+  /* ---------- evaluations for every discipline: one form engine for the templates in logic.js ---------- */
+
+  /* In care anywhere: speech therapy (p.status) or an open department episode. */
+  function isInCare(p) {
+    return p.status === 'active' || S.episodesFor(p.id).some(function (e) { return e.status === 'active'; });
+  }
+  /* The department episode this person looks after for a patient, if any (outside speech). */
+  function myEpisode(p) {
+    const u = me();
+    return S.episodesFor(p.id).find(function (e) { return e.status === 'active' && e.assignedTo === u.id && !isSpeechDept(S.dept(e.deptId)); }) || null;
+  }
+  function canEditEval(ev) { const u = me(); return ev.assessorId === u.id || headOf(ev.deptId); }
+
+  /* ---------- audiogram ---------- */
+  function agValue(ag, ear, cond, f) {
+    const x = ((ag || {})[ear] || {});
+    if (cond === 'air' && (x.nr || {})[f]) return 'NR';
+    const v = (x[cond] || {})[f];
+    return v == null ? '' : v;
+  }
+  /* The standard chart: frequency across (octaves), hearing level down. Right ear red O / <, left ear blue X / >. */
+  function audiogramSvg(ag) {
+    const W = 560, H = 392, l = 52, r = 20, t = 30, b = 46;
+    const fx = function (f) { return l + (Math.log2(f / 250) / 5) * (W - l - r); };
+    const dy = function (db) { return t + ((db + 10) / 130) * (H - t - b); };
+    let g = '';
+    [[-10, 20, 'normal'], [20, 35, 'mild'], [35, 50, 'moderate'], [50, 65, 'modsev'], [65, 80, 'severe'], [80, 95, 'profound'], [95, 120, 'total']].forEach(function (band) {
+      g += '<rect class="ag-band ag-' + band[2] + '" x="' + l + '" y="' + dy(band[0]) + '" width="' + (W - l - r) + '" height="' + (dy(band[1]) - dy(band[0])) + '"/>';
+    });
+    for (let db = -10; db <= 120; db += 10) g += '<line class="ag-grid" x1="' + l + '" x2="' + (W - r) + '" y1="' + dy(db) + '" y2="' + dy(db) + '"/><text class="ag-tick" x="' + (l - 8) + '" y="' + (dy(db) + 4) + '" text-anchor="end">' + db + '</text>';
+    L.AG_FREQS.forEach(function (f) {
+      g += '<line class="ag-grid' + ([3000, 6000].indexOf(f) >= 0 ? ' ag-mid' : '') + '" x1="' + fx(f) + '" x2="' + fx(f) + '" y1="' + t + '" y2="' + (H - b) + '"/>' +
+        '<text class="ag-tick" x="' + fx(f) + '" y="' + (t - 10) + '" text-anchor="middle">' + (f >= 1000 ? f / 1000 + 'k' : f) + '</text>';
+    });
+    g += '<text class="ag-axis" x="' + (W / 2) + '" y="' + (H - 8) + '" text-anchor="middle">Frequency (Hz)</text>' +
+      '<text class="ag-axis" transform="translate(14 ' + (H / 2) + ') rotate(-90)" text-anchor="middle">Hearing level (dB HL)</text>';
+    L.EARS.forEach(function (e) {
+      const cls = e === 'R' ? 'ag-r' : 'ag-l';
+      const pts = [];
+      L.AG_FREQS.forEach(function (f) {
+        const v = agValue(ag, e, 'air', f);
+        if (v === '') return;
+        const x = fx(f), y = dy(v === 'NR' ? 120 : Number(v));
+        if (v !== 'NR') pts.push(x + ',' + y);
+        g += e === 'R' ? '<circle class="' + cls + ' ag-sym" cx="' + x + '" cy="' + y + '" r="6"/>'
+          : '<path class="' + cls + ' ag-sym" d="M' + (x - 5) + ' ' + (y - 5) + 'l10 10M' + (x + 5) + ' ' + (y - 5) + 'l-10 10"/>';
+        if (v === 'NR') g += '<path class="' + cls + ' ag-sym" d="M' + x + ' ' + (y + 6) + 'l' + (e === 'R' ? -7 : 7) + ' 9"/>';
+      });
+      if (pts.length > 1) g += '<polyline class="' + cls + ' ag-line" points="' + pts.join(' ') + '"/>';
+      L.AG_BONE.forEach(function (f) {
+        const v = agValue(ag, e, 'bone', f);
+        if (v === '') return;
+        const x = fx(f) + (e === 'R' ? -9 : 9), y = dy(Number(v));
+        g += '<path class="' + cls + ' ag-sym" d="' + (e === 'R' ? 'M' + (x + 4) + ' ' + (y - 6) + 'l-8 6l8 6' : 'M' + (x - 4) + ' ' + (y - 6) + 'l8 6l-8 6') + '"/>';
+      });
+    });
+    const sum = L.audiogramSummary(ag);
+    const label = L.EARS.map(function (e) { return (e === 'R' ? 'Right' : 'Left') + ' ear ' + (sum[e].pta == null ? 'incomplete' : sum[e].grade.toLowerCase() + ', ' + sum[e].pta + ' dB HL average'); }).join('; ');
+    return '<figure class="audiogram"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Audiogram. ' + esc(label) + '">' + g + '</svg>' +
+      '<figcaption class="ag-legend"><span><i class="ag-key ag-r">O</i> Right air</span><span><i class="ag-key ag-r">&lt;</i> Right bone</span><span><i class="ag-key ag-l">X</i> Left air</span><span><i class="ag-key ag-l">&gt;</i> Left bone</span>' +
+      L.EARS.map(function (e) { return sum[e].pta == null ? '' : '<strong>' + (e === 'R' ? 'Right' : 'Left') + ':</strong> ' + esc(sum[e].grade) + ' (' + sum[e].pta + ' dB HL)'; }).join(' ') + '</figcaption></figure>';
+  }
+  function audiogramInputs(ag, disabled) {
+    const row = function (e, cond, freqs) {
+      return '<tr><th scope="row">' + (e === 'R' ? 'Right' : 'Left') + ' ' + cond + '</th>' + L.AG_FREQS.map(function (f) {
+        if (freqs.indexOf(f) < 0) return '<td></td>';
+        return '<td><input class="ag-in" name="ag:' + e + ':' + cond + ':' + f + '" value="' + esc(agValue(ag, e, cond, f)) + '" inputmode="numeric" maxlength="4" aria-label="' + (e === 'R' ? 'Right' : 'Left') + ' ' + cond + ' ' + f + ' Hz"' + (disabled ? ' disabled' : '') + '></td>';
+      }).join('') + '</tr>';
+    };
+    return '<div id="ag-chart">' + audiogramSvg(ag) + '</div>' +
+      '<div class="table-wrap"><table class="tbl ag-table"><thead><tr><th>dB HL</th>' + L.AG_FREQS.map(function (f) { return '<th>' + (f >= 1000 ? f / 1000 + 'k' : f) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      row('R', 'air', L.AG_FREQS) + row('R', 'bone', L.AG_BONE) + row('L', 'air', L.AG_FREQS) + row('L', 'bone', L.AG_BONE) + '</tbody></table></div>' +
+      (disabled ? '' : '<p class="small muted">Type a threshold in dB HL, or <code>NR</code> for no response at the limit.</p>');
+  }
+  function readAudiogram(form) {
+    const ag = {};
+    L.EARS.forEach(function (e) {
+      ag[e] = { air: {}, bone: {}, nr: {} };
+      ['air', 'bone'].forEach(function (cond) {
+        (cond === 'air' ? L.AG_FREQS : L.AG_BONE).forEach(function (f) {
+          const el = form.querySelector('[name="ag:' + e + ':' + cond + ':' + f + '"]');
+          const v = el ? el.value.trim().toUpperCase() : '';
+          if (v === 'NR' && cond === 'air') ag[e].nr[f] = true;
+          else if (v !== '' && !isNaN(Number(v))) ag[e][cond][f] = Math.max(-10, Math.min(120, Number(v)));
+        });
+      });
+    });
+    return ag;
+  }
+
+  /* ---------- form engine ---------- */
+  function tplField(fd, val, dis) {
+    const n = 'f:' + fd.k, d = dis ? ' disabled' : '';
+    const sel = function (name, v, options, label) {
+      return '<select name="' + name + '"' + d + (label ? ' aria-label="' + esc(label) + '"' : '') + '>' + opt('', '—') + options.filter(Boolean).map(function (o) { return opt(o, o, v === o); }).join('') + '</select>';
+    };
+    if (fd.type === 'audiogram') return audiogramInputs(val, dis);
+    if (fd.type === 'textarea') return '<label>' + esc(fd.label) + '<textarea name="' + n + '" rows="' + (fd.rows || 3) + '"' + d + '>' + esc(val || '') + '</textarea></label>';
+    if (fd.type === 'select') return '<label>' + esc(fd.label) + sel(n, val, fd.options) + '</label>';
+    if (fd.type === 'check') return '<label class="check"><input type="checkbox" name="' + n + '"' + (val ? ' checked' : '') + d + '> ' + esc(fd.label) + '</label>';
+    if (fd.type === 'number' || fd.type === 'date') return '<label>' + esc(fd.label) + '<input type="' + fd.type + '" name="' + n + '" value="' + esc(val == null ? '' : val) + '"' + (fd.step ? ' step="' + fd.step + '"' : '') + d + '></label>';
+    if (fd.type === 'ears') {
+      const v = val || {};
+      return '<div class="ears-field"><span class="ears-label">' + esc(fd.label) + '</span>' + L.EARS.map(function (e) {
+        const lab = (e === 'R' ? 'Right' : 'Left');
+        return '<label class="ear ear-' + e + '">' + lab + (fd.options ? sel(n + ':' + e, v[e], fd.options, fd.label + ', ' + lab)
+          : '<input type="' + (fd.input || 'text') + '" name="' + n + ':' + e + '" value="' + esc(v[e] == null ? '' : v[e]) + '"' + (fd.step ? ' step="' + fd.step + '"' : '') + d + '>') + '</label>';
+      }).join('') + '</div>';
+    }
+    if (fd.type === 'table') {
+      const rows = (val || []).slice();
+      const nRows = Math.max(fd.rowLabels ? fd.rowLabels.length : fd.rows || 3, rows.length + (dis || fd.rowLabels ? 0 : 1));
+      let h = '<fieldset class="tpl-table"><legend>' + esc(fd.label) + '</legend><div class="table-wrap"><table class="tbl"><thead><tr>' + fd.cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>';
+      for (let i = 0; i < nRows; i++) {
+        const rv = rows[i] || [];
+        h += '<tr>' + fd.cols.map(function (c, j) {
+          if (j === 0 && fd.rowLabels) return '<th scope="row">' + esc(fd.rowLabels[i]) + '<input type="hidden" name="' + n + ':' + i + ':0" value="' + esc(fd.rowLabels[i]) + '"></th>';
+          return '<td><input name="' + n + ':' + i + ':' + j + '" value="' + esc(rv[j] == null ? '' : rv[j]) + '" aria-label="' + esc(c + ', row ' + (i + 1)) + '"' + d + '></td>';
+        }).join('') + '</tr>';
+      }
+      return h + '</tbody></table></div></fieldset>';
+    }
+    return '<label>' + esc(fd.label) + '<input name="' + n + '" value="' + esc(val || '') + '"' + (fd.placeholder ? ' placeholder="' + esc(fd.placeholder) + '"' : '') + d + '></label>';
+  }
+  function readTemplate(tpl, form) {
+    const out = {};
+    const val = function (name) { const el = form.querySelector('[name="' + name + '"]'); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : ''; };
+    tpl.sections.forEach(function (sec) {
+      sec.fields.forEach(function (fd) {
+        const n = 'f:' + fd.k;
+        if (fd.type === 'audiogram') out[fd.k] = readAudiogram(form);
+        else if (fd.type === 'ears') { out[fd.k] = {}; L.EARS.forEach(function (e) { const v = val(n + ':' + e); out[fd.k][e] = fd.input === 'number' && v !== '' ? Number(v) : v; }); }
+        else if (fd.type === 'table') {
+          const rows = [];
+          for (let i = 0; form.querySelector('[name="' + n + ':' + i + ':' + (fd.rowLabels ? 1 : 0) + '"]'); i++) {
+            const r = fd.cols.map(function (c, j) { return val(n + ':' + i + ':' + j); });
+            if (r.slice(fd.rowLabels ? 1 : 0).some(Boolean)) rows.push(r);
+          }
+          out[fd.k] = rows;
+        } else if (fd.type === 'number') { const v = val(n); out[fd.k] = v === '' ? null : Number(v); }
+        else out[fd.k] = val(n);
+      });
+    });
+    return out;
+  }
+
+  function newEvalForm(pid) {
+    const p = S.patient(pid), u = me();
+    const depts = (L.isOrgLead(u) ? S.episodesFor(pid).filter(function (e) { return ['waiting', 'active'].indexOf(e.status) >= 0; }).map(function (e) { return S.dept(e.deptId); }) : [S.dept(u.deptId)])
+      .filter(function (d) { return d && !isSpeechDept(d); });
+    const choices = [];
+    depts.forEach(function (d) { L.templatesFor(d).forEach(function (k) { choices.push({ d: d, k: k }); }); });
+    if (!choices.length) { toast('No evaluation forms for your department. Speech assessments are started from Diagnostics.'); return; }
+    const form = openModal('New evaluation – ' + pseud(p),
+      '<label>Form<select name="tpl" required>' + choices.map(function (c, i) { return opt(i, L.TEMPLATES[c.k].label + (depts.length > 1 ? ' (' + c.d.name + ')' : ''), i === 0); }).join('') + '</select></label>' +
+      '<label>Date<input type="date" name="date" value="' + L.todayISO() + '" required></label>',
+      function (fd) {
+        const c = choices[Number(fd.get('tpl'))];
+        const ev = S.upsert('evaluations', { id: L.uid('ev'), patientId: pid, deptId: c.d.id, template: c.k, date: fd.get('date'), assessorId: u.id, status: 'draft', data: {}, createdAt: new Date().toISOString() });
+        S.audit('Started ' + L.TEMPLATES[c.k].label, pid);
+        route = '#/eval/' + ev.id;
+        try { history.replaceState(null, '', route); } catch (e) { /* sandboxed frame */ }
+      });
+    form.querySelector('[type=submit]').textContent = 'Start';
+  }
+
+  function evalList(p) {
+    const list = S.evaluationsFor(p.id);
+    const can = !!myEpisode(p) || deptsIManage().some(function (d) { return !isSpeechDept(d) && S.episodesFor(p.id).some(function (e) { return e.deptId === d.id && ['waiting', 'active'].indexOf(e.status) >= 0; }); });
+    return (can ? '<div class="actions"><button class="btn btn-primary" data-action="new-eval" data-patient="' + p.id + '">+ New evaluation</button></div>' : '') +
+      (list.length ? '<ul class="list">' + list.map(function (ev) {
+        const t = L.TEMPLATES[ev.template] || { label: ev.template };
+        return '<li><a class="row" href="#/eval/' + ev.id + '"><div><strong>' + esc(t.label) + '</strong> <span class="chip">' + esc(deptName(ev.deptId)) + '</span>' +
+          '<div class="muted small">' + esc(L.formatDate(ev.date, { day: 'numeric', month: 'short', year: 'numeric' })) + ' · ' + esc(userName(ev.assessorId)) + (L.evaluationSummary(ev) ? ' · ' + esc(L.evaluationSummary(ev)) : '') + '</div></div>' +
+          (ev.status === 'draft' ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</a></li>';
+      }).join('') + '</ul>' : '<p class="muted">No evaluations yet.</p>');
+  }
+
+  function viewEval(id) {
+    const ev = S.evaluation(id);
+    const p = ev && S.patient(ev.patientId);
+    if (!ev || !p) return '<div class="empty"><p>Evaluation not found.</p></div>';
+    if (!canSee(p) || me().role === 'admin') return noAccess();
+    const t = L.TEMPLATES[ev.template];
+    if (!t) return '<div class="empty"><p>Unknown form.</p></div>';
+    const edit = ev.status === 'draft' && canEditEval(ev);
+    let html = '<a class="back" href="#/patients/' + p.id + '?tab=evals">‹ ' + esc(nm(p)) + '</a>' +
+      '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(ev.deptId)) + '</p><h1>' + esc(t.label) + '</h1><p class="muted">' + esc(nm(p)) + ' · ' + esc(p.caseCode) + (p.dob ? ' · Age ' + L.age(p.dob) : '') +
+      ' · ' + esc(L.formatDate(ev.date)) + ' · ' + esc(userName(ev.assessorId)) + ' · ' + (ev.status === 'draft' ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</p></div>' +
+      '<div class="head-actions">' + (ev.status === 'completed' && canEditEval(ev) ? '<button class="btn btn-ghost" data-action="reopen-eval" data-id="' + ev.id + '">Amend</button>' : '') +
+      '<button class="btn btn-ghost no-print" data-action="print">Print</button></div></header>';
+    html += '<form id="eval-form" data-id="' + ev.id + '">' + t.sections.map(function (sec) {
+      return '<section class="card tpl-section"><h2>' + esc(sec.title) + '</h2><div class="tpl-grid">' + sec.fields.map(function (fd) {
+        const wide = ['textarea', 'table', 'audiogram', 'ears'].indexOf(fd.type) >= 0;
+        return '<div class="tpl-cell' + (wide ? ' wide' : '') + '">' + tplField(fd, (ev.data || {})[fd.k], !edit) + '</div>';
+      }).join('') + '</div></section>';
+    }).join('') +
+      (edit ? '<div class="actions wrap end"><button class="btn" name="intent" value="draft">Save draft</button><button class="btn btn-primary" name="intent" value="complete">Complete</button></div>' : '') + '</form>';
+    return html;
+  }
+  function submitEval(form, intent) {
+    const ev = S.evaluation(form.dataset.id), t = L.TEMPLATES[ev.template];
+    if (!canEditEval(ev)) { toast('Only the author or the head of department can change this.'); return; }
+    ev.data = readTemplate(t, form);
+    if (intent === 'complete') { ev.status = 'completed'; ev.completedAt = new Date().toISOString(); S.audit('Completed ' + t.label, ev.patientId); toast('Evaluation completed'); }
+    else toast('Draft saved');
+    S.upsert('evaluations', ev);
+    render();
+  }
+  Object.assign(ACTIONS, {
+    'new-eval': function (el) { newEvalForm(el.dataset.patient); },
+    'reopen-eval': function (el) {
+      const ev = S.evaluation(el.dataset.id);
+      ev.status = 'draft'; ev.amendedAt = new Date().toISOString();
+      S.upsert('evaluations', ev); S.audit('Reopened ' + L.TEMPLATES[ev.template].label + ' to amend', ev.patientId);
+      render();
+    }
+  });
+  document.addEventListener('input', function (ev) {
+    if (!ev.target.classList.contains('ag-in')) return;
+    const chart = document.getElementById('ag-chart');
+    if (chart) chart.innerHTML = audiogramSvg(readAudiogram(ev.target.form));
+  });
+  document.addEventListener('submit', function (ev) {
+    if (ev.target.id !== 'eval-form') return;
+    ev.preventDefault();
+    submitEval(ev.target, ev.submitter && ev.submitter.value);
+  });
+
   /* ---------- router ---------- */
 
   function render() {
@@ -7681,6 +8116,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     if (NAV_ROLES[section] && !navAllowed(section, u)) html = noAccess();
     else if (section === 'intake') html = viewIntake(r.params);
     else if (section === 'dept') html = viewDept(r.params);
+    else if (section === 'eval') html = viewEval(r.parts[1]);
     else if (section === 'diagnostics') html = viewDiagnostics(r.params);
     else if (section === 'assessment') html = viewAssessment(r.parts[1]);
     else if (section === 'cases' && r.parts[1]) html = viewCase(r.parts[1]);
@@ -7704,7 +8140,7 @@ code.hash { word-break: break-all; font-size: .75rem; }
     const cf = document.getElementById('consent-form');
     if (cf) consentFormState(cf);
 
-    const navKey = { session: 'schedule', assessment: 'diagnostics', doc: 'cases', consent: 'patients', 'consent-receipt': 'patients', 'files-to-file': 'inbox' }[section] || section;
+    const navKey = { eval: 'patients', session: 'schedule', assessment: 'diagnostics', doc: 'cases', consent: 'patients', 'consent-receipt': 'patients', 'files-to-file': 'inbox' }[section] || section;
     collectShared();
     if (S.isServer() && !mailStatus) loadMailStatus().then(function (m) { if (m && (section === 'reports' || section === 'diagnostics' || section === 'patients' || section === 'assessment')) render(); });
     document.querySelectorAll('.nav a').forEach(function (a) {
