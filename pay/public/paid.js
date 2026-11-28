@@ -65,7 +65,8 @@
       window.paypal.Buttons({
         style: { layout: 'vertical', shape: 'rect', label: 'pay' },
         createOrder: async () => (await post('create')).id,
-        onApprove: async (data) => { const r = await post('capture', { order_id: data.orderID }); thanks(d, r.paid); },
+        // A failed capture shows the server's reason, not PayPal's "nothing was taken", which may not be true here.
+        onApprove: async (data) => { try { const r = await post('capture', { order_id: data.orderID }); thanks(d, r.paid); } catch (e) { payErr(e.message + ' If money left your account, please contact ' + d.practice + '.'); } },
         onError: () => payErr('The payment didn’t go through. Nothing was taken. Please try again.'),
       }).render('#paypal-buttons');
     };

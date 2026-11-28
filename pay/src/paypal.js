@@ -27,7 +27,7 @@ export function paypal(env, D) {
     return token.value;
   }
   async function call(method, path, body, extra = {}) {
-    const res = await fetch(base + path, { method, headers: { Authorization: 'Bearer ' + (await auth()), 'Content-Type': 'application/json', ...extra }, body: body ? JSON.stringify(body) : undefined });
+    const res = await fetch(base + path, { method, headers: { Authorization: 'Bearer ' + (await auth()), 'Content-Type': 'application/json', ...extra }, body: typeof body === 'string' ? body : body ? JSON.stringify(body) : undefined });
     const text = await res.text();
     let data = {};
     try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
@@ -62,8 +62,10 @@ export function paypal(env, D) {
     },
     async get(id) {
       const i = await call('GET', `/v2/invoicing/invoices/${id}`);
-      const paid = i.payments?.paid_amount?.value;
-      return { status: i.status, paid_pence: paid ? Math.round(parseFloat(paid) * 100) : 0 };
+      const amt = i.payments?.paid_amount;
+      // Only an amount in the practice's own currency counts: anything else would be recorded as the wrong sum.
+      const paid = amt && amt.value && (!amt.currency_code || amt.currency_code === currency) ? Math.round(parseFloat(amt.value) * 100) : 0;
+      return { status: i.status, paid_pence: Number.isSafeInteger(paid) && paid > 0 ? paid : 0 };
     },
     // PayPal Checkout (Orders v2): the family pays the amount owed straight from the family page.
     async createOrder({ invoiceId, pence, description, brand }) {
@@ -111,13 +113,14 @@ export function paypal(env, D) {
       const r = await call('GET', `/v1/payments/payouts/${encodeURIComponent(batchId)}?page_size=100`);
       return { status: r.batch_header?.batch_status, items: (r.items || []).map((x) => ({ item_id: x.payout_item?.sender_item_id, status: x.transaction_status })) };
     },
-    async verifyWebhook(headers, event) {
+    /** rawBody is the request body exactly as PayPal sent it: the signature covers those bytes, so it is not re-serialised. */
+    async verifyWebhook(headers, rawBody) {
       if (!env.PAYPAL_WEBHOOK_ID) return false;
-      const r = await call('POST', '/v1/notifications/verify-webhook-signature', {
-        auth_algo: headers.get('paypal-auth-algo'), cert_url: headers.get('paypal-cert-url'), transmission_id: headers.get('paypal-transmission-id'),
-        transmission_sig: headers.get('paypal-transmission-sig'), transmission_time: headers.get('paypal-transmission-time'), webhook_id: env.PAYPAL_WEBHOOK_ID, webhook_event: event,
-      });
-      return r.verification_status === 'SUCCESS';
+      const h = { auth_algo: headers.get('paypal-auth-algo'), cert_url: headers.get('paypal-cert-url'), transmission_id: headers.get('paypal-transmission-id'), transmission_sig: headers.get('paypal-transmission-sig'), transmission_time: headers.get('paypal-transmission-time') };
+      if (Object.values(h).some((v) => !v)) return false; // not from PayPal: don't spend an API call on it
+      const body = JSON.stringify({ ...h, webhook_id: env.PAYPAL_WEBHOOK_ID }).slice(0, -1) + ',"webhook_event":' + rawBody + '}';
+      try { return (await call('POST', '/v1/notifications/verify-webhook-signature', body)).verification_status === 'SUCCESS'; }
+      catch (e) { console.error('PayPal webhook check failed:', e.message); return false; }
     },
   };
 }

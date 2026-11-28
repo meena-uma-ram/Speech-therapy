@@ -17,11 +17,24 @@ export function claude(env, guard = () => {}) {
   const SMALL = env.AI_MODEL || 'claude-haiku-5-5';
   const AGENT = env.AGENT_MODEL || 'claude-haiku-5-5';
   const textOf = (msg) => msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+  /** A plain reason for staff, from the SDK's typed errors. Anthropic's own message never contains the key. */
+  function explain(e) {
+    if (e instanceof Anthropic.AuthenticationError) return new Error('the AI key was not accepted');
+    if (e instanceof Anthropic.RateLimitError) return new Error('the AI is busy right now');
+    if (e instanceof Anthropic.APIConnectionError) return new Error('the AI could not be reached'); // timeouts included
+    if (e instanceof Anthropic.APIError) {
+      console.error('AI error:', e.status, e.message);
+      const why = String((e.error && e.error.error && e.error.error.message) || '').replace(/\s+/g, ' ').slice(0, 140);
+      return new Error(`the AI returned an error (${e.status}${why ? ': ' + why : ''})`);
+    }
+    return e;
+  }
 
   async function ask(system, user, max = 1500) {
     guard();
     const msg = await client.messages.create({ model: SMALL, max_tokens: max, output_config: { effort: 'low' }, system, messages: [{ role: 'user', content: user }] });
     if (msg.stop_reason === 'refusal') throw new Error('AI declined');
+    if (msg.stop_reason === 'max_tokens') throw new Error('AI reply was cut off'); // half a message is never used
     return textOf(msg);
   }
   const json = async (system, user, max) => JSON.parse((await ask(system + '\nReply with one JSON object only: no other text, no code fences.', user, max)).replace(/```json|```/g, '').trim());
@@ -37,7 +50,10 @@ Return {"patient_id": id or null if you cannot tell, "amount": number in pounds 
 Never guess an amount that is not written. Use "other" for phone apps.`, text),
     /** Rewrite a reminder the therapist is editing: warmer, shorter or firmer. */
     rewriteReminder: async ({ text, style }) => {
-      const out = await ask(`You help a speech and language therapist edit a payment reminder to a family.\n${RULES}\nRewrite it to be ${style === 'shorter' ? 'shorter (one or two sentences)' : style === 'firmer' ? 'a little firmer and clearer, still polite' : 'warmer and more personal'}. Keep every name, amount and period exactly as written, and keep any {placeholders} unchanged. Reply with the reminder text only.`, text);
+      let out;
+      try { out = await ask(`You help a speech and language therapist edit a payment reminder to a family.\n${RULES}\nRewrite it to be ${style === 'shorter' ? 'shorter (one or two sentences)' : style === 'firmer' ? 'a little firmer and clearer, still polite' : 'warmer and more personal'}. Keep every name, amount and period exactly as written, and keep any {placeholders} unchanged. Reply with the reminder text only.`, text); }
+      catch (e) { throw explain(e); }
+      if (!out) throw new Error('the AI returned no text');
       return out.slice(0, 1200);
     },
 
@@ -48,18 +64,7 @@ Never guess an amount that is not written. Use "other" for phone apps.`, text),
      */
     async assistant(args) {
       try { return await agentLoop(args); }
-      catch (e) {
-        if (e instanceof Anthropic.AuthenticationError) throw new Error('the AI key was not accepted');
-        if (e instanceof Anthropic.RateLimitError) throw new Error('the AI is busy right now');
-        if (e instanceof Anthropic.APIConnectionError) throw new Error('the AI could not be reached');
-        if (e instanceof Anthropic.APIError) {
-          console.error('Assistant AI error:', e.status, e.message);
-          // Show Anthropic's own reason (e.g. no credit left on the account); it never contains the key.
-          const why = String((e.error && e.error.error && e.error.error.message) || '').replace(/\s+/g, ' ').slice(0, 140);
-          throw new Error(`the AI returned an error (${e.status}${why ? ': ' + why : ''})`);
-        }
-        throw e;
-      }
+      catch (e) { throw explain(e); }
     },
   };
 

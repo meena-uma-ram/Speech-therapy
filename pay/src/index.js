@@ -7,7 +7,7 @@ import { claude } from './ai.js';
 import qrcode from 'qrcode-generator';
 
 const PRACTICE_ID = 'demo';
-const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
 const fail = (message, status = 400) => json({ error: message }, status);
 
 // ---------- loading and saving the practice ----------
@@ -47,10 +47,19 @@ async function sign(env, invoiceId) {
   return btoa(String.fromCharCode(...sig)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 24);
 }
 async function checkLink(env, id, token) {
-  if (!id || !token || token.length !== 24) return false;
+  if (typeof id !== 'string' || typeof token !== 'string' || !id || id.length > 64 || token.length !== 24) return false;
   const want = await sign(env, id);
   let diff = 0;
   for (let k = 0; k < want.length; k++) diff |= want.charCodeAt(k) ^ token.charCodeAt(k);
+  return diff === 0;
+}
+/** The staff passcode, compared without leaking how much of it matched (both sides hashed to the same length first). */
+async function checkPasscode(env, given) {
+  if (typeof given !== 'string' || !given) return false;
+  const h = async (v) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  const [a, b] = await Promise.all([h(given), h(env.ADMIN_PASSCODE)]);
+  let diff = 0;
+  for (let k = 0; k < a.length; k++) diff |= a[k] ^ b[k];
   return diff === 0;
 }
 
@@ -94,16 +103,19 @@ async function withPractice(env, fn, origin) {
   return out;
 }
 
-async function body(req) { try { return await req.json(); } catch { return {}; } }
+// Always a plain object, so `b.i` can't throw on a body of `null`, a number or an array.
+async function body(req) { try { const b = await req.json(); return b && typeof b === 'object' && !Array.isArray(b) ? b : {}; } catch { return {}; } }
 
 async function handleApi(req, env, url) {
   const path = url.pathname, method = req.method;
 
   // PayPal tells us something happened to an invoice. We verify it, then ask PayPal directly.
   if (path === '/api/paypal/webhook' && method === 'POST') {
+    const raw = await req.text();
     let event;
-    try { event = JSON.parse(await req.text()); } catch { return fail('Not JSON'); }
-    if (modeOf(env) !== 'mock' && !(await paypal(env, {}).verifyWebhook(req.headers, event))) return fail('Signature check failed', 401);
+    try { event = JSON.parse(raw); } catch { return fail('Not JSON'); }
+    if (!event || typeof event !== 'object' || Array.isArray(event)) return fail('Not an event');
+    if (modeOf(env) !== 'mock' && !(await paypal(env, {}).verifyWebhook(req.headers, raw))) return fail('Signature check failed', 401);
     const ppId = event.resource?.invoice?.id || event.resource?.id;
     if (ppId && String(event.event_type || '').startsWith('INVOICING.INVOICE.')) await withPractice(env, (P, D) => P.syncAll(D, ppId));
     if (String(event.event_type || '').startsWith('PAYMENT.PAYOUTS')) await withPractice(env, (P, D) => P.refreshPayouts(D));
@@ -160,7 +172,7 @@ async function handleApi(req, env, url) {
   // Everything else is the therapist's screen.
   if (!path.startsWith('/api/pay/')) return fail('Not found', 404);
   if (isClinic(env) && !env.ADMIN_PASSCODE) return fail('Set an ADMIN_PASSCODE secret before using TJS Pay with real patients (see “Use it in your clinic”).', 403);
-  if (env.ADMIN_PASSCODE && req.headers.get('x-passcode') !== env.ADMIN_PASSCODE) return fail('Passcode needed', 401);
+  if (env.ADMIN_PASSCODE && !(await checkPasscode(env, req.headers.get('x-passcode')))) return fail('Passcode needed', 401);
   const route = path.slice('/api/pay/'.length);
   if (method === 'GET' && route !== 'state') return fail('Not found', 404);
   const b = method === 'POST' ? await body(req) : {};
@@ -180,6 +192,10 @@ export default {
     // The family pages load PayPal's buttons, so it allows PayPal's domains. Every other page stays 'self' only.
     if (['/paid', '/paid.html', '/checkin', '/checkin.html'].includes(url.pathname)) {
       const out = new Response(res.body, res);
+      // Set here too, since the family pages are served by this Worker and must not rely on _headers alone.
+      out.headers.set('X-Content-Type-Options', 'nosniff');
+      out.headers.set('Referrer-Policy', 'no-referrer');
+      out.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
       out.headers.set('Content-Security-Policy', "default-src 'self'; script-src 'self' https://*.paypal.com https://*.paypalobjects.com; connect-src 'self' https://*.paypal.com; frame-src https://*.paypal.com; img-src 'self' data: https://*.paypal.com https://*.paypalobjects.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
       return out;
     }
