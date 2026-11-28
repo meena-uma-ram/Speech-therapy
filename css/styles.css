@@ -674,3 +674,14 @@ code.hash { word-break: break-all; font-size: .75rem; }
 .ag-table th, .ag-table td { padding: 4px; text-align: center; }
 @media (max-width: 640px) { .ears-field { grid-template-columns: 1fr 1fr; } .ears-label { grid-column: 1 / -1; } }
 @media print { .tpl-section { break-inside: avoid; } }
+
+/* Devices */
+.device-card h2 { margin: 0; }
+.device-card.inactive { opacity: .7; }
+.small-head { font-size: .9rem; margin: 12px 0 4px; }
+.tbl.electrodes th, .tbl.electrodes td { padding: 3px 5px; text-align: center; font-variant-numeric: tabular-nums; font-size: .82rem; }
+.tbl.electrodes .off { color: var(--muted); text-decoration: line-through; }
+.tbl.electrodes-in input[type=number] { width: 5.5rem; }
+.inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.inline-form label { flex: 0 1 18rem; }
+.bridge details { margin-top: 8px; }

@@ -688,6 +688,17 @@ code.hash { word-break: break-all; font-size: .75rem; }
 @media (max-width: 640px) { .ears-field { grid-template-columns: 1fr 1fr; } .ears-label { grid-column: 1 / -1; } }
 @media print { .tpl-section { break-inside: avoid; } }
 
+/* Devices */
+.device-card h2 { margin: 0; }
+.device-card.inactive { opacity: .7; }
+.small-head { font-size: .9rem; margin: 12px 0 4px; }
+.tbl.electrodes th, .tbl.electrodes td { padding: 3px 5px; text-align: center; font-variant-numeric: tabular-nums; font-size: .82rem; }
+.tbl.electrodes .off { color: var(--muted); text-decoration: line-through; }
+.tbl.electrodes-in input[type=number] { width: 5.5rem; }
+.inline-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.inline-form label { flex: 0 1 18rem; }
+.bridge details { margin-top: 8px; }
+
 </style>
 </head>
 <body>
@@ -1353,6 +1364,49 @@ code.hash { word-break: break-all; font-size: .75rem; }
     return '';
   }
 
+  /* ---------- hearing devices ---------- */
+  const DEVICE_TYPES = { 'hearing-aid': 'Hearing aid', ci: 'Cochlear implant', abi: 'Auditory brainstem implant', 'bone-anchored': 'Bone-anchored / bone conduction', 'remote-mic': 'Remote microphone' };
+  const MAKERS = {
+    'hearing-aid': ['Phonak', 'Oticon', 'Signia', 'ReSound', 'Widex', 'Starkey', 'Bernafon', 'Unitron', 'Rexton', 'Other'],
+    ci: ['Cochlear', 'MED-EL', 'Advanced Bionics', 'Oticon Medical', 'Other'],
+    abi: ['Cochlear', 'MED-EL', 'Other'],
+    'bone-anchored': ['Cochlear', 'Oticon Medical', 'MED-EL', 'Other'],
+    'remote-mic': ['Phonak', 'Oticon', 'Cochlear', 'Other']
+  };
+  const FITTING_KINDS = { fit: 'First fit', 'fine-tune': 'Fine-tuning', rem: 'Real-ear verification', activation: 'Switch-on (activation)', mapping: 'Mapping', check: 'Device check', repair: 'Repair / replacement' };
+  /* Electrode count on the array, for the mapping table (CI and ABI). */
+  function electrodeCount(device) {
+    if (!device || (device.type !== 'ci' && device.type !== 'abi')) return 0;
+    if (device.type === 'abi') return device.maker === 'MED-EL' ? 12 : 21;
+    return { Cochlear: 22, 'MED-EL': 12, 'Advanced Bionics': 16, 'Oticon Medical': 20 }[device.maker] || 22;
+  }
+  /* Devices due a check: warranty ending within 60 days, or no fitting/check for 6 months. */
+  function deviceAlerts(device, fittings, today) {
+    today = today || todayISO();
+    const out = [];
+    if (device.status && device.status !== 'active') return out;
+    if (device.warrantyTo && device.warrantyTo >= today && device.warrantyTo <= addDays(today, 60)) out.push('Warranty ends ' + device.warrantyTo);
+    if (device.warrantyTo && device.warrantyTo < today) out.push('Out of warranty');
+    const last = (fittings || []).filter(function (f) { return f.deviceId === device.id; }).map(function (f) { return f.at; }).sort().pop() || device.fittedAt;
+    if (last && last < addDays(today, -183)) out.push('No review for 6 months');
+    return out;
+  }
+
+  /*
+   * A fitting session from the fitting PC bridge, matched to a patient and device. The bridge reports the patient's
+   * number as the fitting software holds it (TJS case code, entered as the Noah patient number) and each device's serial.
+   */
+  function matchBridgeSession(state, sess) {
+    const ref = String((sess.patient || {}).number || '').trim().toUpperCase();
+    const p = ref && (state.patients || []).find(function (x) { return String(x.caseCode || '').toUpperCase() === ref; });
+    const devices = (sess.devices || []).map(function (d) {
+      const serial = String(d.serial || '').trim();
+      const existing = p && serial && (state.devices || []).find(function (x) { return x.patientId === p.id && x.serial === serial; });
+      return { incoming: d, existing: existing || null };
+    });
+    return { patient: p || null, devices: devices, already: (state.fittings || []).some(function (f) { return f.bridgeRef && f.bridgeRef === sess.id; }) };
+  }
+
   /* Can this patient be allotted to this clinician? */
   function canAllot(p, assignee) {
     if (!assignee) return { ok: false, reason: 'Choose who will take the case.' };
@@ -1814,7 +1868,8 @@ code.hash { word-break: break-all; font-size: .75rem; }
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
     admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
-    hearingGrade: hearingGrade, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
+    hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
+    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
@@ -4448,11 +4503,12 @@ code.hash { word-break: break-all; font-size: .75rem; }
       ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && me().role === 'supervisor') ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
       (isStudentCase(p) ? '<a class="btn btn-ghost" href="#/cases/' + p.id + '">Coursework</a>' : '') + '</div></header>' +
       departmentsStrip(p) +
-      (desk ? '' : tabs(base, tab, [['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
+      (desk ? '' : tabs(base, tab, [['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
     if (desk) return html + deskRecord(p);
     if (tab === 'record') return html + recordTab(p);
     if (tab === 'files') return html + filesTab(p);
     if (tab === 'evals') return html + evalList(p);
+    if (tab === 'devices') return html + devicesTab(p);
 
     if (tab === 'goals') {
       html += '<div class="actions"><button class="btn btn-primary" data-action="new-goal" data-patient="' + p.id + '">+ Add SMART goal</button></div>';
@@ -8066,6 +8122,217 @@ code.hash { word-break: break-all; font-size: .75rem; }
     if (ev.target.id !== 'eval-form') return;
     ev.preventDefault();
     submitEval(ev.target, ev.submitter && ev.submitter.value);
+  });
+
+  /* ---------- hearing devices and the fitting PC bridge ---------- */
+
+  function canEditDevices() { const u = me(); return L.isOrgLead(u) || (u.role !== 'admin' && ((S.dept(u.deptId) || {}).discipline === 'audiology')); }
+  function showsDevices(p) {
+    return S.state.devices.some(function (d) { return d.patientId === p.id; }) ||
+      S.episodesFor(p.id).some(function (e) { const d = S.dept(e.deptId); return d && ['audiology', 'avt'].indexOf(d.discipline) >= 0 && e.status !== 'declined'; });
+  }
+  function devicesOf(pid) { return S.state.devices.filter(function (d) { return d.patientId === pid; }).sort(function (a, b) { return (a.status !== 'active') - (b.status !== 'active') || String(b.fittedAt).localeCompare(String(a.fittedAt)); }); }
+  function fittingsOf(did) { return S.state.fittings.filter(function (f) { return f.deviceId === did; }).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); }); }
+  function deviceTitle(d) { return [d.maker, d.model].filter(Boolean).join(' ') || L.DEVICE_TYPES[d.type] || 'Device'; }
+
+  function electrodeTable(f, d) {
+    const el = (f.data || {}).electrodes || [];
+    if (!el.length) return '';
+    const cLabel = d && d.maker === 'MED-EL' ? 'MCL' : d && d.maker === 'Advanced Bionics' ? 'M' : 'C';
+    return '<div class="table-wrap"><table class="tbl electrodes"><thead><tr><th>Electrode</th>' + el.map(function (e) { return '<th' + (e.on === false ? ' class="off"' : '') + '>' + esc(e.n) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      [['T', 't'], [cLabel, 'c'], ['Impedance (kΩ)', 'z']].map(function (r) {
+        return '<tr><th scope="row">' + r[0] + '</th>' + el.map(function (e) { return '<td' + (e.on === false ? ' class="off"' : '') + '>' + esc(e[r[1]] == null ? '' : e[r[1]]) + '</td>'; }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+
+  function devicesTab(p) {
+    const list = devicesOf(p.id), edit = canEditDevices();
+    let html = edit ? '<div class="actions"><button class="btn btn-primary" data-action="edit-device" data-patient="' + p.id + '">+ Add device</button></div>' : '';
+    html += list.length ? list.map(function (d) {
+      const fits = fittingsOf(d.id), alerts = L.deviceAlerts(d, S.state.fittings);
+      const lastMap = fits.find(function (f) { return ((f.data || {}).electrodes || []).length; });
+      return '<article class="card device-card' + (d.status !== 'active' ? ' inactive' : '') + '"><div class="card-head"><div>' +
+        '<p class="eyebrow">' + esc(L.DEVICE_TYPES[d.type] || d.type) + (d.side ? ' · ' + esc(d.side) : '') + '</p><h2>' + esc(deviceTitle(d)) + '</h2>' +
+        '<p class="small muted">Serial ' + esc(d.serial || '—') + (d.firmware ? ' · firmware ' + esc(d.firmware) : '') + ' · fitted ' + esc(d.fittedAt ? L.formatDate(d.fittedAt, { day: 'numeric', month: 'short', year: 'numeric' }) : '—') +
+        (d.warrantyTo ? ' · warranty to ' + esc(L.formatDate(d.warrantyTo, { day: 'numeric', month: 'short', year: 'numeric' })) : '') + '</p></div>' +
+        '<div class="head-actions">' + (d.status !== 'active' ? '<span class="badge badge-muted">' + esc(d.status) + '</span>' : '') +
+        (edit ? '<button class="btn btn-sm btn-ghost" data-action="edit-device" data-id="' + d.id + '">Edit</button><button class="btn btn-sm" data-action="new-fitting" data-device="' + d.id + '">+ Fitting</button>' : '') + '</div></div>' +
+        (alerts.length ? '<p class="small">' + alerts.map(function (a) { return '<span class="badge badge-warn">' + esc(a) + '</span>'; }).join(' ') + '</p>' : '') +
+        ((d.programs || []).length ? '<p class="small"><span class="muted">Programs:</span> ' + d.programs.map(function (x) { return '<span class="chip">' + esc(x) + '</span>'; }).join(' ') + '</p>' : '') +
+        (lastMap ? '<h3 class="small-head">Latest map · ' + esc(L.formatDate(lastMap.at, { day: 'numeric', month: 'short' })) + '</h3>' + electrodeTable(lastMap, d) : '') +
+        (fits.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Session</th><th>By</th><th>Notes</th></tr></thead><tbody>' + fits.map(function (f) {
+          return '<tr><td class="nowrap">' + esc(L.formatDate(f.at, { day: 'numeric', month: 'short', year: 'numeric' })) + '</td><td>' + esc(L.FITTING_KINDS[f.kind] || f.kind) +
+            (f.source === 'bridge' ? ' <span class="badge badge-info" title="Imported from the fitting PC">Fitting PC</span>' : '') + '</td><td>' + esc(userName(f.by)) + '</td><td class="pre small">' + esc(f.notes || '') + '</td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="small muted">No fitting sessions recorded.</p>') + '</article>';
+    }).join('') : '<p class="muted">No devices recorded.</p>';
+    if (edit) html += bridgePanel(p);
+    return html;
+  }
+
+  function deviceForm(id, pid) {
+    const d = id ? S.state.devices.find(function (x) { return x.id === id; }) : { patientId: pid, type: 'hearing-aid', status: 'active', fittedAt: L.todayISO(), programs: [] };
+    openModal(id ? 'Edit device' : 'Add device',
+      '<div class="grid-3"><label>Type<select name="type">' + Object.keys(L.DEVICE_TYPES).map(function (k) { return opt(k, L.DEVICE_TYPES[k], d.type === k); }).join('') + '</select></label>' +
+      '<label>Ear<select name="side">' + ['Right', 'Left', 'Both'].map(function (x) { return opt(x, x, d.side === x); }).join('') + '</select></label>' +
+      '<label>Status<select name="status">' + [['active', 'In use'], ['spare', 'Spare'], ['repair', 'Away for repair'], ['lost', 'Lost'], ['returned', 'Returned / replaced'], ['explanted', 'Explanted']].map(function (x) { return opt(x[0], x[1], d.status === x[0]); }).join('') + '</select></label></div>' +
+      '<div class="grid-2"><label>Maker<input name="maker" list="makers" value="' + esc(d.maker) + '" required></label><label>Model<input name="model" value="' + esc(d.model) + '" placeholder="e.g. Audéo Lumity L90-R, Nucleus 8"></label></div>' +
+      '<datalist id="makers">' + Object.keys(L.MAKERS).reduce(function (a, k) { return a.concat(L.MAKERS[k]); }, []).filter(function (x, i, a) { return a.indexOf(x) === i; }).map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>' +
+      '<div class="grid-3"><label>Serial number<input name="serial" value="' + esc(d.serial) + '"></label><label>Firmware<input name="firmware" value="' + esc(d.firmware) + '"></label>' +
+      '<label>Fitted / switched on<input type="date" name="fittedAt" value="' + esc(d.fittedAt) + '"></label></div>' +
+      '<div class="grid-2"><label>Warranty until<input type="date" name="warrantyTo" value="' + esc(d.warrantyTo) + '"></label><label>Programs (comma-separated)<input name="programs" value="' + esc((d.programs || []).join(', ')) + '"></label></div>' +
+      '<label>Notes<textarea name="notes" rows="2">' + esc(d.notes) + '</textarea></label>',
+      function (fd) {
+        const x = S.upsert('devices', Object.assign({}, d, { type: fd.get('type'), side: fd.get('side'), status: fd.get('status'), maker: fd.get('maker').trim(), model: fd.get('model').trim(),
+          serial: fd.get('serial').trim(), firmware: fd.get('firmware').trim(), fittedAt: fd.get('fittedAt'), warrantyTo: fd.get('warrantyTo'),
+          programs: fd.get('programs').split(',').map(function (v) { return v.trim(); }).filter(Boolean), notes: fd.get('notes').trim(), deptId: d.deptId || me().deptId || '' }));
+        S.audit(id ? 'Edited device' : 'Added device', x.patientId, deviceTitle(x));
+      },
+      id ? function () { S.state.fittings = S.state.fittings.filter(function (f) { return f.deviceId !== id; }); S.remove('devices', id); } : null);
+  }
+
+  function fittingForm(did) {
+    const d = S.state.devices.find(function (x) { return x.id === did; });
+    const n = L.electrodeCount(d);
+    const prev = fittingsOf(did).find(function (f) { return ((f.data || {}).electrodes || []).length; });
+    const prevEl = prev ? prev.data.electrodes : [];
+    const cLabel = d.maker === 'MED-EL' ? 'MCL' : d.maker === 'Advanced Bionics' ? 'M' : 'C';
+    let grid = '';
+    if (n) {
+      grid = '<fieldset class="tpl-table"><legend>Electrode levels' + (prev ? ' (copied from ' + esc(L.formatDate(prev.at, { day: 'numeric', month: 'short' })) + ')' : '') + '</legend><div class="table-wrap"><table class="tbl electrodes-in"><thead><tr><th>#</th><th>On</th><th>T</th><th>' + cLabel + '</th><th>Impedance</th></tr></thead><tbody>';
+      for (let i = 1; i <= n; i++) {
+        const e = prevEl.find(function (x) { return x.n === i; }) || {};
+        grid += '<tr><th scope="row">' + i + '</th><td><input type="checkbox" name="on:' + i + '"' + (e.on === false ? '' : ' checked') + ' aria-label="Electrode ' + i + ' on"></td>' +
+          ['t', 'c', 'z'].map(function (k) { return '<td><input type="number" step="any" name="' + k + ':' + i + '" value="' + esc(e[k] == null ? '' : e[k]) + '" aria-label="Electrode ' + i + ' ' + k + '"></td>'; }).join('') + '</tr>';
+      }
+      grid += '</tbody></table></div></fieldset>';
+    }
+    openModal('Fitting session – ' + deviceTitle(d) + (d.side ? ' (' + d.side + ')' : ''),
+      '<div class="grid-2"><label>Date<input type="date" name="at" value="' + L.todayISO() + '" required></label><label>Session<select name="kind">' +
+      Object.keys(L.FITTING_KINDS).filter(function (k) { return n ? k !== 'rem' : ['activation', 'mapping'].indexOf(k) < 0; }).map(function (k) { return opt(k, L.FITTING_KINDS[k], k === (n ? 'mapping' : 'fine-tune')); }).join('') + '</select></label></div>' +
+      (n ? '' : '<label class="check"><input type="checkbox" name="rem"> Verified with real-ear measurement</label>') + grid +
+      '<label>Notes<textarea name="notes" rows="3" placeholder="' + (n ? 'e.g. stimulation rate, pulse width, comfort, sound quality' : 'e.g. gain changes, feedback, programs added') + '"></textarea></label>',
+      function (fd) {
+        const data = {};
+        if (n) {
+          data.electrodes = [];
+          for (let i = 1; i <= n; i++) {
+            const g = function (k) { const v = fd.get(k + ':' + i); return v === '' || v == null ? null : Number(v); };
+            data.electrodes.push({ n: i, on: !!fd.get('on:' + i), t: g('t'), c: g('c'), z: g('z') });
+          }
+        } else data.rem = !!fd.get('rem');
+        S.upsert('fittings', { id: L.uid('fit'), deviceId: d.id, patientId: d.patientId, at: fd.get('at'), kind: fd.get('kind'), by: me().id, notes: fd.get('notes').trim(), data: data, source: 'manual' });
+        S.audit('Recorded ' + (L.FITTING_KINDS[fd.get('kind')] || 'fitting').toLowerCase(), d.patientId, deviceTitle(d));
+      });
+  }
+
+  /* --- the bridge on this PC (paired per browser; the token never leaves this device) --- */
+  const BRIDGE_URL = 'http://127.0.0.1:47820';
+  const BRIDGE_KEY = 'tjs-device-bridge';
+  let bridge = { state: 'unknown', sessions: [], error: '' };
+  let bridgeEvents = null;
+  function bridgeToken() { try { return (JSON.parse(localStorage.getItem(BRIDGE_KEY) || '{}')).token || ''; } catch (e) { return ''; } }
+  function bridgeCall(method, pathName, bodyObj, noAuth) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (!noAuth && bridgeToken()) headers.Authorization = 'Bearer ' + bridgeToken();
+    return fetch(BRIDGE_URL + pathName, { method: method, headers: headers, body: bodyObj ? JSON.stringify(bodyObj) : undefined, cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) { const e = new Error(j.error || 'Bridge error'); e.status = r.status; throw e; } return j; }); });
+  }
+  function refreshBridge() {
+    if (!bridgeToken()) { bridge = { state: 'unpaired', sessions: [] }; render(); return; }
+    bridge.state = 'checking';
+    return bridgeCall('GET', '/sessions').then(function (j) {
+      bridge = { state: 'paired', sessions: j.sessions || [] };
+      listenBridge();
+      render();
+    }, function (e) {
+      bridge = { state: e.status === 401 ? 'unpaired' : 'offline', sessions: [], error: e.message };
+      if (e.status === 401) try { localStorage.removeItem(BRIDGE_KEY); } catch (x) { /* storage blocked */ }
+      render();
+    });
+  }
+  function listenBridge() {
+    if (bridgeEvents || !window.EventSource || !bridgeToken()) return;
+    bridgeEvents = new EventSource(BRIDGE_URL + '/events?token=' + encodeURIComponent(bridgeToken()));
+    bridgeEvents.addEventListener('session', function (ev) {
+      try {
+        const sess = JSON.parse(ev.data);
+        if (!bridge.sessions.some(function (x) { return x.id === sess.id; })) bridge.sessions.push(sess);
+        const m = L.matchBridgeSession(S.state, sess);
+        toast('New fitting session from the fitting PC' + (m.patient ? ' – ' + pseud(m.patient) : ''));
+      } catch (e) { /* ignore malformed */ }
+    });
+    bridgeEvents.onerror = function () { if (bridgeEvents.readyState === 2) bridgeEvents = null; };
+  }
+  function sessionLine(sess) {
+    return sess.devices.map(function (d) { return esc((d.side ? d.side + ': ' : '') + [d.maker, d.model].filter(Boolean).join(' ')) + (d.serial ? ' <span class="muted">#' + esc(d.serial) + '</span>' : ''); }).join(' · ');
+  }
+  function bridgePanel(p) {
+    let h = '<section class="card bridge"><div class="card-head"><div><h2>Fitting PC</h2><p class="small muted">Sessions saved in Noah or the maker\u2019s fitting software on this PC, through the TJS Device Bridge. Each one is checked here before it is saved.</p></div>';
+    if (bridge.state === 'unknown') { setTimeout(refreshBridge, 0); return h + '</div><p class="small muted">Looking for the bridge…</p></section>'; }
+    if (bridge.state === 'unpaired' || bridge.state === 'offline' && !bridgeToken()) {
+      return h + '</div><form id="bridge-pair" class="inline-form"><label>Pairing code shown by the bridge<input name="code" inputmode="numeric" maxlength="6" pattern="\\d{6}" required></label><button class="btn" type="submit">Pair</button></form>' +
+        '<p class="small muted">Start it on the fitting PC: <code>node bridge/bridge.js --watch "C:\\Noah\\Export"</code> (see Device Bridge in the documentation).</p></section>';
+    }
+    if (bridge.state === 'offline') return h + '<button class="btn btn-sm" data-action="bridge-refresh">Try again</button></div><p class="small"><span class="badge badge-warn">Not running</span> The bridge on this PC is not answering. Start it, then try again.</p></section>';
+    h += '<div class="head-actions"><span class="badge badge-good">Connected</span><button class="btn btn-sm btn-ghost" data-action="bridge-refresh">Check now</button><button class="btn btn-sm btn-ghost" data-action="bridge-unpair">Unpair</button></div></div>';
+    const mine = [], other = [];
+    bridge.sessions.forEach(function (sess) {
+      const m = L.matchBridgeSession(S.state, sess);
+      if (!m.patient) other.push({ s: sess, m: m });
+      else if (m.patient.id === p.id) mine.push({ s: sess, m: m });
+    });
+    const row = function (x, assign) {
+      return '<li><div class="row"><div><strong>' + esc(L.FITTING_KINDS[x.s.kind] || 'Fitting') + '</strong> · ' + esc(L.formatDate(x.s.at, { day: 'numeric', month: 'short' })) + (x.s.software ? ' · ' + esc(x.s.software) : '') +
+        '<div class="small">' + sessionLine(x.s) + '</div>' + (assign ? '<div class="small muted">Patient number in the fitting software: ' + esc(x.s.patient.number || 'none') + (x.s.patient.name ? ' (' + esc(x.s.patient.name) + ')' : '') + '</div>' : '') +
+        (x.m.already ? '<div class="small"><span class="badge badge-muted">Already imported</span></div>' : '') + '</div>' +
+        '<div class="head-actions"><button class="btn btn-sm btn-primary" data-action="bridge-import" data-id="' + esc(x.s.id) + '" data-patient="' + p.id + '">' + (assign ? 'Import for ' + esc(p.caseCode) : 'Import') + '</button>' +
+        '<button class="btn btn-sm btn-ghost" data-action="bridge-dismiss" data-id="' + esc(x.s.id) + '">Dismiss</button></div></div></li>';
+    };
+    h += mine.length ? '<ul class="list flat">' + mine.map(function (x) { return row(x, false); }).join('') + '</ul>' : '<p class="small muted">No new sessions for ' + esc(p.caseCode) + '. Enter <strong>' + esc(p.caseCode) + '</strong> as the patient number in the fitting software so sessions match automatically.</p>';
+    if (other.length) h += '<details><summary class="small">' + other.length + ' session' + (other.length === 1 ? '' : 's') + ' not matched to any patient</summary><ul class="list flat">' + other.map(function (x) { return row(x, true); }).join('') + '</ul></details>';
+    return h + '</section>';
+  }
+  /* Import one bridge session into a patient: devices matched by serial (or added), one fitting per device. */
+  function importBridgeSession(sessId, pid) {
+    const sess = bridge.sessions.find(function (x) { return x.id === sessId; });
+    const p = S.patient(pid);
+    if (!sess || !p) return;
+    const m = L.matchBridgeSession(S.state, Object.assign({}, sess, { patient: { number: p.caseCode } }));
+    let added = 0;
+    m.devices.forEach(function (x) {
+      const inc = x.incoming;
+      const d = x.existing || S.upsert('devices', { id: L.uid('dev'), patientId: p.id, type: inc.type || 'hearing-aid', side: inc.side || '', maker: inc.maker || '', model: inc.model || '', serial: inc.serial || '',
+        firmware: inc.firmware || '', fittedAt: sess.at, warrantyTo: '', programs: inc.programs || [], status: 'active', notes: '', deptId: me().deptId || '' });
+      if (x.existing) { d.firmware = inc.firmware || d.firmware; if ((inc.programs || []).length) d.programs = inc.programs; S.upsert('devices', d); } else added++;
+      S.upsert('fittings', { id: L.uid('fit'), deviceId: d.id, patientId: p.id, at: sess.at, kind: (inc.electrodes || []).length ? 'mapping' : sess.kind || 'fine-tune', by: me().id,
+        notes: [sess.software, sess.notes].filter(Boolean).join(' – '), data: (inc.electrodes || []).length ? { electrodes: inc.electrodes } : {}, source: 'bridge', bridgeRef: sess.id });
+    });
+    S.audit('Imported fitting session from the fitting PC', p.id, sess.devices.length + ' device(s)');
+    bridgeCall('POST', '/ack', { id: sess.id }).catch(function () { /* stays in the bridge queue; already marked imported here */ });
+    bridge.sessions = bridge.sessions.filter(function (x) { return x.id !== sess.id; });
+    toast('Imported' + (added ? ' – ' + added + ' new device' + (added === 1 ? '' : 's') : ''));
+    render();
+  }
+  Object.assign(ACTIONS, {
+    'edit-device': function (el) { deviceForm(el.dataset.id, el.dataset.patient); },
+    'new-fitting': function (el) { fittingForm(el.dataset.device); },
+    'bridge-refresh': function () { refreshBridge(); },
+    'bridge-unpair': function () { try { localStorage.removeItem(BRIDGE_KEY); } catch (e) { /* storage blocked */ } if (bridgeEvents) { bridgeEvents.close(); bridgeEvents = null; } bridge = { state: 'unpaired', sessions: [] }; render(); },
+    'bridge-import': function (el) { importBridgeSession(el.dataset.id, el.dataset.patient); },
+    'bridge-dismiss': function (el) {
+      bridgeCall('POST', '/ack', { id: el.dataset.id }).then(function () { bridge.sessions = bridge.sessions.filter(function (x) { return x.id !== el.dataset.id; }); render(); }, function (e) { toast(e.message); });
+    }
+  });
+  document.addEventListener('submit', function (ev) {
+    if (ev.target.id !== 'bridge-pair') return;
+    ev.preventDefault();
+    const code = ev.target.querySelector('[name=code]').value.trim();
+    bridgeCall('POST', '/pair', { code: code }, true).then(function (j) {
+      try { localStorage.setItem(BRIDGE_KEY, JSON.stringify({ token: j.token, host: j.host, at: new Date().toISOString() })); } catch (e) { /* storage blocked */ }
+      S.audit('Paired with the fitting PC bridge', null, j.host || '');
+      toast('Paired with ' + (j.host || 'the fitting PC'));
+      refreshBridge();
+    }, function (e) { toast(e.status ? e.message : 'The bridge is not running on this PC.'); });
   });
 
   /* ---------- router ---------- */

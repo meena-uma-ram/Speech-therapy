@@ -8,8 +8,10 @@
     "server": "node server/server.js",
     "server:demo": "node server/server.js --demo --data ./clinic-data-demo",
     "build": "node scripts/build-single.js",
-    "test": "node --test tests/logic.test.js tests/sync.test.js tests/consent.test.js tests/store.test.js tests/mailer.test.js tests/server.test.js tests/departments.test.js",
-    "test:db": "sh supabase/tests/run-local.sh"
+    "test": "node --test tests/logic.test.js tests/sync.test.js tests/consent.test.js tests/store.test.js tests/mailer.test.js tests/server.test.js tests/departments.test.js tests/bridge.test.js",
+    "test:db": "sh supabase/tests/run-local.sh",
+    "bridge": "node bridge/bridge.js",
+    "bridge:mock": "node bridge/bridge.js --mock --mock-every 60"
   },
   "license": "SEE LICENSE IN NOTICE",
   "author": "Meenakshi Ramesh",

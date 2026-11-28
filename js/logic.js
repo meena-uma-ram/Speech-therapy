@@ -627,6 +627,49 @@
     return '';
   }
 
+  /* ---------- hearing devices ---------- */
+  const DEVICE_TYPES = { 'hearing-aid': 'Hearing aid', ci: 'Cochlear implant', abi: 'Auditory brainstem implant', 'bone-anchored': 'Bone-anchored / bone conduction', 'remote-mic': 'Remote microphone' };
+  const MAKERS = {
+    'hearing-aid': ['Phonak', 'Oticon', 'Signia', 'ReSound', 'Widex', 'Starkey', 'Bernafon', 'Unitron', 'Rexton', 'Other'],
+    ci: ['Cochlear', 'MED-EL', 'Advanced Bionics', 'Oticon Medical', 'Other'],
+    abi: ['Cochlear', 'MED-EL', 'Other'],
+    'bone-anchored': ['Cochlear', 'Oticon Medical', 'MED-EL', 'Other'],
+    'remote-mic': ['Phonak', 'Oticon', 'Cochlear', 'Other']
+  };
+  const FITTING_KINDS = { fit: 'First fit', 'fine-tune': 'Fine-tuning', rem: 'Real-ear verification', activation: 'Switch-on (activation)', mapping: 'Mapping', check: 'Device check', repair: 'Repair / replacement' };
+  /* Electrode count on the array, for the mapping table (CI and ABI). */
+  function electrodeCount(device) {
+    if (!device || (device.type !== 'ci' && device.type !== 'abi')) return 0;
+    if (device.type === 'abi') return device.maker === 'MED-EL' ? 12 : 21;
+    return { Cochlear: 22, 'MED-EL': 12, 'Advanced Bionics': 16, 'Oticon Medical': 20 }[device.maker] || 22;
+  }
+  /* Devices due a check: warranty ending within 60 days, or no fitting/check for 6 months. */
+  function deviceAlerts(device, fittings, today) {
+    today = today || todayISO();
+    const out = [];
+    if (device.status && device.status !== 'active') return out;
+    if (device.warrantyTo && device.warrantyTo >= today && device.warrantyTo <= addDays(today, 60)) out.push('Warranty ends ' + device.warrantyTo);
+    if (device.warrantyTo && device.warrantyTo < today) out.push('Out of warranty');
+    const last = (fittings || []).filter(function (f) { return f.deviceId === device.id; }).map(function (f) { return f.at; }).sort().pop() || device.fittedAt;
+    if (last && last < addDays(today, -183)) out.push('No review for 6 months');
+    return out;
+  }
+
+  /*
+   * A fitting session from the fitting PC bridge, matched to a patient and device. The bridge reports the patient's
+   * number as the fitting software holds it (TJS case code, entered as the Noah patient number) and each device's serial.
+   */
+  function matchBridgeSession(state, sess) {
+    const ref = String((sess.patient || {}).number || '').trim().toUpperCase();
+    const p = ref && (state.patients || []).find(function (x) { return String(x.caseCode || '').toUpperCase() === ref; });
+    const devices = (sess.devices || []).map(function (d) {
+      const serial = String(d.serial || '').trim();
+      const existing = p && serial && (state.devices || []).find(function (x) { return x.patientId === p.id && x.serial === serial; });
+      return { incoming: d, existing: existing || null };
+    });
+    return { patient: p || null, devices: devices, already: (state.fittings || []).some(function (f) { return f.bridgeRef && f.bridgeRef === sess.id; }) };
+  }
+
   /* Can this patient be allotted to this clinician? */
   function canAllot(p, assignee) {
     if (!assignee) return { ok: false, reason: 'Choose who will take the case.' };
@@ -1088,7 +1131,8 @@
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
     admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
-    hearingGrade: hearingGrade, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
+    hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
+    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
