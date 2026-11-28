@@ -329,6 +329,165 @@
     return out;
   }
 
+  /* ---------- pathways between departments ----------
+   * Pure functions on a state object. Each returns { ..., notes: [{ to: [userIds], subject, body, link, kind, patientId }] }
+   * so the caller decides how to deliver the messages. A patient reaches a department from the front desk (intake),
+   * by referral from another department, or by coming to it directly; a department head accepts or declines referrals.
+   */
+  const OPEN_EPISODE = ['referred', 'waiting', 'active'];
+
+  function openEpisodeIn(state, pid, deptId) {
+    return (state.episodes || []).find(function (e) { return e.patientId === pid && e.deptId === deptId && OPEN_EPISODE.indexOf(e.status) >= 0; }) || null;
+  }
+
+  /* Who hears about a department's referrals: its heads, or the organisation lead if it has none. */
+  function headsOf(state, deptId) {
+    const heads = (state.users || []).filter(function (u) { return u.role === 'supervisor' && u.deptId === deptId; });
+    return (heads.length ? heads : (state.users || []).filter(isOrgLead)).map(function (u) { return u.id; });
+  }
+
+  /* People a department head can allot an episode to. */
+  function deptClinicians(state, deptId) {
+    return (state.users || []).filter(function (u) { return u.deptId === deptId && ['therapist', 'student', 'diagnostician'].indexOf(u.role) >= 0; });
+  }
+
+  /*
+   * The speech departments keep their own queues (diagnostics waits on p.status; therapy allotment on a pending referral),
+   * so a patient arriving there is put into those queues too.
+   */
+  function enterSpeechQueues(state, p, d, ep, by, priority, reason) {
+    if (!d || !p) return;
+    if (d.discipline === 'slp-dx') {
+      if (p.status !== 'active') p.status = 'waiting';
+    } else if (d.discipline === 'slp') {
+      if (p.status !== 'active') p.status = 'referred';
+      if (!(state.referrals || []).some(function (r) { return r.patientId === p.id && r.status === 'pending' && !r.toDeptId; })) {
+        state.referrals.push({ id: uid('ref'), patientId: p.id, fromId: by || '', at: todayISO(), priority: priority || 'Routine',
+          notes: reason || '', status: 'pending', episodeId: ep.id });
+      }
+    }
+  }
+
+  /* Open an episode ready for allotment (intake, direct, or an accepted referral). */
+  function admitToDept(state, a, by) {
+    const p = (state.patients || []).find(function (x) { return x.id === a.patientId; });
+    const d = deptOf(state.departments, a.deptId);
+    if (!p) return { error: 'Patient not found.' };
+    if (!d || d.active === false) return { error: 'Choose an active department.' };
+    let ep = openEpisodeIn(state, p.id, d.id);
+    if (ep && ep.status !== 'referred') return { error: 'Already open in ' + d.name + '.' };
+    if (!ep) {
+      ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: 'waiting', assignedTo: '', source: a.source || 'direct',
+        referralId: a.referralId || '', priority: a.priority || 'Routine', reason: a.reason || '', openedAt: todayISO(), closedAt: '' };
+      state.episodes.push(ep);
+    } else ep.status = 'waiting';
+    enterSpeechQueues(state, p, d, ep, by && by.id, a.priority, a.reason);
+    const notes = [];
+    if (a.source === 'intake') {
+      notes.push({ to: headsOf(state, d.id), kind: 'referral', patientId: p.id, link: '#/dept?dept=' + d.id + '&tab=allot',
+        subject: 'New patient from the front desk – ' + (p.caseCode || ''), body: [d.name, a.priority, a.reason].filter(Boolean).join(' · ') });
+    }
+    return { episode: ep, notes: notes };
+  }
+
+  /* Refer a patient to another department. The receiving head accepts or declines. */
+  function referToDept(state, a, by) {
+    const p = (state.patients || []).find(function (x) { return x.id === a.patientId; });
+    const d = deptOf(state.departments, a.toDeptId);
+    if (!p) return { error: 'Patient not found.' };
+    if (!d || d.active === false) return { error: 'Choose an active department.' };
+    if (openEpisodeIn(state, p.id, d.id)) return { error: p.caseCode + ' is already with ' + d.name + '.' };
+    if (!String(a.reason || '').trim()) return { error: 'Say why you are referring.' };
+    const ref = { id: uid('ref'), patientId: p.id, fromId: by ? by.id : '', fromDeptId: a.fromDeptId != null ? a.fromDeptId : (by && by.deptId) || '',
+      toDeptId: d.id, source: 'referral', reason: String(a.reason).trim(), priority: a.priority || 'Routine', status: 'pending', at: todayISO(),
+      shareDocs: a.shareDocs || [] };
+    state.referrals.push(ref);
+    const ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: 'referred', assignedTo: '', source: 'referral', referralId: ref.id,
+      priority: ref.priority, reason: ref.reason, openedAt: todayISO(), closedAt: '' };
+    state.episodes.push(ep);
+    const from = deptOf(state.departments, ref.fromDeptId);
+    return { referral: ref, episode: ep, notes: [{ to: headsOf(state, d.id), kind: 'referral', patientId: p.id, link: '#/dept?dept=' + d.id + '&tab=in',
+      subject: 'Referral (' + ref.priority + ') to ' + d.name + ' – ' + (p.caseCode || ''),
+      body: 'From ' + (by ? by.name : '') + (from ? ', ' + from.name : '') + '.\n' + ref.reason }] };
+  }
+
+  function respondToReferral(state, refId, accept, note, by) {
+    const ref = (state.referrals || []).find(function (r) { return r.id === refId; });
+    if (!ref || !ref.toDeptId) return { error: 'Referral not found.' };
+    if (ref.status !== 'pending') return { error: 'This referral has already been answered.' };
+    if (!accept && !String(note || '').trim()) return { error: 'Give a reason for declining.' };
+    const p = (state.patients || []).find(function (x) { return x.id === ref.patientId; }) || {};
+    const d = deptOf(state.departments, ref.toDeptId) || { name: '' };
+    ref.status = accept ? 'accepted' : 'declined';
+    ref.respondedBy = by ? by.id : ''; ref.respondedAt = todayISO(); ref.response = String(note || '').trim();
+    const ep = (state.episodes || []).find(function (e) { return e.referralId === ref.id; });
+    let out = { referral: ref, episode: ep, notes: [] };
+    if (accept) {
+      const r = admitToDept(state, { patientId: ref.patientId, deptId: ref.toDeptId, source: 'referral', referralId: ref.id, priority: ref.priority, reason: ref.reason }, by);
+      if (r.error) { ref.status = 'pending'; return r; }
+      out.episode = r.episode;
+    } else if (ep) { ep.status = 'declined'; ep.closedAt = todayISO(); }
+    if (ref.fromId) out.notes.push({ to: [ref.fromId], kind: 'referral', patientId: ref.patientId, link: '#/patients/' + ref.patientId,
+      subject: d.name + (accept ? ' accepted' : ' declined') + ' your referral – ' + (p.caseCode || ''), body: ref.response || '' });
+    return out;
+  }
+
+  function allotEpisode(state, epId, assignee, by) {
+    const ep = (state.episodes || []).find(function (e) { return e.id === epId; });
+    if (!ep) return { error: 'Not found.' };
+    if (!assignee) return { error: 'Choose who will take the patient.' };
+    if (assignee.deptId !== ep.deptId) return { error: assignee.name + ' is not in this department.' };
+    const p = (state.patients || []).find(function (x) { return x.id === ep.patientId; }) || {};
+    const c = p.consent || {};
+    if (assignee.role === 'student' && !c.students) return { error: 'No consent for student clinicians.' };
+    ep.status = 'active'; ep.assignedTo = assignee.id; ep.allottedBy = by ? by.id : ''; ep.allottedAt = todayISO();
+    const d = deptOf(state.departments, ep.deptId) || { name: '' };
+    return { episode: ep, notes: assignee.id === (by && by.id) ? [] : [{ to: [assignee.id], kind: 'allotted', patientId: p.id, link: '#/patients/' + p.id,
+      subject: 'New patient – ' + (p.caseCode || '') + ' (' + d.name + ')', body: ep.reason || '' }] };
+  }
+
+  function closeEpisode(state, epId) {
+    const ep = (state.episodes || []).find(function (e) { return e.id === epId; });
+    if (!ep) return { error: 'Not found.' };
+    if (ep.status === 'discharged') { ep.status = ep.assignedTo ? 'active' : 'waiting'; ep.closedAt = ''; }
+    else { ep.status = 'discharged'; ep.closedAt = todayISO(); }
+    return { episode: ep, notes: [] };
+  }
+
+  /*
+   * Keep the speech departments' episodes in step with the patient's speech status (p.status / p.assignedTo), which the
+   * diagnostics and therapy screens still drive. Call after those screens change a patient. Returns the episodes touched.
+   */
+  function mirrorSpeech(state, p) {
+    if (!p || p.status === 'registered') return [];
+    const pick = function (disc, fallback) {
+      return (state.departments || []).find(function (d) { return d.discipline === disc && d.active !== false; }) || deptOf(state.departments, fallback);
+    };
+    const dx = pick('slp-dx', 'dep_dx'), slt = pick('slp', 'dep_slt');
+    const touched = [];
+    const open = function (d, status, assignedTo) {
+      if (!d) return;
+      let ep = openEpisodeIn(state, p.id, d.id);
+      if (!ep && status === 'discharged') return;
+      if (!ep) {
+        ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: status, assignedTo: assignedTo || '', source: 'referral', referralId: '',
+          priority: 'Routine', reason: '', openedAt: todayISO(), closedAt: '' };
+        state.episodes.push(ep);
+      } else {
+        ep.status = status;
+        if (assignedTo !== undefined) ep.assignedTo = assignedTo;
+      }
+      if (status === 'discharged') ep.closedAt = todayISO();
+      touched.push(ep);
+    };
+    if (p.status === 'waiting') open(dx, 'active', p.assessedBy || '');
+    else open(dx, 'discharged');
+    if (p.status === 'referred') open(slt, 'waiting', '');
+    else if (p.status === 'active') open(slt, p.assignedTo ? 'active' : 'waiting', p.assignedTo || '');
+    else if (p.status === 'discharged') open(slt, 'discharged');
+    return touched;
+  }
+
   /* Can this patient be allotted to this clinician? */
   function canAllot(p, assignee) {
     if (!assignee) return { ok: false, reason: 'Choose who will take the case.' };
@@ -644,7 +803,7 @@
 
   /* ---------- per-patient backup bundles (for crypto-shredding) ---------- */
 
-  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters'];
+  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings'];
 
   /*
    * Split app data into what is shared (people, materials, settings, receipts) and one bundle per patient,
@@ -787,7 +946,8 @@
     CONDITIONS: CONDITIONS, conditionFamily: conditionFamily, ageGroup: ageGroup, caseLabel: caseLabel,
     ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
     EPISODE_SOURCE: EPISODE_SOURCE, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
-    isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
+    isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
+    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,

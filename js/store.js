@@ -673,6 +673,21 @@
     save();
   }
 
+  /* ---------- departments ---------- */
+
+  /* Run one of the pathway steps in logic.js (admitToDept, referToDept, respondToReferral, allotEpisode, closeEpisode) and deliver its messages. */
+  function pathway(name) {
+    const u = currentUser();
+    const r = L[name].apply(null, [state].concat(Array.prototype.slice.call(arguments, 1), [u]));
+    if (r.error) return r;
+    (r.notes || []).forEach(function (n) {
+      const to = (n.to || []).filter(function (id) { return id && id !== (u && u.id); });
+      if (to.length) send(to, { kind: n.kind, patientId: n.patientId, link: n.link, subject: n.subject, body: n.body });
+    });
+    save();
+    return r;
+  }
+
   /* ---------- records ---------- */
 
   function byId(list) {
@@ -695,7 +710,7 @@
     state[collection] = state[collection].filter(function (x) { return x.id !== id; });
     if (collection === 'patients') {
       // Erasure covers every record linked to the person, including messages and consent records about them.
-      ['messages', 'reminders', 'goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'consents', 'attachments', 'letters'].forEach(function (k) {
+      ['messages', 'reminders', 'goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings'].forEach(function (k) {
         state[k] = state[k].filter(function (x) { return x.patientId !== id; });
       });
       // The access log keeps a pseudonymised trail (case code only), so what happened stays accountable after erasure.
@@ -1255,6 +1270,11 @@
     save: save,
     byId: byId,
     upsert: upsert,
+    pathway: pathway,
+    mirrorSpeech: function (p) { L.mirrorSpeech(state, p); },
+    dept: function (id) { return L.deptOf(state.departments, id); },
+    departments: function (all) { return state.departments.filter(function (d) { return all || d.active !== false; }); },
+    episodesFor: function (pid) { return state.episodes.filter(function (e) { return e.patientId === pid; }); },
     remove: remove,
     audit: audit,
     currentUser: currentUser,
@@ -1274,7 +1294,7 @@
     latestAssessment: function (pid) {
       return state.assessments.filter(function (a) { return a.patientId === pid; }).sort(function (a, b) { return b.date.localeCompare(a.date); })[0];
     },
-    referralFor: function (pid) { return state.referrals.filter(function (r) { return r.patientId === pid; }).slice(-1)[0]; },
+    referralFor: function (pid) { return state.referrals.filter(function (r) { return r.patientId === pid && !r.toDeptId; }).slice(-1)[0]; },
     appointment: function (id) { return state.appointments.find(function (a) { return a.id === id; }); },
     logForAppointment: function (apptId) { return state.logs.find(function (l) { return l.appointmentId === apptId; }); },
     logsForPatient: function (pid) { return state.logs.filter(function (l) { return l.patientId === pid; }); },

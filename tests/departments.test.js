@@ -97,3 +97,79 @@ test('a department head sees only patients their department holds or was asked t
   assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_x', v: { id: 'u_x' } }, s), /supervisor/);
   assert.strictEqual(Sync.checkWrite(s.users[0], { c: 'departments', id: 'd9', v: { id: 'd9' } }, s), '');
 });
+
+function withPatient(status) {
+  const s = clinic();
+  s.departments.push({ id: 'dep_ot', name: 'Occupational therapy', discipline: 'ot', active: true });
+  s.users.push({ id: 'u_ot', name: 'Ola', role: 'therapist', deptId: 'dep_ot' }, { id: 'u_stuaud', name: 'Stu', role: 'student', deptId: 'dep_aud' });
+  s.patients.push({ id: 'p9', name: 'Zoe', caseCode: 'SLT-26-009', status: status || 'registered', consent: { therapy: true } });
+  s.messages = [];
+  return s;
+}
+
+test('front desk intake: the patient waits in the department and its head is told', () => {
+  const s = withPatient();
+  const desk = s.users.find((u) => u.id === 'u_desk');
+  const r = L.admitToDept(s, { patientId: 'p9', deptId: 'dep_aud', source: 'intake', priority: 'Soon', reason: 'Failed screening' }, desk);
+  assert.strictEqual(r.episode.status, 'waiting');
+  assert.deepStrictEqual(r.notes[0].to, ['u_audhead']);
+  assert.match(L.admitToDept(s, { patientId: 'p9', deptId: 'dep_aud', source: 'intake' }, desk).error, /Already open/);
+  // The head allots within the department only, and never to a student without consent.
+  const head = s.users.find((u) => u.id === 'u_audhead');
+  assert.match(L.allotEpisode(s, r.episode.id, s.users.find((u) => u.id === 'u_ot'), head).error, /not in this department/);
+  assert.match(L.allotEpisode(s, r.episode.id, s.users.find((u) => u.id === 'u_stuaud'), head).error, /consent/);
+  const a = L.allotEpisode(s, r.episode.id, s.users.find((u) => u.id === 'u_aud'), head);
+  assert.strictEqual(a.episode.status, 'active');
+  assert.deepStrictEqual(a.notes[0].to, ['u_aud']);
+  assert.strictEqual(L.closeEpisode(s, r.episode.id).episode.status, 'discharged');
+  assert.strictEqual(L.closeEpisode(s, r.episode.id).episode.status, 'active');
+});
+
+test('referral between departments: accept opens the episode, decline needs a reason and closes it', () => {
+  const s = withPatient();
+  const aud = s.users.find((u) => u.id === 'u_aud');
+  assert.match(L.referToDept(s, { patientId: 'p9', toDeptId: 'dep_ot', reason: ' ' }, aud).error, /why/);
+  const r = L.referToDept(s, { patientId: 'p9', toDeptId: 'dep_ot', reason: 'Fine motor', priority: 'Routine' }, aud);
+  assert.strictEqual(r.referral.fromDeptId, 'dep_aud');
+  assert.strictEqual(r.episode.status, 'referred');
+  // No head in OT: the organisation lead hears about it.
+  assert.deepStrictEqual(r.notes[0].to, ['u_lead']);
+  assert.match(L.referToDept(s, { patientId: 'p9', toDeptId: 'dep_ot', reason: 'again' }, aud).error, /already/);
+  const lead = s.users[0];
+  const ok = L.respondToReferral(s, r.referral.id, true, '', lead);
+  assert.strictEqual(ok.episode.status, 'waiting');
+  assert.strictEqual(ok.episode.id, r.episode.id);
+  assert.deepStrictEqual(ok.notes[0].to, ['u_aud']);
+  assert.match(L.respondToReferral(s, r.referral.id, false, 'x', lead).error, /already/);
+
+  const r2 = L.referToDept(s, { patientId: 'p1', toDeptId: 'dep_ot', reason: 'Handwriting' }, s.users.find((u) => u.id === 'u_ther'));
+  assert.match(L.respondToReferral(s, r2.referral.id, false, '', lead).error, /reason/);
+  const no = L.respondToReferral(s, r2.referral.id, false, 'Not our scope', lead);
+  assert.strictEqual(no.referral.status, 'declined');
+  assert.strictEqual(no.episode.status, 'declined');
+});
+
+test('arriving in a speech department joins its own queues; speech screens keep episodes in step', () => {
+  const s = withPatient();
+  const aud = s.users.find((u) => u.id === 'u_aud');
+  const r = L.referToDept(s, { patientId: 'p9', toDeptId: 'dep_slt', reason: 'Speech delay with hearing loss' }, aud);
+  L.respondToReferral(s, r.referral.id, true, '', s.users[0]);
+  const p = s.patients.find((x) => x.id === 'p9');
+  assert.strictEqual(p.status, 'referred');
+  const legacy = s.referrals.filter((x) => x.patientId === 'p9' && !x.toDeptId && x.status === 'pending');
+  assert.strictEqual(legacy.length, 1, 'shows on the speech "To allot" list');
+  // Allotted on the Cases page:
+  p.status = 'active'; p.assignedTo = 'u_ther';
+  L.mirrorSpeech(s, p);
+  const slt = s.episodes.filter((e) => e.patientId === 'p9' && e.deptId === 'dep_slt');
+  assert.strictEqual(slt.length, 1);
+  assert.strictEqual(slt[0].status, 'active');
+  assert.strictEqual(slt[0].assignedTo, 'u_ther');
+  p.status = 'discharged';
+  L.mirrorSpeech(s, p);
+  assert.strictEqual(slt[0].status, 'discharged');
+  // Intake straight to diagnostics puts the patient on the waiting list.
+  s.patients.push({ id: 'p10', name: 'New', status: 'registered' });
+  L.admitToDept(s, { patientId: 'p10', deptId: 'dep_dx', source: 'intake' }, s.users[1]);
+  assert.strictEqual(s.patients.find((x) => x.id === 'p10').status, 'waiting');
+});
