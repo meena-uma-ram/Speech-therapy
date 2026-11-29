@@ -1863,15 +1863,17 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     const a = c.assessment || {}, p = c.patient || {};
     const when = a.date ? formatDate(a.date, { day: 'numeric', month: 'long', year: 'numeric' }) : 'recently';
     const outcome = [a.diagnosis, a.severity ? '(' + a.severity.toLowerCase() + ')' : ''].filter(Boolean).join(' ');
-    const next = c.referred ? 'We have referred ' + (kind === 'family-report' ? firstNameOf(p.name) : 'them') + ' to our therapy team, who will contact ' + (kind === 'family-report' ? 'you' : 'the family') + ' to arrange sessions.'
-      : c.closed ? 'No therapy is needed at present.' : 'We will be in touch about the next steps.';
+    const team = c.nextDept ? 'our ' + c.nextDept + ' team' : 'the right team';
+    const next = c.referred ? 'We have referred ' + (kind === 'family-report' ? firstNameOf(p.name) : 'them') + ' to ' + team + ', who will contact ' + (kind === 'family-report' ? 'you' : 'the family') + ' to arrange sessions.'
+      : c.closed ? 'No further treatment is needed at present.' : 'We will be in touch about the next steps.';
+    const what = c.dept ? 'an assessment in ' + c.dept : 'a speech and language assessment';
     const sign = ['', 'With best wishes,', c.assessor, c.clinic].filter(function (x, i) { return i < 2 || x; }).join('\n');
     if (kind === 'family-report') {
       const greet = p.guardian ? 'Dear ' + String(p.guardian).replace(/^.*?:\s*/, '') : 'Dear ' + (p.name || '');
       return {
         subject: 'Your assessment summary from ' + (c.clinic || 'the clinic'),
         body: [greet + ',', '',
-          'Thank you for ' + (p.guardian ? 'bringing ' + firstNameOf(p.name) : 'coming') + ' for a speech and language assessment on ' + when + '. Here is a short summary.', '',
+          'Thank you for ' + (p.guardian ? 'bringing ' + firstNameOf(p.name) : 'coming') + ' for ' + what + ' on ' + when + '. Here is a short summary.', '',
           a.tests ? 'What we did: ' + a.tests : '', a.findings ? 'What we found: ' + a.findings : '', outcome ? 'Outcome: ' + outcome : '',
           a.recommendations ? 'What we recommend: ' + a.recommendations + (a.frequency ? ' (' + a.frequency + ')' : '') : '', '', next, '',
           'Please reply or call us if you have any questions.', sign].filter(function (x, i, arr) { return x !== '' || arr[i - 1] !== ''; }).join('\n')
@@ -1881,7 +1883,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       return {
         subject: 'Thank you for your referral – ' + (p.caseCode || ''),
         body: ['Dear ' + (c.referrerName || 'colleague') + ',', '',
-          'Thank you for referring ' + initials(p.name) + ' (our case ' + (p.caseCode || '') + ') to ' + (c.clinic || 'us') + '. We assessed them on ' + when + '.', '',
+          'Thank you for referring ' + initials(p.name) + ' (our case ' + (p.caseCode || '') + ') to ' + (c.dept ? 'our ' + c.dept + ' department at ' : '') + (c.clinic || 'us') + '. We assessed them on ' + when + '.', '',
           outcome ? 'Outcome: ' + outcome : '', a.recommendations ? 'Plan: ' + a.recommendations + (a.frequency ? ' (' + a.frequency + ')' : '') : '', '', next, '',
           'Thank you again for thinking of us. Please contact us if you would like to discuss the case.', sign].filter(function (x, i, arr) { return x !== '' || arr[i - 1] !== ''; }).join('\n')
       };
@@ -2841,6 +2843,29 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   };
 
   const STATUS_LABEL = { approved: 'Approved', draft: 'Draft: clinical and legal wording to be reviewed', 'draft-translation': 'Draft translation: not yet checked by a qualified translator' };
+
+  /*
+   * Version 1.1 (December 2026): the same purposes, worded for every department rather than speech therapy alone.
+   * Only the English text is new; the other languages carry the 1.0 translation until a translator updates them,
+   * so they stay marked as draft translations. A wording change, not a new purpose, so nobody is asked again.
+   */
+  (function () {
+    const base = NOTICES.versions['1.0'].languages;
+    const en = JSON.parse(JSON.stringify(base.en));
+    en.status = 'draft';
+    en.intro = '{clinic} provides assessment and treatment in {services}. Before we start, we ask what you agree to. You can say yes to some things and no to others. Saying no to the optional uses below does not change your care.';
+    en.clinicalHead = 'Consent to assessment and treatment';
+    en.purposes.treatment = { label: 'Assessment and treatment', text: 'A qualified clinician in the department you were referred to assesses and treats the patient. They will explain each step, and you can ask questions or stop at any time.',
+      simple: 'A clinician will check and help. They explain each step. You can stop any time.' };
+    en.purposes.records.text = en.purposes.records.text.replace('after therapy ends', 'after care ends');
+    en.purposes.records.simple = 'We write notes about your care. Only the people caring for you see them.';
+    en.purposes.students = { label: 'Student clinicians, supervised', text: 'Students in the department may assess or treat the patient under the supervision of a qualified clinician, and see the notes they need for that.',
+      simple: 'Students may help, with a qualified clinician watching.' };
+    const langs = {};
+    Object.keys(base).forEach(function (k) { langs[k] = k === 'en' ? en : Object.assign({}, base[k], { status: 'draft-translation' }); });
+    NOTICES.versions['1.1'] = { effective: '2026-12-01', languages: langs };
+    NOTICES.current = '1.1';
+  })();
 
   function fill(str, vars) { return String(str || '').replace(/\{(\w+)\}/g, function (m, k) { return vars && vars[k] != null ? vars[k] : m; }); }
 
@@ -7401,7 +7426,11 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
 
   function noticeVars() {
     const set = S.state.settings;
-    return { clinic: set.messaging.clinicName || 'Our clinic', years: set.retentionYears, contact: set.privacyContact || set.messaging.clinicName || 'the clinic', authority: region().authority };
+    // The clinic's departments, e.g. "speech and language therapy, audiology and occupational therapy".
+    const kinds = S.departments().map(function (d) { return d.discipline === 'medical' && L.SPECIALTIES[d.specialty] ? L.SPECIALTIES[d.specialty].label.toLowerCase() : (L.DISCIPLINES[d.discipline] || {}).label.toLowerCase().replace('speech & language diagnostics', 'speech and language therapy').replace('speech & language therapy', 'speech and language therapy'); })
+      .filter(function (x, i, arr) { return x && arr.indexOf(x) === i; });
+    const services = kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' + kinds[kinds.length - 1] : kinds[0] || 'speech and language therapy';
+    return { clinic: set.messaging.clinicName || 'Our clinic', years: set.retentionYears, contact: set.privacyContact || set.messaging.clinicName || 'the clinic', authority: region().authority, services: services };
   }
   function canRecordConsent(p) { const u = me(); return canSee(p) && u.role !== 'student'; }
   function consentStatus(p) { return C.current(S.state.consents, p.id); }
@@ -8035,6 +8064,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     const kind = old ? old.kind : opts.kind || 'other';
     const r = a && S.state.referrals.find(function (x) { return x.assessmentId === a.id; });
     const draft = old || L.letterDraft(kind, { clinic: S.state.settings.messaging.clinicName, assessor: a ? userName(a.assessorId) : me().name, patient: p, assessment: a,
+      dept: a && a.deptId ? deptName(a.deptId) : '', nextDept: a && !a.deptId ? deptName((S.departments().find(function (d) { return d.discipline === 'slp'; }) || {}).id) : '',
       referrerName: a && a.referrerName, referred: !!r, closed: p.status === 'discharged' });
     const to = old ? old.to : kind === 'family-report' ? emailOf(p.contact) : kind === 'referrer-thanks' ? (a && a.referrerEmail) || '' : '';
     const needs = kind === 'family-report' ? (p.consent && p.consent.shareReports ? '' : 'No consent to send reports to the family. Record it first (Details & consent).')

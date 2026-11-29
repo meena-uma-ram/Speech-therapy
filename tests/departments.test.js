@@ -344,3 +344,17 @@ test('a request for a new patient: supervisor accepts, front desk registers, the
   const bt = L.referToDept(s, { patientId: 'p9', toDeptId: 'dep_pt', reason: 'Gross motor assessment' }, { id: 'u_btx', name: 'Farah', role: 'therapist', deptId: 'dep_aud' });
   assert.strictEqual(bt.referral.origin.kind, 'department');
 });
+
+test('wording works for every department: notice v1.1 and letters name the department', () => {
+  const C = require('../js/consent.js');
+  const n = C.notice('en', null, { clinic: 'Bright Steps', services: 'audiology and occupational therapy' });
+  assert.strictEqual(n.version, '1.1');
+  assert.match(n.intro, /assessment and treatment in audiology and occupational therapy/);
+  assert.doesNotMatch(n.purposes.treatment.text, /speech/i);
+  assert.strictEqual(C.notice('ta').status, 'draft-translation', 'translations stay drafts until a translator updates them');
+  assert.match(C.notice('en', '1.0').intro, /speech and language/, 'old consents keep the text they were given under');
+  const d = L.letterDraft('family-report', { clinic: 'Bright Steps', patient: { name: 'Ira Sen', guardian: 'Mrs. Sen' }, assessment: { date: '2026-11-20' }, dept: 'Audiology', closed: true });
+  assert.match(d.body, /an assessment in Audiology/);
+  assert.match(d.body, /No further treatment/);
+  assert.doesNotMatch(d.body, /therapy team|speech and language/);
+});

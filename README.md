@@ -26,7 +26,9 @@ The **Department** page gives a head referrals in, the list to allot, the patien
 
 Every department works the same way, with the same Department page tabs: Referrals in, Waiting list, To allot, Caseload, Assessed, Students' work, Reschedules, Letters to send, Consent to ask again and Referred out. Audiology adds Devices due; the medical departments add Investigations pending.
 
-- **Leave** goes to the person's own department supervisor; supervisors ask the director. Cover comes only from the same department.
+- **New patients** come two ways. Walk-ins are registered at the front desk. Everyone else is a request (from the director, another department, a clinician, or an outside referrer entered by the front desk): the department's supervisor accepts it, the front desk registers the patient, and they join the waiting list labelled with where they came from.
+- **Leave** goes to the person's own department supervisor, who approves or declines it before arranging cover; supervisors ask the director. Cover comes only from the same department.
+- **People:** supervisors add, reset and remove their own department's clinicians and students; the director can add anyone.
 - **Materials** belong to a department. Nothing is lent between departments; the director sees them all.
 - **Team calendar** shows colleagues in the same department.
 

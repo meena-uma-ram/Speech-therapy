@@ -2818,7 +2818,11 @@
 
   function noticeVars() {
     const set = S.state.settings;
-    return { clinic: set.messaging.clinicName || 'Our clinic', years: set.retentionYears, contact: set.privacyContact || set.messaging.clinicName || 'the clinic', authority: region().authority };
+    // The clinic's departments, e.g. "speech and language therapy, audiology and occupational therapy".
+    const kinds = S.departments().map(function (d) { return d.discipline === 'medical' && L.SPECIALTIES[d.specialty] ? L.SPECIALTIES[d.specialty].label.toLowerCase() : (L.DISCIPLINES[d.discipline] || {}).label.toLowerCase().replace('speech & language diagnostics', 'speech and language therapy').replace('speech & language therapy', 'speech and language therapy'); })
+      .filter(function (x, i, arr) { return x && arr.indexOf(x) === i; });
+    const services = kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' + kinds[kinds.length - 1] : kinds[0] || 'speech and language therapy';
+    return { clinic: set.messaging.clinicName || 'Our clinic', years: set.retentionYears, contact: set.privacyContact || set.messaging.clinicName || 'the clinic', authority: region().authority, services: services };
   }
   function canRecordConsent(p) { const u = me(); return canSee(p) && u.role !== 'student'; }
   function consentStatus(p) { return C.current(S.state.consents, p.id); }
@@ -3452,6 +3456,7 @@
     const kind = old ? old.kind : opts.kind || 'other';
     const r = a && S.state.referrals.find(function (x) { return x.assessmentId === a.id; });
     const draft = old || L.letterDraft(kind, { clinic: S.state.settings.messaging.clinicName, assessor: a ? userName(a.assessorId) : me().name, patient: p, assessment: a,
+      dept: a && a.deptId ? deptName(a.deptId) : '', nextDept: a && !a.deptId ? deptName((S.departments().find(function (d) { return d.discipline === 'slp'; }) || {}).id) : '',
       referrerName: a && a.referrerName, referred: !!r, closed: p.status === 'discharged' });
     const to = old ? old.to : kind === 'family-report' ? emailOf(p.contact) : kind === 'referrer-thanks' ? (a && a.referrerEmail) || '' : '';
     const needs = kind === 'family-report' ? (p.consent && p.consent.shareReports ? '' : 'No consent to send reports to the family. Record it first (Details & consent).')

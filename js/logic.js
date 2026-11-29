@@ -953,15 +953,17 @@
     const a = c.assessment || {}, p = c.patient || {};
     const when = a.date ? formatDate(a.date, { day: 'numeric', month: 'long', year: 'numeric' }) : 'recently';
     const outcome = [a.diagnosis, a.severity ? '(' + a.severity.toLowerCase() + ')' : ''].filter(Boolean).join(' ');
-    const next = c.referred ? 'We have referred ' + (kind === 'family-report' ? firstNameOf(p.name) : 'them') + ' to our therapy team, who will contact ' + (kind === 'family-report' ? 'you' : 'the family') + ' to arrange sessions.'
-      : c.closed ? 'No therapy is needed at present.' : 'We will be in touch about the next steps.';
+    const team = c.nextDept ? 'our ' + c.nextDept + ' team' : 'the right team';
+    const next = c.referred ? 'We have referred ' + (kind === 'family-report' ? firstNameOf(p.name) : 'them') + ' to ' + team + ', who will contact ' + (kind === 'family-report' ? 'you' : 'the family') + ' to arrange sessions.'
+      : c.closed ? 'No further treatment is needed at present.' : 'We will be in touch about the next steps.';
+    const what = c.dept ? 'an assessment in ' + c.dept : 'a speech and language assessment';
     const sign = ['', 'With best wishes,', c.assessor, c.clinic].filter(function (x, i) { return i < 2 || x; }).join('\n');
     if (kind === 'family-report') {
       const greet = p.guardian ? 'Dear ' + String(p.guardian).replace(/^.*?:\s*/, '') : 'Dear ' + (p.name || '');
       return {
         subject: 'Your assessment summary from ' + (c.clinic || 'the clinic'),
         body: [greet + ',', '',
-          'Thank you for ' + (p.guardian ? 'bringing ' + firstNameOf(p.name) : 'coming') + ' for a speech and language assessment on ' + when + '. Here is a short summary.', '',
+          'Thank you for ' + (p.guardian ? 'bringing ' + firstNameOf(p.name) : 'coming') + ' for ' + what + ' on ' + when + '. Here is a short summary.', '',
           a.tests ? 'What we did: ' + a.tests : '', a.findings ? 'What we found: ' + a.findings : '', outcome ? 'Outcome: ' + outcome : '',
           a.recommendations ? 'What we recommend: ' + a.recommendations + (a.frequency ? ' (' + a.frequency + ')' : '') : '', '', next, '',
           'Please reply or call us if you have any questions.', sign].filter(function (x, i, arr) { return x !== '' || arr[i - 1] !== ''; }).join('\n')
@@ -971,7 +973,7 @@
       return {
         subject: 'Thank you for your referral – ' + (p.caseCode || ''),
         body: ['Dear ' + (c.referrerName || 'colleague') + ',', '',
-          'Thank you for referring ' + initials(p.name) + ' (our case ' + (p.caseCode || '') + ') to ' + (c.clinic || 'us') + '. We assessed them on ' + when + '.', '',
+          'Thank you for referring ' + initials(p.name) + ' (our case ' + (p.caseCode || '') + ') to ' + (c.dept ? 'our ' + c.dept + ' department at ' : '') + (c.clinic || 'us') + '. We assessed them on ' + when + '.', '',
           outcome ? 'Outcome: ' + outcome : '', a.recommendations ? 'Plan: ' + a.recommendations + (a.frequency ? ' (' + a.frequency + ')' : '') : '', '', next, '',
           'Thank you again for thinking of us. Please contact us if you would like to discuss the case.', sign].filter(function (x, i, arr) { return x !== '' || arr[i - 1] !== ''; }).join('\n')
       };
