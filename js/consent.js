@@ -234,6 +234,29 @@
 
   const STATUS_LABEL = { approved: 'Approved', draft: 'Draft: clinical and legal wording to be reviewed', 'draft-translation': 'Draft translation: not yet checked by a qualified translator' };
 
+  /*
+   * Version 1.1 (December 2026): the same purposes, worded for every department rather than speech therapy alone.
+   * Only the English text is new; the other languages carry the 1.0 translation until a translator updates them,
+   * so they stay marked as draft translations. A wording change, not a new purpose, so nobody is asked again.
+   */
+  (function () {
+    const base = NOTICES.versions['1.0'].languages;
+    const en = JSON.parse(JSON.stringify(base.en));
+    en.status = 'draft';
+    en.intro = '{clinic} provides assessment and treatment in {services}. Before we start, we ask what you agree to. You can say yes to some things and no to others. Saying no to the optional uses below does not change your care.';
+    en.clinicalHead = 'Consent to assessment and treatment';
+    en.purposes.treatment = { label: 'Assessment and treatment', text: 'A qualified clinician in the department you were referred to assesses and treats the patient. They will explain each step, and you can ask questions or stop at any time.',
+      simple: 'A clinician will check and help. They explain each step. You can stop any time.' };
+    en.purposes.records.text = en.purposes.records.text.replace('after therapy ends', 'after care ends');
+    en.purposes.records.simple = 'We write notes about your care. Only the people caring for you see them.';
+    en.purposes.students = { label: 'Student clinicians, supervised', text: 'Students in the department may assess or treat the patient under the supervision of a qualified clinician, and see the notes they need for that.',
+      simple: 'Students may help, with a qualified clinician watching.' };
+    const langs = {};
+    Object.keys(base).forEach(function (k) { langs[k] = k === 'en' ? en : Object.assign({}, base[k], { status: 'draft-translation' }); });
+    NOTICES.versions['1.1'] = { effective: '2026-12-01', languages: langs };
+    NOTICES.current = '1.1';
+  })();
+
   function fill(str, vars) { return String(str || '').replace(/\{(\w+)\}/g, function (m, k) { return vars && vars[k] != null ? vars[k] : m; }); }
 
   /* The notice in one language, falling back to English for anything missing. */

@@ -225,8 +225,73 @@
     diagnostician: { label: 'Diagnostician', dept: 'Diagnostics' },
     therapist: { label: 'Speech therapist', dept: 'Therapy' },
     supervisor: { label: 'Clinical supervisor', dept: 'Therapy' },
-    student: { label: 'Student clinician', dept: 'Therapy' }
+    student: { label: 'Student clinician', dept: 'Therapy' },
+    admin: { label: 'Front desk', dept: 'Front desk' }
   };
+
+  /*
+   * Disciplines a department can practise. A user's job title comes from their role plus their department's discipline,
+   * so a "therapist" in Occupational therapy is an Occupational therapist without a new role key.
+   */
+  const DISCIPLINES = {
+    'slp-dx': { label: 'Speech & language diagnostics', clinician: 'Diagnostician', head: 'Head of diagnostics' },
+    slp: { label: 'Speech & language therapy', clinician: 'Speech therapist', head: 'Clinical supervisor' },
+    audiology: { label: 'Audiology', clinician: 'Audiologist', head: 'Head of audiology' },
+    ot: { label: 'Occupational therapy', clinician: 'Occupational therapist', head: 'Head of occupational therapy' },
+    pt: { label: 'Physiotherapy', clinician: 'Physiotherapist', head: 'Head of physiotherapy' },
+    avt: { label: 'Auditory-verbal therapy', clinician: 'Auditory-verbal therapist', head: 'Head of auditory-verbal therapy' },
+    bt: { label: 'Behaviour therapy', clinician: 'Behaviour therapist', head: 'Head of behaviour therapy' },
+    medical: { label: 'Medical', clinician: 'Doctor', head: 'Head of department' }
+  };
+  const SPECIALTIES = {
+    paeds: { label: 'Paediatrics', clinician: 'Paediatrician' },
+    neuro: { label: 'Neurology', clinician: 'Neurologist' },
+    ent: { label: 'ENT', clinician: 'ENT surgeon' },
+    devpaeds: { label: 'Developmental paediatrics', clinician: 'Developmental paediatrician' },
+    psych: { label: 'Psychiatry', clinician: 'Psychiatrist' },
+    psychology: { label: 'Clinical psychology', clinician: 'Clinical psychologist' },
+    rehab: { label: 'Physical medicine & rehabilitation', clinician: 'Rehabilitation physician' }
+  };
+  // Every clinic starts with the two speech departments TJS always had. Ids match TJS Pay's departments.
+  const DEFAULT_DEPARTMENTS = [
+    { id: 'dep_dx', name: 'Diagnostics', code: 'DX', discipline: 'slp-dx', specialty: '', active: true },
+    { id: 'dep_slt', name: 'Speech therapy', code: 'SLT', discipline: 'slp', specialty: '', active: true }
+  ];
+  const EPISODE_STATUS = { referred: 'Requested', desk: 'At front desk', waiting: 'Waiting list', active: 'In care', discharged: 'Discharged', declined: 'Declined' };
+  const EPISODE_SOURCE = { intake: 'Walk-in at the front desk', referral: 'Request', direct: 'Came to the department' };
+  // Where a patient came from, shown on every request and waiting list.
+  const ORIGINS = { 'walk-in': 'Walk-in', director: 'Director', department: 'Another department', clinician: 'Clinician', outside: 'Outside referrer' };
+  function originOf(by, departments, outsideName) {
+    if (outsideName) return { kind: 'outside', label: String(outsideName).trim() };
+    if (!by) return { kind: 'walk-in', label: 'Walk-in' };
+    if (by.role === 'admin') return { kind: 'walk-in', label: 'Front desk' };
+    if (isOrgLead(by)) return { kind: 'director', label: (by.name || 'Director') + ' (Director)' };
+    const d = deptOf(departments, by.deptId);
+    return { kind: 'department', label: (d ? d.name : 'Department') + ' · ' + (by.name || '') };
+  }
+
+  function deptOf(departments, id) { return (departments || []).find(function (d) { return d.id === id; }) || null; }
+
+  /* "Audiologist", "Head of physiotherapy", "Paediatrician", "Front desk"… */
+  function jobTitle(user, departments) {
+    if (!user) return '';
+    if (user.role === 'admin') return ROLES.admin.label;
+    if (isOrgLead(user)) return 'Director';
+    const d = deptOf(departments, user.deptId);
+    if (!d) return (ROLES[user.role] || {}).label || user.role;
+    if (user.role === 'student') return 'Student · ' + (DISCIPLINES[d.discipline] || {}).label;
+    if (user.role === 'supervisor') return (DISCIPLINES[d.discipline] || {}).head || ROLES.supervisor.label;
+    if (d.discipline === 'medical' && SPECIALTIES[d.specialty]) return SPECIALTIES[d.specialty].clinician;
+    if (user.role === 'diagnostician' && d.discipline !== 'slp-dx') return (DISCIPLINES[d.discipline] || {}).clinician || ROLES.diagnostician.label;
+    return (DISCIPLINES[d.discipline] || {}).clinician || (ROLES[user.role] || {}).label;
+  }
+
+  /* A supervisor without a department leads the whole organisation; with one, they head that department. */
+  function isOrgLead(user) { return !!user && user.role === 'supervisor' && !user.deptId; }
+  function isDeptHead(user) { return !!user && user.role === 'supervisor' && !!user.deptId; }
+
+  /* Patient fields the front desk does not see (clinical detail). */
+  const CLINICAL_PATIENT_FIELDS = ['diagnosis', 'notes'];
 
   function initials(name) {
     return (name || '').split(/\s+/).filter(Boolean).map(function (w) { return w[0].toUpperCase() + '.'; }).join('');
@@ -234,21 +299,471 @@
 
   function caseCode(year, n) { return 'SLT-' + String(year).slice(-2) + '-' + String(n).padStart(3, '0'); }
 
-  /* Who may open a patient's record (need-to-know). */
   /*
-   * Who may open a patient's record (need-to-know). Supervisors see everything.
-   * Clinicians see their own patients, plus any in `grants` (sessions they cover or observe).
+   * Who may open a patient's record (need-to-know). The organisation lead sees everything; the front desk sees every
+   * patient's registration details (clinical records are filtered out separately). A department head sees the patients
+   * their department holds or has been asked to take; clinicians see their own patients, their department episodes,
+   * plus any in `grants` (sessions they cover or observe). `episodes` is optional: without it the speech-only rules apply.
    */
-  function canSeePatient(user, p, grants) {
+  function canSeePatient(user, p, grants, episodes) {
     if (!user || !p) return false;
     if (grants && grants[p.id]) return true;
+    if (user.role === 'admin') return true;
+    if (isOrgLead(user)) return true;
+    if (p.status === 'requested' && p.requestedBy === user.id) return true;
+    const mine = (episodes || []).filter(function (e) { return e.patientId === p.id && e.deptId === user.deptId && e.status !== 'declined'; });
     switch (user.role) {
-      case 'supervisor': return true;
-      case 'diagnostician': return p.status === 'waiting' || p.assessedBy === user.id;
+      case 'supervisor': return !episodes || mine.length > 0;
+      case 'diagnostician': return p.status === 'waiting' || p.assessedBy === user.id || mine.some(function (e) { return e.status !== 'discharged'; });
       case 'therapist':
-      case 'student': return p.assignedTo === user.id;
+      case 'student': return p.assignedTo === user.id || mine.some(function (e) { return e.assignedTo === user.id; });
       default: return false;
     }
+  }
+
+  /*
+   * Episodes for patients registered before departments existed: one in Diagnostics while they wait or are being
+   * assessed, one in Speech therapy once allotted. Returns the new episodes (none if the patient already has one).
+   */
+  function legacyEpisodes(p, existing) {
+    if ((existing || []).some(function (e) { return e.patientId === p.id; })) return [];
+    const at = p.registeredAt || p.referredAt || p.allottedAt || todayISO();
+    const out = [];
+    if (p.status === 'waiting' || p.assessedBy) {
+      out.push({ id: 'ep_dx_' + p.id, patientId: p.id, deptId: 'dep_dx', status: p.status === 'waiting' ? 'active' : 'discharged',
+        assignedTo: p.assessedBy || '', source: 'direct', referralId: '', openedAt: String(at).slice(0, 10), closedAt: p.status === 'waiting' ? '' : String(p.referredAt || at).slice(0, 10) });
+    }
+    if (p.status !== 'waiting') {
+      const st = p.status === 'discharged' ? 'discharged' : (p.status === 'active' && p.assignedTo ? 'active' : 'waiting');
+      out.push({ id: 'ep_slt_' + p.id, patientId: p.id, deptId: 'dep_slt', status: st, assignedTo: p.assignedTo || '',
+        source: p.assessedBy ? 'referral' : 'direct', referralId: '', openedAt: String(p.referredAt || at).slice(0, 10), closedAt: p.dischargedAt || '' });
+    }
+    return out;
+  }
+
+  /* ---------- pathways between departments ----------
+   * Pure functions on a state object. Each returns { ..., notes: [{ to: [userIds], subject, body, link, kind, patientId }] }
+   * so the caller decides how to deliver the messages. A patient reaches a department from the front desk (intake),
+   * by referral from another department, or by coming to it directly; a department head accepts or declines referrals.
+   */
+  const OPEN_EPISODE = ['referred', 'desk', 'waiting', 'active'];
+
+  function openEpisodeIn(state, pid, deptId) {
+    return (state.episodes || []).find(function (e) { return e.patientId === pid && e.deptId === deptId && OPEN_EPISODE.indexOf(e.status) >= 0; }) || null;
+  }
+
+  /* Who hears about a department's referrals: its heads, or the organisation lead if it has none. */
+  function headsOf(state, deptId) {
+    const heads = (state.users || []).filter(function (u) { return u.role === 'supervisor' && u.deptId === deptId; });
+    return (heads.length ? heads : (state.users || []).filter(isOrgLead)).map(function (u) { return u.id; });
+  }
+
+  /* People a department head can allot an episode to. */
+  function deptClinicians(state, deptId) {
+    return (state.users || []).filter(function (u) { return u.deptId === deptId && ['therapist', 'student', 'diagnostician'].indexOf(u.role) >= 0; });
+  }
+
+  /*
+   * The speech departments keep their own queues (diagnostics waits on p.status; therapy allotment on a pending referral),
+   * so a patient arriving there is put into those queues too.
+   */
+  function enterSpeechQueues(state, p, d, ep, by, priority, reason) {
+    if (!d || !p) return;
+    if (d.discipline === 'slp-dx') {
+      if (p.status !== 'active') p.status = 'waiting';
+    } else if (d.discipline === 'slp') {
+      if (p.status !== 'active') p.status = 'referred';
+      if (!(state.referrals || []).some(function (r) { return r.patientId === p.id && r.status === 'pending' && !r.toDeptId; })) {
+        state.referrals.push({ id: uid('ref'), patientId: p.id, fromId: by || '', at: todayISO(), priority: priority || 'Routine',
+          notes: reason || '', status: 'pending', episodeId: ep.id });
+      }
+    }
+  }
+
+  /* Open an episode ready for allotment (intake, direct, or an accepted referral). */
+  function admitToDept(state, a, by) {
+    const p = (state.patients || []).find(function (x) { return x.id === a.patientId; });
+    const d = deptOf(state.departments, a.deptId);
+    if (!p) return { error: 'Patient not found.' };
+    if (!d || d.active === false) return { error: 'Choose an active department.' };
+    let ep = openEpisodeIn(state, p.id, d.id);
+    if (ep && ep.status !== 'referred' && ep.status !== 'desk') return { error: 'Already open in ' + d.name + '.' };
+    if (!ep) {
+      ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: 'waiting', assignedTo: '', source: a.source || 'direct',
+        referralId: a.referralId || '', priority: a.priority || 'Routine', reason: a.reason || '', openedAt: todayISO(), closedAt: '',
+        origin: a.origin || (a.source === 'intake' ? { kind: 'walk-in', label: 'Walk-in' } : originOf(by, state.departments)) };
+      state.episodes.push(ep);
+    } else ep.status = 'waiting';
+    enterSpeechQueues(state, p, d, ep, by && by.id, a.priority, a.reason);
+    const notes = [];
+    if (a.source === 'intake') {
+      notes.push({ to: headsOf(state, d.id), kind: 'referral', patientId: p.id, link: '#/dept?dept=' + d.id + '&tab=allot',
+        subject: 'New patient from the front desk – ' + (p.caseCode || ''), body: [d.name, a.priority, a.reason].filter(Boolean).join(' · ') });
+    }
+    return { episode: ep, notes: notes };
+  }
+
+  /* Refer a patient to another department. The receiving head accepts or declines. */
+  function referToDept(state, a, by) {
+    const p = (state.patients || []).find(function (x) { return x.id === a.patientId; });
+    const d = deptOf(state.departments, a.toDeptId);
+    if (!p) return { error: 'Patient not found.' };
+    if (!d || d.active === false) return { error: 'Choose an active department.' };
+    if (openEpisodeIn(state, p.id, d.id)) return { error: p.caseCode + ' is already with ' + d.name + '.' };
+    if (!String(a.reason || '').trim()) return { error: 'Say why you are referring.' };
+    const ref = { id: uid('ref'), patientId: p.id, fromId: by ? by.id : '', fromDeptId: a.fromDeptId != null ? a.fromDeptId : (by && by.deptId) || '',
+      toDeptId: d.id, source: 'referral', reason: String(a.reason).trim(), priority: a.priority || 'Routine', status: 'pending', at: todayISO(),
+      shareDocs: a.shareDocs || [], origin: originOf(by, state.departments, a.outsideName) };
+    state.referrals.push(ref);
+    const ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: 'referred', assignedTo: '', source: 'referral', referralId: ref.id,
+      priority: ref.priority, reason: ref.reason, openedAt: todayISO(), closedAt: '', origin: ref.origin };
+    state.episodes.push(ep);
+    const from = deptOf(state.departments, ref.fromDeptId);
+    return { referral: ref, episode: ep, notes: [{ to: headsOf(state, d.id), kind: 'referral', patientId: p.id, link: '#/dept?dept=' + d.id + '&tab=in',
+      subject: 'Referral (' + ref.priority + ') to ' + d.name + ' – ' + (p.caseCode || ''),
+      body: 'From ' + (by ? by.name : '') + (from ? ', ' + from.name : '') + '.\n' + ref.reason }] };
+  }
+
+  /* Only the receiving department's own staff run it; the director oversees but does not answer or allot. */
+  function directorBlocked(by) { return by && isOrgLead(by) ? { error: 'The department\u2019s supervisor does this, not the director.' } : null; }
+
+  function respondToReferral(state, refId, accept, note, by) {
+    const ref = (state.referrals || []).find(function (r) { return r.id === refId; });
+    if (!ref || !ref.toDeptId) return { error: 'Referral not found.' };
+    if (directorBlocked(by)) return directorBlocked(by);
+    if (ref.status !== 'pending') return { error: 'This referral has already been answered.' };
+    if (!accept && !String(note || '').trim()) return { error: 'Give a reason for declining.' };
+    const p = (state.patients || []).find(function (x) { return x.id === ref.patientId; }) || {};
+    const d = deptOf(state.departments, ref.toDeptId) || { name: '' };
+    ref.status = accept ? 'accepted' : 'declined';
+    ref.respondedBy = by ? by.id : ''; ref.respondedAt = todayISO(); ref.response = String(note || '').trim();
+    const ep = (state.episodes || []).find(function (e) { return e.referralId === ref.id; });
+    let out = { referral: ref, episode: ep, notes: [] };
+    if (accept) {
+      // Accepted: the front desk registers the patient for this department, then they join its waiting list.
+      if (ep) { ep.status = 'desk'; ep.acceptedBy = by ? by.id : ''; ep.acceptedAt = todayISO(); }
+      out.notes.push({ to: (state.users || []).filter(function (u) { return u.role === 'admin'; }).map(function (u) { return u.id; }), kind: 'referral', patientId: ref.patientId,
+        link: '#/intake', subject: 'To register for ' + d.name + ' – ' + (p.caseCode || p.name || ''), body: (ref.origin ? 'From ' + ref.origin.label + '. ' : '') + ref.reason });
+    } else if (ep) { ep.status = 'declined'; ep.closedAt = todayISO(); }
+    if (ref.fromId) out.notes.push({ to: [ref.fromId], kind: 'referral', patientId: ref.patientId, link: '#/patients/' + ref.patientId,
+      subject: d.name + (accept ? ' accepted' : ' declined') + ' your request – ' + (p.caseCode || ''), body: ref.response || (accept ? 'The front desk will register them for ' + d.name + '.' : '') });
+    return out;
+  }
+
+  /*
+   * A request for someone not yet registered (from the director, a department, or an outside referrer entered by the
+   * front desk). A provisional record holds just enough to contact them; the front desk completes the registration
+   * once the department's supervisor accepts.
+   */
+  function requestNewPatient(state, a, by) {
+    if (!String(a.name || '').trim()) return { error: 'Give the patient\u2019s name.' };
+    if (by && by.role === 'student') return { error: 'Students cannot request patients.' };
+    const p = { id: uid('pat'), name: String(a.name).trim(), ageGroup: a.ageGroup || 'Child', dob: a.dob || '', guardian: a.guardian || '', contact: a.contact || '',
+      condition: a.condition || '', caseCode: a.caseCode || '', status: 'requested', requestedBy: by ? by.id : '', requestedAt: new Date().toISOString(), consent: {},
+      reminders: { channel: 'default', phone: '', optIn: false, optInAt: '', optInBy: '' }, sessionsAllotted: 0 };
+    state.patients.push(p);
+    const r = referToDept(state, { patientId: p.id, toDeptId: a.toDeptId, reason: a.reason, priority: a.priority, outsideName: a.outsideName, fromDeptId: by && by.role === 'admin' ? '' : undefined }, by);
+    if (r.error) { state.patients.splice(state.patients.indexOf(p), 1); return r; }
+    r.patient = p;
+    return r;
+  }
+
+  /* The front desk registers an accepted patient for the department: they join its waiting list. */
+  function registerAtDesk(state, epId, by) {
+    const ep = (state.episodes || []).find(function (e) { return e.id === epId; });
+    if (!ep || ep.status !== 'desk') return { error: 'Nothing to register.' };
+    if (!by || by.role !== 'admin') return { error: 'The front desk registers patients.' };
+    const p = (state.patients || []).find(function (x) { return x.id === ep.patientId; });
+    if (p && p.status === 'requested') { p.status = 'registered'; p.registeredAt = new Date().toISOString(); p.registeredBy = by.id; }
+    const r = admitToDept(state, { patientId: ep.patientId, deptId: ep.deptId, source: ep.source, referralId: ep.referralId, priority: ep.priority, reason: ep.reason, origin: ep.origin }, by);
+    if (r.error) return r;
+    r.episode.registeredBy = by.id; r.episode.registeredAt = todayISO();
+    const d = deptOf(state.departments, ep.deptId) || { name: '' };
+    r.notes = (r.notes || []).concat([{ to: headsOf(state, ep.deptId), kind: 'referral', patientId: ep.patientId, link: '#/dept?dept=' + ep.deptId + '&tab=waiting',
+      subject: 'Registered for ' + d.name + ' – ' + (p ? p.caseCode : ''), body: 'Now on the waiting list.' }]);
+    return r;
+  }
+
+  function allotEpisode(state, epId, assignee, by) {
+    const ep = (state.episodes || []).find(function (e) { return e.id === epId; });
+    if (!ep) return { error: 'Not found.' };
+    if (directorBlocked(by)) return directorBlocked(by);
+    if (!assignee) return { error: 'Choose who will take the patient.' };
+    if (assignee.deptId !== ep.deptId) return { error: assignee.name + ' is not in this department.' };
+    const p = (state.patients || []).find(function (x) { return x.id === ep.patientId; }) || {};
+    const c = p.consent || {};
+    if (assignee.role === 'student' && !c.students) return { error: 'No consent for student clinicians.' };
+    ep.status = 'active'; ep.assignedTo = assignee.id; ep.allottedBy = by ? by.id : ''; ep.allottedAt = todayISO();
+    const d = deptOf(state.departments, ep.deptId) || { name: '' };
+    return { episode: ep, notes: assignee.id === (by && by.id) ? [] : [{ to: [assignee.id], kind: 'allotted', patientId: p.id, link: '#/patients/' + p.id,
+      subject: 'New patient – ' + (p.caseCode || '') + ' (' + d.name + ')', body: ep.reason || '' }] };
+  }
+
+  function closeEpisode(state, epId) {
+    const ep = (state.episodes || []).find(function (e) { return e.id === epId; });
+    if (!ep) return { error: 'Not found.' };
+    if (ep.status === 'discharged') { ep.status = ep.assignedTo ? 'active' : 'waiting'; ep.closedAt = ''; }
+    else { ep.status = 'discharged'; ep.closedAt = todayISO(); }
+    return { episode: ep, notes: [] };
+  }
+
+  /*
+   * Keep the speech departments' episodes in step with the patient's speech status (p.status / p.assignedTo), which the
+   * diagnostics and therapy screens still drive. Call after those screens change a patient. Returns the episodes touched.
+   */
+  function mirrorSpeech(state, p) {
+    if (!p || p.status === 'registered') return [];
+    const pick = function (disc, fallback) {
+      return (state.departments || []).find(function (d) { return d.discipline === disc && d.active !== false; }) || deptOf(state.departments, fallback);
+    };
+    const dx = pick('slp-dx', 'dep_dx'), slt = pick('slp', 'dep_slt');
+    const touched = [];
+    const open = function (d, status, assignedTo) {
+      if (!d) return;
+      let ep = openEpisodeIn(state, p.id, d.id);
+      if (!ep && status === 'discharged') return;
+      if (!ep) {
+        ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: status, assignedTo: assignedTo || '', source: 'referral', referralId: '',
+          priority: 'Routine', reason: '', openedAt: todayISO(), closedAt: '' };
+        state.episodes.push(ep);
+      } else {
+        ep.status = status;
+        if (assignedTo !== undefined) ep.assignedTo = assignedTo;
+      }
+      if (status === 'discharged') ep.closedAt = todayISO();
+      touched.push(ep);
+    };
+    if (p.status === 'waiting') open(dx, 'active', p.assessedBy || '');
+    else open(dx, 'discharged');
+    if (p.status === 'referred') open(slt, 'waiting', '');
+    else if (p.status === 'active') open(slt, p.assignedTo ? 'active' : 'waiting', p.assignedTo || '');
+    else if (p.status === 'discharged') open(slt, 'discharged');
+    return touched;
+  }
+
+  /* ---------- evaluations for every discipline ----------
+   * A template is data: sections of fields, rendered and read back by one form engine in the app.
+   * Field types: text, textarea, number, select, date, check, ears (one value per ear), table (rows × columns), audiogram.
+   */
+  const EARS = ['R', 'L'];
+  const AG_FREQS = [250, 500, 1000, 2000, 3000, 4000, 6000, 8000];
+  const AG_BONE = [500, 1000, 2000, 4000];
+  const ADL = ['Independent', 'Supervision', 'Some help', 'Full help', 'Not assessed'];
+  const T = function (k, label, type, more) { return Object.assign({ k: k, label: label, type: type || 'text' }, more || {}); };
+
+  const TEMPLATES = {
+    'aud-pta': { discipline: 'audiology', label: 'Pure-tone audiometry', sections: [
+      { title: 'Test conditions', fields: [T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] }), T('method', 'Method', 'select', { options: ['Conventional', 'Play audiometry', 'Visual reinforcement (VRA)', 'Sound field'] }), T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Supra-aural headphones', 'Sound field'] }), T('masking', 'Masking used', 'check')] },
+      { title: 'Audiogram (dB HL)', fields: [T('audiogram', 'Thresholds', 'audiogram')] },
+      { title: 'Result', fields: [T('lossType', 'Type of loss', 'ears', { options: ['Normal', 'Conductive', 'Sensorineural', 'Mixed', 'Auditory neuropathy', 'Not tested'] }), T('impression', 'Impression', 'textarea', { rows: 3 }), T('plan', 'Plan', 'textarea', { rows: 2 })] }] },
+    'aud-tymp': { discipline: 'audiology', label: 'Tympanometry & reflexes', sections: [
+      { title: 'Tympanometry (226 Hz unless stated)', fields: [T('probe', 'Probe tone', 'select', { options: ['226 Hz', '1000 Hz'] }), T('type', 'Type', 'ears', { options: ['A', 'As', 'Ad', 'B', 'C'] }), T('ecv', 'Ear canal volume (ml)', 'ears', { input: 'number', step: 0.01 }),
+        T('pressure', 'Peak pressure (daPa)', 'ears', { input: 'number' }), T('compliance', 'Compliance (ml)', 'ears', { input: 'number', step: 0.01 })] },
+      { title: 'Acoustic reflexes', fields: [T('reflexes', 'Ipsilateral reflexes', 'ears', { options: ['Present', 'Elevated', 'Absent', 'Not tested'] }), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-oae': { discipline: 'audiology', label: 'Otoacoustic emissions (OAE)', sections: [
+      { title: 'OAE', fields: [T('kind', 'Test', 'select', { options: ['TEOAE', 'DPOAE'] }), T('result', 'Result', 'ears', { options: ['Pass', 'Refer', 'Could not test'] }), T('noise', 'Test conditions / noise', 'text'), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-abr': { discipline: 'audiology', label: 'Auditory brainstem response (ABR)', sections: [
+      { title: 'ABR', fields: [T('stimulus', 'Stimulus', 'select', { options: ['Click', 'Tone burst 500 Hz', 'Tone burst 1 kHz', 'Tone burst 2 kHz', 'Tone burst 4 kHz', 'CE-Chirp'] }), T('state', 'State', 'select', { options: ['Natural sleep', 'Sedated', 'Awake'] }),
+        T('threshold', 'Threshold (dB nHL)', 'ears', { input: 'number' }), T('waveV', 'Wave V latency at 80 dB (ms)', 'ears', { input: 'number', step: 0.01 }), T('cm', 'Cochlear microphonic', 'ears', { options: ['Absent', 'Present', 'Not assessed'] }),
+        T('interpretation', 'Interpretation', 'textarea', { rows: 3 })] }] },
+    'aud-speech': { discipline: 'audiology', label: 'Speech audiometry', sections: [
+      { title: 'Speech audiometry', fields: [T('material', 'Test material / language', 'text'), T('srt', 'Speech reception threshold (dB HL)', 'ears', { input: 'number' }), T('wrs', 'Word recognition (%)', 'ears', { input: 'number' }),
+        T('wrsLevel', 'Presented at (dB HL)', 'ears', { input: 'number' }), T('aided', 'Aided speech in quiet (%)', 'ears', { input: 'number' }), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-hae': { discipline: 'audiology', label: 'Hearing aid evaluation', sections: [
+      { title: 'Candidacy', fields: [T('candidate', 'Candidate for amplification', 'ears', { options: ['Yes', 'No', 'Trial'] }), T('style', 'Recommended style', 'select', { options: ['BTE', 'RIC / RITE', 'ITE', 'ITC / CIC', 'Bone conduction / BAHA', 'CROS / BiCROS'] }),
+        T('coupling', 'Coupling', 'select', { options: ['Custom earmould', 'Open dome', 'Closed dome', 'Power dome', 'Headband / softband'] }), T('features', 'Features needed', 'text', { placeholder: 'e.g. Bluetooth, telecoil, remote microphone' }),
+        T('targets', 'Prescription', 'select', { options: ['NAL-NL2', 'DSL v5 child', 'DSL v5 adult', 'Manufacturer first fit'] }), T('counselling', 'Counselling & expectations', 'textarea', { rows: 3 })] }] },
+    'aud-ci': { discipline: 'audiology', label: 'Cochlear / brainstem implant candidacy', sections: [
+      { title: 'Hearing', fields: [T('device', 'Being considered for', 'select', { options: ['Cochlear implant', 'Auditory brainstem implant', 'Hybrid / EAS', 'Bone-anchored'] }), T('aidedPta', 'Best aided thresholds, average (dB HL)', 'ears', { input: 'number' }),
+        T('aidedSpeech', 'Best aided speech score (%)', 'ears', { input: 'number' }), T('trial', 'Hearing aid trial (months)', 'number')] },
+      { title: 'Medical & imaging', fields: [T('mri', 'MRI', 'text', { placeholder: 'e.g. cochlear nerves present bilaterally' }), T('ct', 'CT', 'text'), T('nerve', 'Cochlear nerve', 'ears', { options: ['Present', 'Hypoplastic', 'Absent', 'Unknown'] }), T('aetiology', 'Aetiology', 'text')] },
+      { title: 'Decision', fields: [T('team', 'Team (ENT, audiology, AVT, psychology)', 'text'), T('ear', 'Ear to implant', 'select', { options: ['Right', 'Left', 'Bilateral', 'Not yet decided'] }), T('decision', 'Recommendation', 'textarea', { rows: 3 })] }] },
+    'ot-eval': { discipline: 'ot', label: 'Occupational therapy evaluation', sections: [
+      { title: 'Background', fields: [T('concern', 'Main concerns (patient / family / school)', 'textarea', { rows: 3 }), T('history', 'Relevant history', 'textarea', { rows: 2 })] },
+      { title: 'Standardised assessments', fields: [T('tests', 'Results', 'table', { cols: ['Test', 'Subtest / area', 'Score', 'Percentile / SS', 'Interpretation'], rows: 4 })] },
+      { title: 'Daily living', fields: [T('feeding', 'Feeding', 'select', { options: ADL }), T('dressing', 'Dressing', 'select', { options: ADL }), T('toileting', 'Toileting', 'select', { options: ADL }), T('grooming', 'Grooming', 'select', { options: ADL })] },
+      { title: 'Performance', fields: [T('fineMotor', 'Fine motor & handwriting', 'textarea', { rows: 2 }), T('sensory', 'Sensory processing', 'textarea', { rows: 2 }), T('visual', 'Visual perception', 'textarea', { rows: 2 }), T('impression', 'Impression & recommendations', 'textarea', { rows: 3 })] }] },
+    'pt-eval': { discipline: 'pt', label: 'Physiotherapy evaluation', sections: [
+      { title: 'Background', fields: [T('concern', 'Presenting problem', 'textarea', { rows: 2 }), T('pain', 'Pain (0–10)', 'number'), T('gmfcs', 'GMFCS level (if CP)', 'select', { options: ['', 'I', 'II', 'III', 'IV', 'V'] })] },
+      { title: 'Range of motion & strength', fields: [T('rom', 'Range of motion (degrees)', 'table', { cols: ['Joint / movement', 'Right', 'Left', 'Normal'], rows: 4 }), T('mmt', 'Muscle strength (MMT 0–5)', 'table', { cols: ['Muscle group', 'Right', 'Left'], rows: 4 }), T('tone', 'Tone (e.g. Modified Ashworth)', 'text')] },
+      { title: 'Function', fields: [T('balance', 'Balance', 'textarea', { rows: 2 }), T('gait', 'Gait & mobility aids', 'textarea', { rows: 2 }), T('outcome', 'Outcome measure (e.g. GMFM-66, Berg, TUG)', 'table', { cols: ['Measure', 'Score'], rows: 2 }), T('plan', 'Plan', 'textarea', { rows: 3 })] }] },
+    'avt-eval': { discipline: 'avt', label: 'Auditory-verbal evaluation', sections: [
+      { title: 'Hearing technology', fields: [T('devices', 'Devices worn', 'ears', { options: ['Hearing aid', 'Cochlear implant', 'ABI', 'Bone conduction', 'None'] }), T('wearTime', 'Wear time (hours a day)', 'number'), T('hearingAge', 'Hearing age (months since fitting / switch-on)', 'number')] },
+      { title: 'Ling six-sound check', fields: [T('ling', 'Response', 'table', { cols: ['Sound', 'Detects', 'Identifies', 'Distance'], rows: 6, rowLabels: ['m', 'oo', 'ee', 'ah', 'sh', 's'] })] },
+      { title: 'Listening & language', fields: [T('auditory', 'Auditory skill level', 'select', { options: ['Detection', 'Discrimination', 'Identification', 'Comprehension'] }), T('listening', 'Listening observations', 'textarea', { rows: 2 }),
+        T('language', 'Receptive / expressive language', 'textarea', { rows: 2 }), T('parent', 'Parent coaching focus', 'textarea', { rows: 2 })] }] },
+    'bt-eval': { discipline: 'bt', label: 'Behaviour assessment (FBA)', sections: [
+      { title: 'Target behaviours', fields: [T('targets', 'Behaviours', 'table', { cols: ['Behaviour', 'Operational definition', 'Frequency / day', 'Duration', 'Intensity'], rows: 3 })] },
+      { title: 'Observation', fields: [T('abc', 'Antecedent – Behaviour – Consequence notes', 'textarea', { rows: 4 }), T('settings', 'Settings observed', 'text'), T('function', 'Likely function', 'select', { options: ['Attention', 'Escape / avoidance', 'Access to tangibles', 'Sensory / automatic', 'Unclear'] })] },
+      { title: 'Plan', fields: [T('replacement', 'Replacement behaviours', 'textarea', { rows: 2 }), T('strategies', 'Strategies (prevention, teaching, response)', 'textarea', { rows: 3 }), T('measure', 'How progress is measured', 'text')] }] },
+    'med-consult': { discipline: 'medical', label: 'Consultation', sections: [
+      { title: 'History', fields: [T('complaint', 'Presenting complaint', 'textarea', { rows: 2 }), T('history', 'History of presenting illness', 'textarea', { rows: 3 }), T('past', 'Past, birth & developmental history', 'textarea', { rows: 2 }),
+        T('meds', 'Medications', 'text'), T('allergies', 'Allergies', 'text'), T('family', 'Family history', 'text')] },
+      { title: 'Examination', fields: [T('weight', 'Weight (kg)', 'number', { step: 0.1 }), T('height', 'Height (cm)', 'number', { step: 0.1 }), T('hc', 'Head circumference (cm)', 'number', { step: 0.1 }), T('exam', 'Findings', 'textarea', { rows: 4 })] },
+      { title: 'Assessment & plan', fields: [T('impression', 'Impression / diagnosis', 'textarea', { rows: 2 }), T('investigations', 'Investigations', 'table', { cols: ['Test', 'Reason', 'Result'], rows: 3 }), T('plan', 'Plan & prescriptions', 'textarea', { rows: 3 }), T('review', 'Review on', 'date')] }] },
+    'med-neuro': { discipline: 'medical', specialty: 'neuro', label: 'Neurological examination', sections: [
+      { title: 'Neurology', fields: [T('cranial', 'Cranial nerves', 'textarea', { rows: 2 }), T('motor', 'Motor (tone, power, reflexes)', 'textarea', { rows: 3 }), T('sensory', 'Sensory', 'text'), T('coordination', 'Coordination & gait', 'text'),
+        T('seizures', 'Seizures', 'select', { options: ['None', 'Controlled', 'Uncontrolled', 'Under evaluation'] }), T('eeg', 'EEG / imaging', 'textarea', { rows: 2 }), T('impression', 'Impression & plan', 'textarea', { rows: 3 })] }] },
+    'med-ent': { discipline: 'medical', specialty: 'ent', label: 'ENT examination', sections: [
+      { title: 'Ears, nose and throat', fields: [T('otoscopy', 'Otoscopy', 'ears', { options: ['Normal', 'Wax', 'Effusion', 'Perforation', 'Retraction', 'Discharge', 'Grommet in place'] }), T('tuning', 'Tuning fork (Rinne / Weber)', 'text'),
+        T('nose', 'Nose & sinuses', 'text'), T('throat', 'Oral cavity & throat (tonsils, palate)', 'text'), T('airway', 'Airway / sleep concerns', 'text'), T('impression', 'Impression & plan', 'textarea', { rows: 3 }),
+        T('surgery', 'Surgery advised', 'select', { options: ['None', 'Grommets', 'Adenotonsillectomy', 'Cochlear implant', 'Other'] })] }] },
+    'med-paeds': { discipline: 'medical', specialty: 'paeds', label: 'Developmental screen', sections: [
+      { title: 'Milestones', fields: [T('milestones', 'Domains', 'table', { cols: ['Domain', 'Age level (months)', 'Concern'], rows: 5, rowLabels: ['Gross motor', 'Fine motor', 'Language', 'Social', 'Self-care'] }),
+        T('screen', 'Screening tool & result', 'text'), T('impression', 'Impression & referrals', 'textarea', { rows: 3 })] }] }
+  };
+  TEMPLATES['med-devpaeds'] = Object.assign({}, TEMPLATES['med-paeds'], { specialty: 'devpaeds' });
+
+  /* Templates a department uses: its discipline's own, plus the medical ones for its specialty. */
+  function templatesFor(dept) {
+    if (!dept) return [];
+    return Object.keys(TEMPLATES).filter(function (k) {
+      const t = TEMPLATES[k];
+      return t.discipline === dept.discipline && (!t.specialty || t.specialty === dept.specialty);
+    });
+  }
+
+  /* Goal areas per discipline (speech keeps its own list in the app). */
+  const DISCIPLINE_AREAS = {
+    audiology: ['Device use', 'Listening', 'Tinnitus', 'Communication strategies', 'Other'],
+    ot: ['Fine motor', 'Handwriting', 'Sensory regulation', 'Self-care', 'Visual perception', 'Play', 'Other'],
+    pt: ['Gross motor', 'Strength', 'Balance', 'Gait', 'Range of motion', 'Endurance', 'Other'],
+    avt: ['Auditory skills', 'Listening & spoken language', 'Speech', 'Parent coaching', 'Other'],
+    bt: ['Reduce behaviour', 'Replacement skill', 'Communication', 'Social skills', 'Daily routines', 'Other'],
+    medical: ['Medical management', 'Medication', 'Monitoring', 'Other']
+  };
+
+  /* WHO 2021 grades of hearing loss from a four-frequency average (500, 1000, 2000, 4000 Hz). */
+  function hearingGrade(db) {
+    if (db == null || isNaN(db)) return '';
+    if (db < 20) return 'Normal';
+    if (db < 35) return 'Mild';
+    if (db < 50) return 'Moderate';
+    if (db < 65) return 'Moderately severe';
+    if (db < 80) return 'Severe';
+    if (db < 95) return 'Profound';
+    return 'Complete or total';
+  }
+  function num(v) { return v === '' || v == null || isNaN(Number(v)) ? null : Number(v); }
+  /* Four-frequency average for each ear (air conduction), with its grade. No-response points count as 120 dB. */
+  function audiogramSummary(ag) {
+    const out = {};
+    EARS.forEach(function (e) {
+      const air = (((ag || {})[e] || {}).air) || {};
+      const nr = (((ag || {})[e] || {}).nr) || {};
+      const v = [500, 1000, 2000, 4000].map(function (f) { return nr[f] ? 120 : num(air[f]); });
+      if (v.some(function (x) { return x == null; })) { out[e] = { pta: null, grade: '' }; return; }
+      const pta = Math.round(v.reduce(function (a, b) { return a + b; }, 0) / 4 * 10) / 10;
+      out[e] = { pta: pta, grade: hearingGrade(pta) };
+    });
+    return out;
+  }
+  /* Air–bone gap at each bone frequency, for spotting a conductive component (gap ≥ 15 dB). */
+  function airBoneGaps(ag) {
+    const out = {};
+    EARS.forEach(function (e) {
+      const x = (ag || {})[e] || {};
+      out[e] = AG_BONE.map(function (f) { const a = num((x.air || {})[f]), b = num((x.bone || {})[f]); return a == null || b == null ? null : a - b; });
+    });
+    return out;
+  }
+
+  /* One line for lists and letters, e.g. "R: Moderate (42 dB HL) · L: Mild (28 dB HL)". */
+  function evaluationSummary(ev) {
+    const d = ev.data || {};
+    if (ev.template === 'aud-pta') {
+      const s = audiogramSummary(d.audiogram);
+      return EARS.map(function (e) { return s[e].pta == null ? '' : e + ': ' + s[e].grade + ' (' + s[e].pta + ' dB HL)'; }).filter(Boolean).join(' · ');
+    }
+    const keys = ['impression', 'interpretation', 'decision', 'plan'];
+    for (let i = 0; i < keys.length; i++) if (d[keys[i]]) return String(d[keys[i]]).split('\n')[0].slice(0, 140);
+    return '';
+  }
+
+  /* ---------- hearing devices ---------- */
+  const DEVICE_TYPES = { 'hearing-aid': 'Hearing aid', ci: 'Cochlear implant', abi: 'Auditory brainstem implant', 'bone-anchored': 'Bone-anchored / bone conduction', 'remote-mic': 'Remote microphone' };
+  const MAKERS = {
+    'hearing-aid': ['Phonak', 'Oticon', 'Signia', 'ReSound', 'Widex', 'Starkey', 'Bernafon', 'Unitron', 'Rexton', 'Other'],
+    ci: ['Cochlear', 'MED-EL', 'Advanced Bionics', 'Oticon Medical', 'Other'],
+    abi: ['Cochlear', 'MED-EL', 'Other'],
+    'bone-anchored': ['Cochlear', 'Oticon Medical', 'MED-EL', 'Other'],
+    'remote-mic': ['Phonak', 'Oticon', 'Cochlear', 'Other']
+  };
+  const FITTING_KINDS = { fit: 'First fit', 'fine-tune': 'Fine-tuning', rem: 'Real-ear verification', activation: 'Switch-on (activation)', mapping: 'Mapping', check: 'Device check', repair: 'Repair / replacement' };
+  /* Electrode count on the array, for the mapping table (CI and ABI). */
+  function electrodeCount(device) {
+    if (!device || (device.type !== 'ci' && device.type !== 'abi')) return 0;
+    if (device.type === 'abi') return device.maker === 'MED-EL' ? 12 : 21;
+    return { Cochlear: 22, 'MED-EL': 12, 'Advanced Bionics': 16, 'Oticon Medical': 20 }[device.maker] || 22;
+  }
+  /* Devices due a check: warranty ending within 60 days, or no fitting/check for 6 months. */
+  function deviceAlerts(device, fittings, today) {
+    today = today || todayISO();
+    const out = [];
+    if (device.status && device.status !== 'active') return out;
+    if (device.warrantyTo && device.warrantyTo >= today && device.warrantyTo <= addDays(today, 60)) out.push('Warranty ends ' + device.warrantyTo);
+    if (device.warrantyTo && device.warrantyTo < today) out.push('Out of warranty');
+    const last = (fittings || []).filter(function (f) { return f.deviceId === device.id; }).map(function (f) { return f.at; }).sort().pop() || device.fittedAt;
+    if (last && last < addDays(today, -183)) out.push('No review for 6 months');
+    return out;
+  }
+
+  /*
+   * A fitting session from the fitting PC bridge, matched to a patient and device. The bridge reports the patient's
+   * number as the fitting software holds it (TJS case code, entered as the Noah patient number) and each device's serial.
+   */
+  function matchBridgeSession(state, sess) {
+    const ref = String((sess.patient || {}).number || '').trim().toUpperCase();
+    const p = ref && (state.patients || []).find(function (x) { return String(x.caseCode || '').toUpperCase() === ref; });
+    const devices = (sess.devices || []).map(function (d) {
+      const serial = String(d.serial || '').trim();
+      const existing = p && serial && (state.devices || []).find(function (x) { return x.patientId === p.id && x.serial === serial; });
+      return { incoming: d, existing: existing || null };
+    });
+    return { patient: p || null, devices: devices, already: (state.fittings || []).some(function (f) { return f.bridgeRef && f.bridgeRef === sess.id; }) };
+  }
+
+  /* ---------- department rules: leave, materials, team ---------- */
+
+  /*
+   * Who handles someone's leave. Clinicians and students: their own department's supervisor. Supervisors, and anyone
+   * in a department without one: the director (organisation lead).
+   */
+  function leaveApprovers(state, user) {
+    const users = state.users || [];
+    const leads = users.filter(isOrgLead).map(function (u) { return u.id; });
+    if (!user || user.role === 'supervisor' || !user.deptId) return leads.filter(function (id) { return id !== (user && user.id); });
+    const heads = users.filter(function (u) { return u.role === 'supervisor' && u.deptId === user.deptId && u.id !== user.id; }).map(function (u) { return u.id; });
+    return heads.length ? heads : leads;
+  }
+  function handlesLeaveOf(state, viewer, userId) {
+    const who = (state.users || []).find(function (u) { return u.id === userId; });
+    return !!viewer && leaveApprovers(state, who).indexOf(viewer.id) >= 0;
+  }
+
+  /*
+   * Accounts: the director manages anyone; a department supervisor manages the clinicians and students of their own
+   * department (not supervisors, the front desk or other departments).
+   */
+  function canManageAccount(manager, target) {
+    if (!manager || !target) return false;
+    if (isOrgLead(manager)) return true;
+    return isDeptHead(manager) && target.deptId === manager.deptId && ['therapist', 'student', 'diagnostician'].indexOf(target.role) >= 0;
+  }
+
+  /* Materials belong to a department. The director sees them all; nobody lends between departments. */
+  function canSeeMaterial(user, m) {
+    if (!user || !m) return false;
+    if (isOrgLead(user)) return true;
+    if (user.role === 'admin') return false;
+    return (m.deptId || '') === (user.deptId || '');
+  }
+
+  /* Colleagues in the same department (the director's colleagues are everyone). */
+  function sameDepartment(viewer, other) {
+    if (!viewer || !other) return false;
+    if (isOrgLead(viewer)) return true;
+    return (viewer.deptId || '') === (other.deptId || '');
   }
 
   /* Can this patient be allotted to this clinician? */
@@ -384,7 +899,7 @@
   }
 
   /* Who is actually seeing the patient in this session. */
-  function clinicianFor(appt, patient) { return appt.coverBy || (patient && patient.assignedTo) || ''; }
+  function clinicianFor(appt, patient) { return appt.coverBy || appt.clinicianId || (patient && patient.assignedTo) || ''; }
 
   /* A user's sessions (own patients not covered by someone else, plus sessions they cover) in a date range. */
   function sessionsFor(userId, appts, patientsById, from, to) {
@@ -405,8 +920,12 @@
         return b.id !== appt.id && b.status !== 'cancelled' && overlaps(appt, b) && clinicianFor(b, ctx.patientsById[b.patientId]) === u.id;
       });
     };
+    // Cover comes only from the away person's own department.
+    const away = ctx.users.find(function (u) { return u.id === ctx.awayId; });
+    const dept = away ? away.deptId || '' : null;
     const ranked = ctx.users.filter(function (u) {
-      if (u.id === ctx.awayId || (u.role !== 'therapist' && u.role !== 'student')) return false;
+      if (u.id === ctx.awayId || ['therapist', 'student', 'diagnostician'].indexOf(u.role) < 0) return false;
+      if (dept !== null && (u.deptId || '') !== dept) return false;
       if (u.role === 'student' && !(p.consent && p.consent.students)) return false;
       return !onLeave(u.id, appt.date, ctx.leaves) && !busy(u);
     }).map(function (u) {
@@ -434,15 +953,17 @@
     const a = c.assessment || {}, p = c.patient || {};
     const when = a.date ? formatDate(a.date, { day: 'numeric', month: 'long', year: 'numeric' }) : 'recently';
     const outcome = [a.diagnosis, a.severity ? '(' + a.severity.toLowerCase() + ')' : ''].filter(Boolean).join(' ');
-    const next = c.referred ? 'We have referred ' + (kind === 'family-report' ? firstNameOf(p.name) : 'them') + ' to our therapy team, who will contact ' + (kind === 'family-report' ? 'you' : 'the family') + ' to arrange sessions.'
-      : c.closed ? 'No therapy is needed at present.' : 'We will be in touch about the next steps.';
+    const team = c.nextDept ? 'our ' + c.nextDept + ' team' : 'the right team';
+    const next = c.referred ? 'We have referred ' + (kind === 'family-report' ? firstNameOf(p.name) : 'them') + ' to ' + team + ', who will contact ' + (kind === 'family-report' ? 'you' : 'the family') + ' to arrange sessions.'
+      : c.closed ? 'No further treatment is needed at present.' : 'We will be in touch about the next steps.';
+    const what = c.dept ? 'an assessment in ' + c.dept : 'a speech and language assessment';
     const sign = ['', 'With best wishes,', c.assessor, c.clinic].filter(function (x, i) { return i < 2 || x; }).join('\n');
     if (kind === 'family-report') {
       const greet = p.guardian ? 'Dear ' + String(p.guardian).replace(/^.*?:\s*/, '') : 'Dear ' + (p.name || '');
       return {
         subject: 'Your assessment summary from ' + (c.clinic || 'the clinic'),
         body: [greet + ',', '',
-          'Thank you for ' + (p.guardian ? 'bringing ' + firstNameOf(p.name) : 'coming') + ' for a speech and language assessment on ' + when + '. Here is a short summary.', '',
+          'Thank you for ' + (p.guardian ? 'bringing ' + firstNameOf(p.name) : 'coming') + ' for ' + what + ' on ' + when + '. Here is a short summary.', '',
           a.tests ? 'What we did: ' + a.tests : '', a.findings ? 'What we found: ' + a.findings : '', outcome ? 'Outcome: ' + outcome : '',
           a.recommendations ? 'What we recommend: ' + a.recommendations + (a.frequency ? ' (' + a.frequency + ')' : '') : '', '', next, '',
           'Please reply or call us if you have any questions.', sign].filter(function (x, i, arr) { return x !== '' || arr[i - 1] !== ''; }).join('\n')
@@ -452,7 +973,7 @@
       return {
         subject: 'Thank you for your referral – ' + (p.caseCode || ''),
         body: ['Dear ' + (c.referrerName || 'colleague') + ',', '',
-          'Thank you for referring ' + initials(p.name) + ' (our case ' + (p.caseCode || '') + ') to ' + (c.clinic || 'us') + '. We assessed them on ' + when + '.', '',
+          'Thank you for referring ' + initials(p.name) + ' (our case ' + (p.caseCode || '') + ') to ' + (c.dept ? 'our ' + c.dept + ' department at ' : '') + (c.clinic || 'us') + '. We assessed them on ' + when + '.', '',
           outcome ? 'Outcome: ' + outcome : '', a.recommendations ? 'Plan: ' + a.recommendations + (a.frequency ? ' (' + a.frequency + ')' : '') : '', '', next, '',
           'Thank you again for thinking of us. Please contact us if you would like to discuss the case.', sign].filter(function (x, i, arr) { return x !== '' || arr[i - 1] !== ''; }).join('\n')
       };
@@ -566,7 +1087,7 @@
 
   /* ---------- per-patient backup bundles (for crypto-shredding) ---------- */
 
-  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters'];
+  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'];
 
   /*
    * Split app data into what is shared (people, materials, settings, receipts) and one bundle per patient,
@@ -707,7 +1228,14 @@
     clientReport: clientReport, PROGRESS_LABELS: PROGRESS_LABELS,
     toMinutes: toMinutes, fromMinutes: fromMinutes, layoutDay: layoutDay, splitByLunch: splitByLunch,
     CONDITIONS: CONDITIONS, conditionFamily: conditionFamily, ageGroup: ageGroup, caseLabel: caseLabel,
-    ROLES: ROLES, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
+    ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
+    EPISODE_SOURCE: EPISODE_SOURCE, ORIGINS: ORIGINS, originOf: originOf, requestNewPatient: requestNewPatient, registerAtDesk: registerAtDesk, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
+    isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
+    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
+    canSeeMaterial: canSeeMaterial, canManageAccount: canManageAccount, sameDepartment: sameDepartment,
+    TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
+    hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
+    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,

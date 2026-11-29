@@ -169,6 +169,7 @@ function createServer(opts) {
     vault.write('clinic-data.json', db);
   }
   Sync.ensureIds(db.state);
+  Sync.migrateDepartments(db.state);
   ['attachments', 'consents', 'events', 'letters'].forEach((k) => { if (!Array.isArray(db.state[k])) db.state[k] = []; });
   const sessions = new Map(); // token -> { userId, created, seen }
   const failures = new Map(); // login -> { n, until }
@@ -276,7 +277,7 @@ function createServer(opts) {
   function headers(type, extra) {
     return Object.assign({
       'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' http://127.0.0.1:47820; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       'Cache-Control': 'no-cache'
     }, secure ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}, extra || {});
   }
@@ -318,7 +319,7 @@ function createServer(opts) {
   function info() {
     return { app: 'TJS', version: PKG.version, license: 'AGPL-3.0-or-later', author: 'Meenakshi Ramesh', source: opts.source, clinic: db.state.settings.messaging && db.state.settings.messaging.clinicName || '',
       encryptedAtRest: !!process.env.THERAPY_DATA_PASSPHRASE, https: secure, demo: !!db.state.seeded,
-      demoAccounts: db.state.seeded ? db.state.users.map((u) => ({ login: u.email || u.name, name: u.name, role: u.role })) : null };
+      demoAccounts: db.state.seeded ? db.state.users.map((u) => ({ login: u.email || u.name, name: u.name, role: u.role, deptId: u.deptId || '', dept: ((db.state.departments || []).find((d) => d.id === u.deptId) || {}).name || '', title: L.jobTitle(u, db.state.departments) })) : null };
   }
 
   async function api(req, res, pathname) {
@@ -399,7 +400,7 @@ function createServer(opts) {
       const body = await readBody(req);
       const target = userById(body.userId);
       if (!target) return json(res, 404, { error: 'No such account' });
-      if (target.id !== me.id && me.role !== 'supervisor') return json(res, 403, { error: 'Only a supervisor can reset someone else\'s password' });
+      if (target.id !== me.id && !L.canManageAccount(me, target)) return json(res, 403, { error: 'Only the director or the person\'s department supervisor can reset their password' });
       if (String(body.password || '').length < 8) return json(res, 400, { error: 'Use at least 8 characters.' });
       Object.assign(target, hashPassword(body.password), { mustChange: target.id === me.id ? false : !!body.mustChange });
       if (target.id !== me.id) endSessionsOf(target.id);

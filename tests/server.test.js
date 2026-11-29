@@ -60,7 +60,7 @@ test('each person gets only what their role may see; changes reach colleagues', 
     const sup = client(s.base), stu = client(s.base);
     assert.strictEqual((await stu('POST', 'api/login', { login: 'ana@uni.example', password: 'wrong' })).status, 401);
     const demo = (await sup('GET', 'api/info')).body.demoAccounts;
-    const student = demo.find((u) => u.role === 'student');
+    const student = demo.find((u) => u.login === 'aisha@uni.example');
     assert.strictEqual((await stu('POST', 'api/login', { login: student.login, password: 'demo1234' })).status, 200);
     assert.strictEqual((await sup('POST', 'api/login', { login: 'priya@clinic.example', password: 'demo1234' })).status, 200);
 
@@ -165,7 +165,7 @@ test('files on the clinic server: encrypted on disk, need-to-know, removed when 
     const sup = client(s.base), stu = client(s.base);
     await sup('POST', 'api/login', { login: 'priya@clinic.example', password: 'demo1234' });
     const demo = (await sup('GET', 'api/info')).body.demoAccounts;
-    await stu('POST', 'api/login', { login: demo.find((u) => u.role === 'student').login, password: 'demo1234' });
+    await stu('POST', 'api/login', { login: demo.find((u) => u.login === 'aisha@uni.example').login, password: 'demo1234' });
     const full = (await sup('GET', 'api/state')).body.state;
     const mine = (await stu('GET', 'api/state')).body;
     const own = mine.state.patients.find((p) => p.assignedTo === mine.me);
@@ -186,7 +186,7 @@ test('files on the clinic server: encrypted on disk, need-to-know, removed when 
     assert.strictEqual(got.status, 200);
     assert.strictEqual(await got.text(), '%PDF-1.4 secret report');
     assert.strictEqual(got.headers.get('content-disposition'), 'attachment');
-    const stuC = { cookie: await login(demo.find((u) => u.role === 'student').login) };
+    const stuC = { cookie: await login(demo.find((u) => u.login === 'aisha@uni.example').login) };
     assert.strictEqual((await fetch(s.base + 'api/files/fil_abc123', { headers: { cookie: stuC.cookie } })).status, 404, 'student cannot open another clinician\'s patient file');
     assert.ok(!(await stu('GET', 'api/state')).body.state.attachments.some((a) => a.id === 'fil_abc123'));
     // a student's own unfiled upload: only they (and supervisors) see it, and only they can file it to their case
