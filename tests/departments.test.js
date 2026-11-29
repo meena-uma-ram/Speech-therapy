@@ -135,7 +135,7 @@ test('referral between departments: accept opens the episode, decline needs a re
   // No head in OT: the organisation lead hears about it.
   assert.deepStrictEqual(r.notes[0].to, ['u_lead']);
   assert.match(L.referToDept(s, { patientId: 'p9', toDeptId: 'dep_ot', reason: 'again' }, aud).error, /already/);
-  const lead = s.users[0];
+  const lead = { id: 'u_othead', name: 'OT head', role: 'supervisor', deptId: 'dep_ot' }; // the receiving supervisor answers
   const ok = L.respondToReferral(s, r.referral.id, true, '', lead);
   assert.strictEqual(ok.episode.status, 'waiting');
   assert.strictEqual(ok.episode.id, r.episode.id);
@@ -153,7 +153,7 @@ test('arriving in a speech department joins its own queues; speech screens keep 
   const s = withPatient();
   const aud = s.users.find((u) => u.id === 'u_aud');
   const r = L.referToDept(s, { patientId: 'p9', toDeptId: 'dep_slt', reason: 'Speech delay with hearing loss' }, aud);
-  L.respondToReferral(s, r.referral.id, true, '', s.users[0]);
+  L.respondToReferral(s, r.referral.id, true, '', { id: 'u_slthead', name: 'SLT head', role: 'supervisor', deptId: 'dep_slt' });
   const p = s.patients.find((x) => x.id === 'p9');
   assert.strictEqual(p.status, 'referred');
   const legacy = s.referrals.filter((x) => x.patientId === 'p9' && !x.toDeptId && x.status === 'pending');
@@ -246,4 +246,20 @@ test('materials belong to a department', () => {
   assert.deepStrictEqual(Sync.viewFor(U('u_ther'), s).materials.map((m) => m.id), ['m1']);
   assert.deepStrictEqual(Sync.viewFor(U('u_lead'), s).materials.map((m) => m.id), ['m1', 'm2']);
   assert.match(Sync.checkWrite(U('u_aud'), { c: 'materials', id: 'm1', v: Object.assign({}, s.materials[0], { name: 'x' }) }, s), /access/);
+});
+
+test('the director oversees departments but has no supervisor controls', () => {
+  const s = withPatient();
+  const lead = s.users.find((u) => u.id === 'u_lead');
+  const r = L.referToDept(s, { patientId: 'p9', toDeptId: 'dep_aud', reason: 'Hearing' }, s.users.find((u) => u.id === 'u_ther'));
+  assert.match(L.respondToReferral(s, r.referral.id, true, '', lead).error, /supervisor/);
+  assert.strictEqual(L.respondToReferral(s, r.referral.id, true, '', s.users.find((u) => u.id === 'u_audhead')).episode.status, 'waiting');
+  assert.match(L.allotEpisode(s, r.episode.id, s.users.find((u) => u.id === 'u_aud'), lead).error, /supervisor/);
+  // On the server too.
+  const ep = s.episodes.find((e) => e.id === r.episode.id);
+  assert.match(Sync.checkWrite(lead, { c: 'episodes', id: ep.id, v: Object.assign({}, ep, { status: 'active', assignedTo: 'u_aud' }) }, s), /supervisor/);
+  assert.strictEqual(Sync.checkWrite(s.users.find((u) => u.id === 'u_audhead'), { c: 'episodes', id: ep.id, v: Object.assign({}, ep, { status: 'active', assignedTo: 'u_aud' }) }, s), '');
+  // The director still sees everything and manages departments and accounts.
+  assert.strictEqual(Object.keys(Sync.visiblePatients(lead, s)).length, s.patients.length);
+  assert.strictEqual(Sync.checkWrite(lead, { c: 'departments', id: 'dep_new', v: { id: 'dep_new', name: 'Psychology' } }, s), '');
 });

@@ -18,7 +18,7 @@ The **Department** page gives a head referrals in, the list to allot, the patien
 
 | Role | Home page | Sees |
 |---|---|---|
-| Director (organisation lead) | Overview | Everything. Manages departments, people, supervisors' leave and erasure. |
+| Director (organisation lead) | Overview | Every department, read only. Manages departments, people, supervisors' leave and erasure, but does not answer referrals, allot, assess, review students' work or arrange cover: each department's supervisor does that. |
 | Department supervisor | My department | Their department's patients, sessions, materials, leave and students' work. |
 | Clinician | My day | Patients allotted to them, their department's waiting list, assessments and letters. |
 | Student | My day | Cases their supervisor allots (with the family's consent) and their coursework. |

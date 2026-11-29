@@ -411,7 +411,7 @@
       '<p class="small muted">' + esc([p.guardian, p.contact].filter(Boolean).join(' · ')) + '</p>' +
       (p.status === 'active' || p.status === 'discharged' ? '<p class="small">' + countsLine(p) + '</p>' : '') + '</div>' +
       '<div class="head-actions">' + (canManage(p) ? '<button class="btn btn-ghost" data-action="edit-patient" data-id="' + p.id + '">Edit</button>' : '') +
-      ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && me().role === 'supervisor') ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
+      ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && L.isDeptHead(me())) ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
       (isStudentCase(p) ? '<a class="btn btn-ghost" href="#/cases/' + p.id + '">Coursework</a>' : '') + '</div></header>' +
       departmentsStrip(p) +
       (desk ? '' : tabs(base, tab, [['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
@@ -422,7 +422,7 @@
     if (tab === 'devices') return html + devicesTab(p);
 
     if (tab === 'goals') {
-      html += '<div class="actions"><button class="btn btn-primary" data-action="new-goal" data-patient="' + p.id + '">+ Add SMART goal</button></div>';
+      if (!isDirector()) html += '<div class="actions"><button class="btn btn-primary" data-action="new-goal" data-patient="' + p.id + '">+ Add SMART goal</button></div>';
       html += goals.length ? goals.map(function (g) { return goalCard(g, m, false); }).join('') : '<p class="muted">No goals yet.</p>';
     }
     if (tab === 'progress') {
@@ -882,7 +882,7 @@
   function canSee(p) { return L.canSeePatient(me(), p, grants(), S.state.episodes); }
   function canManage(p) {
     const u = me();
-    return u.role === 'supervisor' || u.role === 'admin' || (u.role === 'therapist' && p.assignedTo === u.id) || (u.role === 'diagnostician' && p.status === 'waiting') ||
+    return L.isDeptHead(u) || u.role === 'admin' || (u.role === 'therapist' && p.assignedTo === u.id) || (u.role === 'diagnostician' && p.status === 'waiting') ||
       S.episodesFor(p.id).some(function (e) { return e.assignedTo === u.id && e.status === 'active'; });
   }
   function nm(p) {
@@ -1036,7 +1036,7 @@
         const a = S.state.assessments.find(function (x) { return x.patientId === p.id && x.status === 'draft'; });
         return '<li><div class="row"><div><strong>' + esc(nm(p)) + '</strong> ' + caseTag(p) +
           '<div class="muted small">' + esc(p.caseCode) + (a && a.source ? ' · Referred by ' + esc(a.source) : '') + (a && a.reason ? ' – ' + esc(a.reason) : '') + '</div></div>' +
-          (a ? '<a class="btn btn-sm btn-primary" href="#/assessment/' + a.id + '">Continue assessment</a>'
+          (isDirector() ? '' : a ? '<a class="btn btn-sm btn-primary" href="#/assessment/' + a.id + '">Continue assessment</a>'
             : '<button class="btn btn-sm btn-primary" data-action="start-assessment" data-patient="' + p.id + '">Start assessment</button>') + '</div></li>';
       }).join('') + '</ul>';
     }
@@ -1192,7 +1192,7 @@
           '<p class="small consent-line">Therapy ' + tick(c.therapy) + ' · Student clinicians ' + tick(c.students) + ' · Reports to family ' + tick(c.shareReports) +
           (C.reviewNeeded(p, S.state.consents, L.todayISO(), region().adultAge).length ? ' <a class="badge badge-warn" href="#/patients/' + p.id + '?tab=record">Consent: ask again</a>' : '') + '</p>' +
           '<div class="actions wrap"><a class="btn btn-sm" href="#/assessment/' + a.id + '">Assessment</a>' +
-          (u.role === 'supervisor' ? '<button class="btn btn-sm btn-primary" data-action="allot" data-patient="' + p.id + '">Allot</button>'
+          (isDirector() ? '' : u.role === 'supervisor' ? '<button class="btn btn-sm btn-primary" data-action="allot" data-patient="' + p.id + '">Allot</button>'
             : '<button class="btn btn-sm btn-primary" data-action="take-case" data-patient="' + p.id + '">Take on this case</button>') +
           '</div></article>';
       }).join('');
@@ -1341,7 +1341,7 @@
     if (!canSee(p)) return noAccess();
     const u = me();
     const editable = d.authorId === u.id && (d.status === 'draft' || d.status === 'returned');
-    const reviewing = u.role === 'supervisor' && d.status === 'submitted';
+    const reviewing = L.isDeptHead(u) && d.status === 'submitted';
     const a = d.appointmentId && S.appointment(d.appointmentId);
     const lastReturn = (d.history || []).filter(function (h) { return h.action === 'returned'; }).slice(-1)[0];
 
@@ -1944,7 +1944,7 @@
   }
   function canRunSession(a, p) {
     const u = me();
-    return u.role === 'supervisor' || L.clinicianFor(a, p) === u.id || p.assignedTo === u.id;
+    return L.isDeptHead(u) || L.clinicianFor(a, p) === u.id || p.assignedTo === u.id;
   }
 
   function apptBadges(a, p) {
@@ -2115,6 +2115,16 @@
     const to = L.leaveApprovers(st, u).map(userName).join(', ') || 'the director';
     let html = '<header class="page-head"><div><p class="eyebrow">' + esc(u.deptId ? deptName(u.deptId) : 'Organisation') + '</p><h1>Leave &amp; cover</h1><p class="muted">' +
       (lead ? 'Leave requests from department supervisors' : isSup ? 'Leave in your department, and cover from your own team' : 'Ask ' + esc(to) + ' for leave; cover comes from your department') + '</p></div></header>';
+    if (lead) {
+      const reqs = st.leave.filter(function (l) { return L.handlesLeaveOf(st, u, l.userId); }).sort(function (a, b) { return (a.status !== 'requested') - (b.status !== 'requested') || a.from.localeCompare(b.from); });
+      return html + '<h2>Supervisors\u2019 leave</h2>' + (reqs.length ? reqs.map(function (l) {
+        return '<article class="card"><div class="card-head"><div><strong>' + esc(userName(l.userId)) + '</strong> · ' + esc(title(S.user(l.userId))) + '<div class="muted small">' +
+          esc(L.formatDate(l.from, { weekday: 'short', day: 'numeric', month: 'short' })) + (l.to !== l.from ? ' – ' + esc(L.formatDate(l.to, { weekday: 'short', day: 'numeric', month: 'short' })) : '') + ' · ' + esc(l.reason) + (l.note ? ' · ' + esc(l.note) : '') + '</div></div>' +
+          (l.status === 'approved' ? '<span class="badge badge-good">Approved</span>' : l.status === 'declined' ? '<span class="badge badge-muted">Declined</span>'
+            : '<div class="head-actions"><button class="btn btn-sm btn-primary" data-action="leave-answer" data-id="' + l.id + '" data-answer="approved">Approve</button><button class="btn btn-sm" data-action="leave-answer" data-id="' + l.id + '" data-answer="declined">Decline</button></div>') +
+          '</div><p class="small muted">Cover for their sessions is arranged inside their department.</p></article>';
+      }).join('') : '<div class="empty"><p>No leave requests from supervisors.</p></div>');
+    }
     if (isSup) {
       html += '<form class="card" id="autocover-form"><label class="check"><input type="checkbox" name="autoCover"' + (st.settings.autoCover ? ' checked' : '') + '> ' +
         'Assign cover automatically as soon as leave is requested (free colleagues in the same department with the lightest day; students only with patient consent)</label>' +
@@ -2122,7 +2132,6 @@
       const reqs = st.leave.filter(function (l) { return L.handlesLeaveOf(st, u, l.userId); })
         .sort(function (a, b) { return (a.status === 'covered') - (b.status === 'covered') || a.from.localeCompare(b.from); });
       html += '<h2>Requests to you</h2>' + (reqs.length ? reqs.map(function (l) { return leaveCard(l, true); }).join('') : '<div class="empty"><p>No leave requests.</p></div>');
-      if (lead) return html;
     }
     html += '<form id="leave-form" class="card"><h2>Request leave</h2><p class="small muted">Goes to ' + esc(to) + '.</p><div class="grid-3">' +
       '<label>From<input type="date" name="from" required value="' + L.addDays(L.todayISO(), 1) + '"></label>' +
@@ -3615,7 +3624,9 @@
     if (L.isDeptHead(u)) return [S.dept(u.deptId)].filter(Boolean);
     return [];
   }
-  function headOf(deptId) { const u = me(); return L.isOrgLead(u) || (L.isDeptHead(u) && u.deptId === deptId); }
+  /* Only a department's own supervisor runs it. The director oversees every department but has no supervisor controls. */
+  function headOf(deptId) { const u = me(); return L.isDeptHead(u) && u.deptId === deptId; }
+  function isDirector() { return L.isOrgLead(me()); }
   /* The Department page: heads, and clinicians outside the two speech departments (who have no Cases/Diagnostics page). */
   function seesDeptView(u) { return u.role === 'supervisor' || (u.role !== 'admin' && !!u.deptId); }
 
@@ -3656,7 +3667,7 @@
       return '<span class="dept-chip"><strong>' + esc(d ? d.name : 'Unknown department') + '</strong> ' + epBadge(e) +
         (e.assignedTo ? ' <span class="muted small">' + esc(userName(e.assignedTo)) + '</span>' : '') + (act ? ' ' + act : '') + '</span>';
     }).join('') : '<span class="muted small">Not with any department yet.</span>') +
-      (u.role !== 'student' ? ' <button class="btn btn-sm" data-action="refer-dept" data-patient="' + p.id + '">Refer to department</button>' : '') + '</section>';
+      (u.role !== 'student' && !L.isOrgLead(u) ? ' <button class="btn btn-sm" data-action="refer-dept" data-patient="' + p.id + '">Refer to department</button>' : '') + '</section>';
   }
 
   function referForm(pid) {
@@ -3731,7 +3742,15 @@
       S.audit((res.episode.status === 'discharged' ? 'Discharged from ' : 'Reopened in ') + deptName(res.episode.deptId), res.episode.patientId);
       render();
     },
-    'new-intake': function () { patientForm(null, { intake: true }); }
+    'new-intake': function () { patientForm(null, { intake: true }); },
+    'leave-answer': function (el) {
+      const l = S.state.leave.find(function (x) { return x.id === el.dataset.id; });
+      l.status = el.dataset.answer; l.answeredBy = me().id; l.answeredAt = new Date().toISOString();
+      S.upsert('leave', l);
+      S.send(l.userId, { kind: 'leave', link: '#/leave', subject: 'Leave ' + l.status + ' – ' + L.formatDate(l.from, { day: 'numeric', month: 'short' }) + (l.to !== l.from ? ' to ' + L.formatDate(l.to, { day: 'numeric', month: 'short' }) : ''), body: 'By ' + me().name + '.' });
+      S.audit('Leave ' + l.status, null, userName(l.userId));
+      render();
+    }
   });
 
   function deptHash(d, tab) { return '#/dept?dept=' + encodeURIComponent(d) + '&tab=' + tab; }
@@ -3795,6 +3814,8 @@
     if (!d || (lead && mine.indexOf(d) < 0 && !L.isOrgLead(u)) || (!lead && d.id !== u.deptId)) d = S.dept(u.deptId) && (!lead || mine.indexOf(S.dept(u.deptId)) >= 0) ? S.dept(u.deptId) : mine[0];
     if (!d) return '<header class="page-head"><div><h1>Departments</h1></div></header><div class="empty"><p>No departments yet.</p>' + (L.isOrgLead(u) ? '<a class="btn" href="#/privacy">Add departments in Settings</a>' : '') + '</div>';
     const disc = d.discipline, dx = disc === 'slp-dx', slt = disc === 'slp';
+    const acts = headOf(d.id);          // this department's supervisor
+    const director = L.isOrgLead(u);    // sees every department, runs none
     const eps = st.episodes.filter(function (e) { return e.deptId === d.id; });
     const ids = deptPatientIds(d.id);
     const incoming = st.referrals.filter(function (r) { return r.toDeptId === d.id && r.status === 'pending'; });
@@ -3827,9 +3848,9 @@
     if (lead && pendingTests) list.push(['tests', 'Investigations pending' + n(pendingTests)]);
     const tab = list.some(function (t) { return t[0] === params.tab; }) ? params.tab : list[0][0] === 'in' && !incoming.length ? 'waiting' : list[0][0];
     let html = '<header class="page-head"><div><p class="eyebrow">' + esc(deptLabel(d)) + (d.code ? ' · ' + esc(d.code) : '') + '</p><h1>' + esc(d.name) + '</h1>' +
-      '<p class="muted">' + (lead ? 'Referrals, waiting list, allotment, caseload and students' : u.role === 'student' ? 'Cases your supervisor allotted to you' : 'Your patients, assessments and letters') + '</p></div>' +
+      '<p class="muted">' + (director ? 'Overview of this department. Its supervisor, ' + esc(L.headsOf(st, d.id).filter(function (id) { return id !== u.id; }).map(userName).join(', ') || 'when appointed') + ', runs referrals, allotment and students.' : lead ? 'Referrals, waiting list, allotment, caseload and students' : u.role === 'student' ? 'Cases your supervisor allotted to you' : 'Your patients, assessments and letters') + '</p></div>' +
       '<div class="head-actions">' + (L.isOrgLead(u) || mine.length > 1 ? '<label class="sr-only" for="dept-switch">Department</label><select id="dept-switch">' + mine.map(function (x) { return opt(x.id, x.name, x.id === d.id); }).join('') + '</select>' : '') +
-      (u.role !== 'student' ? '<button class="btn btn-primary" data-action="new-patient">+ Register patient</button>' : '') + '</div></header>' +
+      (u.role !== 'student' && !director ? '<button class="btn btn-primary" data-action="new-patient">+ Register patient</button>' : '') + '</div></header>' +
       (lead ? deptKpis(d, { incoming: incoming, waitList: waitList, toAllot: toAllot, review: review }) : '') +
       '<nav class="tabs dept-tabs" role="tablist">' + list.map(function (t) {
         return '<a role="tab" class="tab' + (t[0] === tab ? ' active' : '') + '" href="' + deptHash(d.id, t[0]) + '"' + (t[0] === tab ? ' aria-selected="true"' : '') + '>' + esc(t[1]) + '</a>';
@@ -3848,8 +3869,8 @@
         return '<article class="card referral"><div class="card-head"><div>' + patientCell(r.patientId) + '</div>' + prioBadge(r.priority) + '</div>' +
           '<p class="small muted">From ' + esc(userName(r.fromId)) + (r.fromDeptId ? ', ' + esc(deptName(r.fromDeptId)) : (S.user(r.fromId) || {}).role === 'admin' ? ', front desk' : '') + ' · ' + since(r.at) + '</p>' +
           '<p>' + esc(r.reason) + '</p><p class="small consent-line">Treatment ' + tick(c.therapy) + ' · Student clinicians ' + tick(c.students) + '</p>' +
-          '<div class="actions wrap"><button class="btn btn-sm btn-primary" data-action="accept-ref" data-id="' + r.id + '">Accept</button>' +
-          '<button class="btn btn-sm" data-action="decline-ref" data-id="' + r.id + '">Decline</button></div></article>';
+          (acts ? '<div class="actions wrap"><button class="btn btn-sm btn-primary" data-action="accept-ref" data-id="' + r.id + '">Accept</button>' +
+          '<button class="btn btn-sm" data-action="decline-ref" data-id="' + r.id + '">Decline</button></div>' : '<p class="small muted">Waiting for the department supervisor.</p>') + '</article>';
       }).join('');
     }
     if (tab === 'waiting') {
@@ -3857,8 +3878,8 @@
       if (!waitList.length) return empty('No one is waiting for a first assessment.');
       return epTable(waitList.sort(byPrio), ['Patient', 'Came from', 'Reason', 'Priority', 'Waiting since', ''], function (e) {
         return '<tr><td>' + patientCell(e.patientId) + '</td><td>' + esc(L.EPISODE_SOURCE[e.source] || '') + '</td><td>' + esc(e.reason || '') + '</td><td>' + prioBadge(e.priority) + '</td><td class="nowrap">' + since(e.openedAt) + '</td>' +
-          '<td class="nowrap">' + (L.templatesFor(d).length ? '<button class="btn btn-sm btn-primary" data-action="new-eval" data-patient="' + e.patientId + '">Assess</button> ' : '') +
-          (lead ? '<button class="btn btn-sm" data-action="allot-ep" data-id="' + e.id + '">Allot</button>' : '') + '</td></tr>';
+          '<td class="nowrap">' + (L.templatesFor(d).length && !director ? '<button class="btn btn-sm btn-primary" data-action="new-eval" data-patient="' + e.patientId + '">Assess</button> ' : '') +
+          (acts ? '<button class="btn btn-sm" data-action="allot-ep" data-id="' + e.id + '">Allot</button>' : '') + '</td></tr>';
       });
     }
     if (tab === 'allot') {
@@ -3867,7 +3888,7 @@
       return epTable(toAllot.sort(byPrio), ['Patient', 'Assessment', 'Priority', 'Since', ''], function (e) {
         const ev = S.state.evaluations.filter(function (x) { return x.patientId === e.patientId && x.deptId === d.id && x.status === 'completed'; }).sort(function (a, b) { return b.date.localeCompare(a.date); })[0];
         return '<tr><td>' + patientCell(e.patientId) + '</td><td>' + (ev ? '<a href="#/eval/' + ev.id + '">' + esc((L.TEMPLATES[ev.template] || {}).label || '') + '</a><div class="muted small">' + esc(L.evaluationSummary(ev)) + '</div>' : '—') + '</td>' +
-          '<td>' + prioBadge(e.priority) + '</td><td class="nowrap">' + since(e.openedAt) + '</td><td><button class="btn btn-sm btn-primary" data-action="allot-ep" data-id="' + e.id + '">Allot</button></td></tr>';
+          '<td>' + prioBadge(e.priority) + '</td><td class="nowrap">' + since(e.openedAt) + '</td><td>' + (acts ? '<button class="btn btn-sm btn-primary" data-action="allot-ep" data-id="' + e.id + '">Allot</button>' : '') + '</td></tr>';
       });
     }
     if (tab === 'care') {
@@ -3877,7 +3898,7 @@
         const others = S.episodesFor(e.patientId).filter(function (x) { return x.id !== e.id && ['waiting', 'active', 'referred'].indexOf(x.status) >= 0; });
         return '<tr><td>' + patientCell(e.patientId) + '</td><td>' + esc(userName(e.assignedTo)) + '</td><td class="nowrap">' + since(e.allottedAt || e.openedAt) + '</td>' +
           '<td>' + (others.length ? others.map(function (x) { return '<span class="chip">' + esc(deptName(x.deptId)) + '</span>'; }).join(' ') : '<span class="muted">—</span>') + '</td>' +
-          '<td class="nowrap">' + (lead || e.assignedTo === u.id ? '<button class="btn btn-sm btn-ghost" data-action="close-ep" data-id="' + e.id + '">Discharge</button>' : '') + '</td></tr>';
+          '<td class="nowrap">' + (acts || e.assignedTo === u.id ? '<button class="btn btn-sm btn-ghost" data-action="close-ep" data-id="' + e.id + '">Discharge</button>' : '') + '</td></tr>';
       });
     }
     if (tab === 'assessed') {
@@ -4258,7 +4279,7 @@
 
   function evalList(p) {
     const list = S.evaluationsFor(p.id);
-    const can = !!myEpisode(p) || deptsIManage().some(function (d) { return !isSpeechDept(d) && S.episodesFor(p.id).some(function (e) { return e.deptId === d.id && ['waiting', 'active'].indexOf(e.status) >= 0; }); });
+    const can = !!myEpisode(p) || L.isDeptHead(me()) && deptsIManage().some(function (d) { return !isSpeechDept(d) && S.episodesFor(p.id).some(function (e) { return e.deptId === d.id && ['waiting', 'active'].indexOf(e.status) >= 0; }); });
     return (can ? '<div class="actions"><button class="btn btn-primary" data-action="new-eval" data-patient="' + p.id + '">+ New evaluation</button></div>' : '') +
       (list.length ? '<ul class="list">' + list.map(function (ev) {
         const t = L.TEMPLATES[ev.template] || { label: ev.template };
@@ -4321,7 +4342,7 @@
 
   /* ---------- hearing devices and the fitting PC bridge ---------- */
 
-  function canEditDevices() { const u = me(); return L.isOrgLead(u) || (u.role !== 'admin' && ((S.dept(u.deptId) || {}).discipline === 'audiology')); }
+  function canEditDevices() { const u = me(); return u.role !== 'admin' && ((S.dept(u.deptId) || {}).discipline === 'audiology'); }
   function showsDevices(p) {
     return S.state.devices.some(function (d) { return d.patientId === p.id; }) ||
       S.episodesFor(p.id).some(function (e) { const d = S.dept(e.deptId); return d && ['audiology', 'avt'].indexOf(d.discipline) >= 0 && e.status !== 'declined'; });
@@ -4553,7 +4574,7 @@
     };
     let html = '<header class="page-head"><div><p class="eyebrow">' + esc(lead ? 'Organisation' : depts[0] ? depts[0].name : '') + ' · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p>' +
       '<h1>Overview</h1><p class="muted">' + (lead ? depts.length + ' departments' : 'Your department') + ' · ' + esc(u.name) + '</p></div>' +
-      '<div class="head-actions"><a class="btn" href="#/intake">Intake</a><a class="btn btn-primary" href="#/dept?tab=in">Referrals</a></div></header>';
+      '<div class="head-actions"><a class="btn" href="#/people">People</a><a class="btn btn-primary" href="#/dept">Departments</a></div></header>';
     html += '<section class="kpi-grid">' +
       kpi('In care', inCare.length, 'patients across ' + depts.length + ' department' + (depts.length === 1 ? '' : 's'), '#/dept?tab=care') +
       kpi('Today', todays.length, 'session' + (todays.length === 1 ? '' : 's') + ' booked', '#/team') +

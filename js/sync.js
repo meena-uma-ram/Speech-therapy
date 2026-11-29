@@ -204,6 +204,12 @@
         if (op.del && op.id === user.id) return 'You cannot delete your own account';
         return '';
       }
+      // The director oversees departments but does not run them: answering referrals, allotting and reviewing are the
+      // department supervisor's (the director still registers, edits accounts and departments, and erases).
+      if (lead && old && !op.del && op.v) {
+        if ((op.c === 'episodes' || op.c === 'referrals') && (old.status !== op.v.status || (old.assignedTo || '') !== (op.v.assignedTo || ''))) return 'The department\u2019s supervisor does this, not the director';
+        if (op.c === 'documents' && old.status !== op.v.status && ['approved', 'returned'].indexOf(op.v.status) >= 0) return 'The department\u2019s supervisor reviews students\u2019 work';
+      }
       if (lead) return '';
       if (op.c === 'departments') return 'Only the organisation lead can change departments';
       if (op.c === 'deletionReceipts') return 'Only a supervisor can erase records';

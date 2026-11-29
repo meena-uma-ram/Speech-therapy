@@ -412,9 +412,13 @@
       body: 'From ' + (by ? by.name : '') + (from ? ', ' + from.name : '') + '.\n' + ref.reason }] };
   }
 
+  /* Only the receiving department's own staff run it; the director oversees but does not answer or allot. */
+  function directorBlocked(by) { return by && isOrgLead(by) ? { error: 'The department\u2019s supervisor does this, not the director.' } : null; }
+
   function respondToReferral(state, refId, accept, note, by) {
     const ref = (state.referrals || []).find(function (r) { return r.id === refId; });
     if (!ref || !ref.toDeptId) return { error: 'Referral not found.' };
+    if (directorBlocked(by)) return directorBlocked(by);
     if (ref.status !== 'pending') return { error: 'This referral has already been answered.' };
     if (!accept && !String(note || '').trim()) return { error: 'Give a reason for declining.' };
     const p = (state.patients || []).find(function (x) { return x.id === ref.patientId; }) || {};
@@ -436,6 +440,7 @@
   function allotEpisode(state, epId, assignee, by) {
     const ep = (state.episodes || []).find(function (e) { return e.id === epId; });
     if (!ep) return { error: 'Not found.' };
+    if (directorBlocked(by)) return directorBlocked(by);
     if (!assignee) return { error: 'Choose who will take the patient.' };
     if (assignee.deptId !== ep.deptId) return { error: assignee.name + ' is not in this department.' };
     const p = (state.patients || []).find(function (x) { return x.id === ep.patientId; }) || {};
