@@ -1391,6 +1391,8 @@
 
   // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
   const DEMO_VERSION = 5;
+  // Shown at the foot of every page, so anyone can tell which release they are using.
+  const APP_VERSION = '2026.11.29 · registers & reports';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -1412,7 +1414,7 @@
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
-    COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION,
+    COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION, APP_VERSION: APP_VERSION,
     PAY_STATUS: PAY_STATUS, PAY_METHODS: PAY_METHODS, currencyFor: currencyFor, formatMoney: formatMoney, periodRange: periodRange, periodLabel: periodLabel,
     apptDept: apptDept, registerCounts: registerCounts, yearReport: yearReport, registerReviewers: registerReviewers,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
