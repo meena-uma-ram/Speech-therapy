@@ -49,6 +49,7 @@
   };
 
   let locked = false;
+  let demoRefreshed = false; // set when an outdated saved demo was replaced
   let cryptoKey = null, cryptoSalt = null;
   let keyring = {}; // { patientId: base64 AES-256 key }
   let writing = Promise.resolve();
@@ -82,7 +83,12 @@
     try {
       if (localStorage.getItem(ENC_KEY)) { locked = true; return blank(); }
       const raw = localStorage.getItem(KEY);
-      if (raw) return migrate(Object.assign(blank(), JSON.parse(raw)));
+      if (raw) {
+        const saved = JSON.parse(raw);
+        // A demo saved by an older version of TJS is rebuilt, so it shows everything the app can do now.
+        if (WORKSPACE === 'demo' && saved.seeded && (saved.seedVersion || 0) < L.DEMO_VERSION) { demoRefreshed = true; return migrate(seed()); }
+        return migrate(Object.assign(blank(), saved));
+      }
     } catch (e) { /* storage blocked or corrupt */ }
     // The demo starts full; the clinic starts empty and asks for its first supervisor.
     return WORKSPACE === 'demo' ? migrate(seed()) : migrate(blank());
@@ -1114,13 +1120,14 @@
     msg('u_otsup', 'u_ot', 0, 'Leave request – Neha Joshi', 'Sick leave tomorrow.', '#/leave', 'leave');
 
     // Students' work waiting for their supervisor.
-    const work = function (id, pid, author, reviewer, fields) {
-      s.documents.push({ id: id, type: 'session-report', patientId: pid, authorId: author, reviewerId: reviewer, appointmentId: null, status: 'submitted', fields: fields,
+    const work = function (id, pid, author, reviewer, fields, deptId) {
+      s.documents.push({ id: id, type: 'session-report', patientId: pid, authorId: author, reviewerId: reviewer, deptId: deptId, appointmentId: null, status: 'submitted', fields: fields,
         createdAt: L.addDays(t, -1), submittedAt: new Date(Date.now() - 864e5).toISOString(), history: [] });
       msg(reviewer, author, 1, 'Session report submitted – ' + s.patients.find(function (p) { return p.id === pid; }).caseCode, 'Ready for your review.', '#/doc/' + id, 'submitted', { patientId: pid });
     };
-    work('d_zara_ot', 'p_zara', 'u_otstu', 'u_otsup', { subjective: 'Zara came in calm with her visual schedule.', objective: 'Formed 14 of 26 lower-case letters on the line; used the slant board for 10 minutes.', assessment: 'Better letter sizing with the slant board.', plan: 'Add a pencil grip trial next session.' });
-    work('d_arjun_avt', 'p_arjun', 'u_avtstu', 'u_avtsup', { subjective: 'Arjun wore his processor all day at school.', objective: 'Ling six: detected 6/6, identified 5/6 (missed /s/) at 1 m.', assessment: 'Good detection; /s/ identification is the next target.', plan: 'Listening games with /s/ and /sh/ contrast.' });
+    work('d_zara_ot', 'p_zara', 'u_otstu', 'u_otsup', { subjective: 'Zara came in calm with her visual schedule.', objective: 'Formed 14 of 26 lower-case letters on the line; used the slant board for 10 minutes.', assessment: 'Better letter sizing with the slant board.', plan: 'Add a pencil grip trial next session.' }, 'dep_ot');
+    work('d_arjun_avt', 'p_arjun', 'u_avtstu', 'u_avtsup', { device: 'Ling six: detected 6/6, identified 5/6 (missed /s/) at 1 m. Processor worn all day at school.', performance: 'Audition: identifies 3 animal sounds from a closed set of 4. Language: follows 2-step directions in quiet.',
+      parent: 'Mother led the second activity with prompts; good wait time.', plan: 'Listening games with the /s/ and /sh/ contrast; send home the sound-object list.' }, 'dep_avt');
 
     // One student per department: Tom's speech cases and coursework go to Aisha.
     const json = JSON.stringify({ patients: s.patients, referrals: s.referrals, appointments: s.appointments, documents: s.documents, messages: s.messages, leave: s.leave, episodes: s.episodes })
@@ -1137,6 +1144,7 @@
     const t = L.todayISO();
     const s = blank();
     s.seeded = true;
+    s.seedVersion = L.DEMO_VERSION;
     s.settings = Object.assign({}, EMPTY.settings, { therapistName: 'Dr. Priya Nair', currentUserId: '' });
 
     const person = function (id, name, role, email, extra) { s.users.push(Object.assign({ id: id, name: name, role: role, email: email }, DEMO_PW, extra)); };
@@ -1519,6 +1527,7 @@
     importBackup: function (text, password) { return Promise.resolve().then(function () { return importBackup(text, password); }); },
     openBackup: openBackup,
     workspace: function () { return REMOTE ? (serverInfo.demo ? 'demo' : 'clinic') : WORKSPACE; },
+    demoRefreshed: function () { const r = demoRefreshed; demoRefreshed = false; return r; },
     isDemo: function () { return REMOTE ? !!serverInfo.demo : WORKSPACE === 'demo'; },
     chooseWorkspace: function (ws) {
       try { localStorage.setItem(WS_KEY, ws); sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }

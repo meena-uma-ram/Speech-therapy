@@ -921,7 +921,17 @@
   function noAccess() {
     return '<div class="empty"><p><strong>You don\'t have access to this.</strong></p><p class="small">Records are shown on a need-to-know basis for your role (' + esc(title(me())) + ').</p></div>';
   }
-  function isStudentCase(p) { const u = S.user(p.assignedTo); return !!u && u.role === 'student'; }
+  /* The student holding a case: speech (p.assignedTo) or an active episode in any other department. */
+  function caseStudent(p) {
+    const sp = S.user(p.assignedTo);
+    if (sp && sp.role === 'student') return { user: sp, deptId: sp.deptId || 'dep_slt' };
+    const e = S.episodesFor(p.id).find(function (x) { const u = S.user(x.assignedTo); return x.status === 'active' && u && u.role === 'student'; });
+    return e ? { user: S.user(e.assignedTo), deptId: e.deptId, episode: e } : null;
+  }
+  function isStudentCase(p) { return !!caseStudent(p); }
+  /* A coursework document's discipline: its department, else its author's. */
+  function docDiscipline(d) { return (S.dept(d.deptId) || S.dept((S.user(d.authorId) || {}).deptId) || {}).discipline || 'slp'; }
+  function docName(d) { return L.docLabel(d.type, docDiscipline(d)); }
   function docChip(d) {
     return '<a class="doc-chip st-' + d.status + '" href="#/doc/' + d.id + '">' + esc(L.DOC_STATUS[d.status]) + '</a>';
   }
@@ -1214,7 +1224,7 @@
       if (!review.length) return html + '<div class="empty"><p>Nothing is waiting for review.</p></div>';
       return html + '<ul class="list">' + review.sort(function (a, b) { return a.submittedAt.localeCompare(b.submittedAt); }).map(function (d) {
         const p = S.patient(d.patientId), ap = d.appointmentId && S.appointment(d.appointmentId);
-        return '<li><a class="row" href="#/doc/' + d.id + '"><div><strong>' + esc(L.DOC_TYPES[d.type].label) + '</strong> · ' + esc(pseud(p)) +
+        return '<li><a class="row" href="#/doc/' + d.id + '"><div><strong>' + esc(docName(d)) + '</strong> · ' + esc(pseud(p)) +
           '<div class="muted small">' + esc(userName(d.authorId)) + (ap ? ' · session ' + esc(L.formatDate(ap.date, { day: 'numeric', month: 'short' })) : '') + ' · submitted ' + esc(fmtStamp(d.submittedAt)) + '</div></div>' +
           '<span class="btn btn-sm btn-primary">Review</span></a></li>';
       }).join('') + '</ul>';
@@ -1260,21 +1270,22 @@
     let html = bare ? '' : '<header class="page-head"><div><h1>My cases</h1><p class="muted">Cases allotted to you by your supervisor</p></div></header>';
     if (!mine.length) return html + '<div class="empty"><p>No cases have been allotted to you yet.</p></div>';
     return html + mine.map(function (p) {
-      const docs = S.docsForPatient(p.id);
-      const prog = L.caseProgress(docs, S.logsForPatient(p.id).filter(function (l) { return l.appointmentId; }).length);
+      const cs = caseStudent(p), dId = cs ? cs.deptId : 'dep_slt', disc = (S.dept(dId) || {}).discipline || 'slp';
+      const docs = S.docsForPatient(p.id).filter(function (d) { return d.authorId === u.id; });
+      const prog = L.caseProgress(docs, S.logsForPatient(p.id).filter(function (l) { return l.appointmentId; }).length, disc);
       const returned = docs.filter(function (d) { return d.status === 'returned'; });
       return '<article class="card"><div class="card-head"><div><a href="#/cases/' + p.id + '"><strong>' + esc(nm(p)) + '</strong></a> ' + caseTag(p) +
-        '<div class="muted small">' + esc(p.caseCode) + ' · Supervisor: ' + esc(userName(p.supervisorId)) + '</div></div>' +
+        '<div class="muted small">' + esc(p.caseCode) + ' · ' + esc(deptName(dId)) + ' · Supervisor: ' + esc(userName(caseSupervisor(p, dId))) + '</div></div>' +
         '<a class="btn btn-sm btn-primary" href="#/cases/' + p.id + '">Open case</a></div>' +
         '<div class="progress-row">' + Object.keys(L.DOC_TYPES).map(function (t) {
           const c = prog[t];
-          return '<div><span class="muted small">' + esc(L.DOC_TYPES[t].label) + '</span><strong>' + c.approved + '/' + c.total + '</strong></div>';
+          return '<div><span class="muted small">' + esc(L.docLabel(t, disc)) + '</span><strong>' + c.approved + '/' + c.total + '</strong></div>';
         }).join('') + '</div>' +
         '<p class="small">' + countsLine(p) + '</p>' +
         '<p class="small"><span class="meta-label">Next</span> ' + esc(prog.next) + '</p>' +
         returned.map(function (d) {
           const fb = (d.history || []).filter(function (h) { return h.action === 'returned'; }).slice(-1)[0];
-          return '<a class="callout warn" href="#/doc/' + d.id + '"><strong>' + esc(L.DOC_TYPES[d.type].label) + ': changes requested</strong>' + (fb ? '<span>' + esc(fb.note) + '</span>' : '') + '</a>';
+          return '<a class="callout warn" href="#/doc/' + d.id + '"><strong>' + esc(docName(d)) + ': changes requested</strong>' + (fb ? '<span>' + esc(fb.note) + '</span>' : '') + '</a>';
         }).join('') + '</article>';
     }).join('');
   }
@@ -1284,29 +1295,33 @@
     if (!p) return '<div class="empty"><p>Case not found.</p></div>';
     if (!canSee(p)) return noAccess();
     const u = me();
-    const author = u.role === 'student' && p.assignedTo === u.id;
-    const docs = S.docsForPatient(pid);
+    const cs = caseStudent(p);
+    const caseDept = cs ? cs.deptId : 'dep_slt';
+    const disc = (S.dept(caseDept) || {}).discipline || 'slp';
+    const author = u.role === 'student' && !!cs && cs.user.id === u.id;
+    // Coursework for this case in this department only.
+    const docs = S.docsForPatient(pid).filter(function (d) { return (d.deptId || (S.user(d.authorId) || {}).deptId || 'dep_slt') === caseDept; });
     const ofType = function (t) { return docs.filter(function (d) { return d.type === t; }); };
     const newBtn = function (type, apptId, label) {
       return author ? '<button class="btn btn-sm" data-action="new-doc" data-type="' + type + '" data-patient="' + pid + '"' + (apptId ? ' data-appt="' + apptId + '"' : '') + '>' + esc(label || 'Write') + '</button>' : '<span class="muted small">Not started</span>';
     };
     const single = function (type) {
       const list = ofType(type);
-      return '<div class="doc-row"><div><strong>' + esc(L.DOC_TYPES[type].label) + '</strong></div><div class="head-actions">' +
+      return '<div class="doc-row"><div><strong>' + esc(L.docLabel(type, disc)) + '</strong></div><div class="head-actions">' +
         (list.length ? list.map(docChip).join(' ') : newBtn(type, null)) + '</div></div>';
     };
-    const appts = S.state.appointments.filter(function (a) { return a.patientId === pid && a.status !== 'cancelled'; })
+    const appts = S.state.appointments.filter(function (a) { return a.patientId === pid && a.status !== 'cancelled' && apptDeptId(a) === caseDept; })
       .sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
 
     let html = '<a class="back" href="#/cases' + (u.role === 'student' ? '' : '?tab=allotted') + '">‹ Cases</a>' +
       '<header class="page-head"><div><h1>' + esc(nm(p)) + '</h1><p class="muted">' + esc(p.caseCode) + ' · ' + caseTag(p) + '</p>' +
-      '<p class="small muted">Clinician: ' + esc(userName(p.assignedTo)) + (p.supervisorId ? ' · Supervisor: ' + esc(userName(p.supervisorId)) : '') + '</p></div>' +
+      '<p class="small muted">' + esc(deptName(caseDept)) + ' · Student: ' + esc(cs ? cs.user.name : userName(p.assignedTo)) + ' · Supervisor: ' + esc(userName(caseSupervisor(p, caseDept))) + '</p></div>' +
       '<div class="head-actions"><a class="btn btn-ghost" href="#/patients/' + p.id + '">Patient file</a></div></header>';
 
     if (!isStudentCase(p)) return html + '<div class="empty"><p>This case is held by a qualified clinician, so there is no coursework to submit.</p></div>';
 
-    html += '<section><h2>Before therapy</h2><div class="card">' + single('pre-assessment') + '</div></section>';
-    html += '<section><h2>Sessions</h2>' + (appts.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Session</th><th>Lesson plan</th><th>Session report</th></tr></thead><tbody>' +
+    html += '<section><h2>At the start</h2><div class="card">' + single('pre-assessment') + '</div></section>';
+    html += '<section><h2>Sessions</h2>' + (appts.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Session</th><th>' + esc(L.docLabel('lesson-plan', disc)) + '</th><th>' + esc(L.docLabel('session-report', disc)) + '</th></tr></thead><tbody>' +
       appts.map(function (a) {
         const lp = docs.filter(function (d) { return d.type === 'lesson-plan' && d.appointmentId === a.id; });
         const sr = docs.filter(function (d) { return d.type === 'session-report' && d.appointmentId === a.id; });
@@ -1317,34 +1332,43 @@
       }).join('') + '</tbody></table></div>' : '<p class="muted">No sessions booked yet.</p>') +
       (ofType('session-report').filter(function (d) { return !d.appointmentId; }).length ? '<p class="small">Other reports: ' + ofType('session-report').filter(function (d) { return !d.appointmentId; }).map(docChip).join(' ') + '</p>' : '') +
       '</section>';
-    html += '<section><h2>End of therapy</h2><div class="card">' + single('conclusion') + '</div></section>';
+    html += '<section><h2>At discharge</h2><div class="card">' + single('conclusion') + '</div></section>';
     return html;
+  }
+
+  /* Who reviews a student's case: the speech supervisor named on it, else the department's supervisor. */
+  function caseSupervisor(p, deptId) {
+    if (deptId === 'dep_slt' && p.supervisorId) return p.supervisorId;
+    return L.headsOf(S.state, deptId)[0] || p.supervisorId || '';
   }
 
   function newDoc(type, pid, apptId) {
     const p = S.patient(pid);
+    const cs = caseStudent(p);
+    const deptId = cs ? cs.deptId : me().deptId || 'dep_slt';
+    const disc = (S.dept(deptId) || {}).discipline || 'slp';
     const a = apptId && S.appointment(apptId);
     const m = maps();
     const goals = a ? (a.goalIds || []).map(function (id) { return m.goals[id]; }).filter(Boolean)
       : S.goalsForPatient(pid).filter(function (g) { return g.status !== 'discontinued'; });
-    const fields = L.prefillDoc(type, {
+    const fields = disc !== 'slp' ? {} : L.prefillDoc(type, {
       patient: p, assessment: S.latestAssessment(pid), goals: goals,
       materials: a ? L.appointmentMaterialIds(a, m.goals).map(function (id) { return m.materials[id]; }).filter(Boolean) : [],
       log: a ? S.logForAppointment(a.id) : null, logs: S.logsForPatient(pid)
     });
     const d = S.upsert('documents', {
-      type: type, patientId: pid, authorId: me().id, reviewerId: p.supervisorId || '', appointmentId: apptId || null,
+      type: type, patientId: pid, authorId: me().id, reviewerId: caseSupervisor(p, deptId), deptId: deptId, appointmentId: apptId || null,
       status: 'draft', fields: fields, createdAt: new Date().toISOString(), submittedAt: null, history: []
     });
-    S.audit('Started ' + L.DOC_TYPES[type].label.toLowerCase(), pid);
+    S.audit('Started ' + L.docLabel(type, disc).toLowerCase(), pid);
     go('#/doc/' + d.id);
   }
 
   function docText(d) {
     const p = S.patient(d.patientId), a = d.appointmentId && S.appointment(d.appointmentId);
-    return [L.DOC_TYPES[d.type].label + ' – ' + pseud(p) + (a ? ' – session ' + L.formatDate(a.date) : ''),
+    return [docName(d) + ' – ' + pseud(p) + (a ? ' – session ' + L.formatDate(a.date) : ''),
       'Student clinician: ' + userName(d.authorId) + ' · Supervisor: ' + userName(d.reviewerId), '']
-      .concat(L.DOC_FIELDS[d.type].map(function (f) { return f[1].toUpperCase() + '\n' + (d.fields[f[0]] || '—') + '\n'; })).join('\n');
+      .concat(L.docFields(d.type, docDiscipline(d)).map(function (f) { return f[1].toUpperCase() + '\n' + (d.fields[f[0]] || '—') + '\n'; })).join('\n');
   }
 
   function viewDoc(id) {
@@ -1354,12 +1378,12 @@
     if (!canSee(p)) return noAccess();
     const u = me();
     const editable = d.authorId === u.id && (d.status === 'draft' || d.status === 'returned');
-    const reviewing = L.isDeptHead(u) && d.status === 'submitted';
+    const reviewing = L.isDeptHead(u) && u.deptId === (d.deptId || (S.user(d.authorId) || {}).deptId) && d.status === 'submitted';
     const a = d.appointmentId && S.appointment(d.appointmentId);
     const lastReturn = (d.history || []).filter(function (h) { return h.action === 'returned'; }).slice(-1)[0];
 
     let html = '<a class="back" href="#/cases/' + p.id + '">‹ ' + esc(pseud(p)) + '</a>' +
-      '<header class="page-head"><div><h1>' + esc(L.DOC_TYPES[d.type].label) + '</h1>' +
+      '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(d.deptId || (S.user(d.authorId) || {}).deptId)) + '</p><h1>' + esc(docName(d)) + '</h1>' +
       '<p class="muted">' + esc(pseud(p)) + ' · ' + caseTag(p) + (a ? ' · Session ' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })) : '') +
       ' <span class="doc-chip st-' + d.status + '">' + esc(L.DOC_STATUS[d.status]) + '</span></p>' +
       '<p class="small muted">By ' + esc(userName(d.authorId)) + ' · Reviewer: ' + esc(userName(d.reviewerId)) + '</p></div>' +
@@ -1369,12 +1393,12 @@
     if (d.status === 'returned' && lastReturn) html += '<div class="callout warn"><strong>Changes requested by ' + esc(userName(lastReturn.by)) + '</strong><span>' + esc(lastReturn.note) + '</span></div>';
 
     if (editable) {
-      html += '<form id="doc-form" data-id="' + d.id + '" class="card">' + L.DOC_FIELDS[d.type].map(function (f) {
-        return '<label>' + esc(f[1]) + '<textarea name="' + f[0] + '" rows="' + f[2] + '">' + esc(d.fields[f[0]] || '') + '</textarea></label>';
+      html += '<form id="doc-form" data-id="' + d.id + '" class="card">' + L.docFields(d.type, docDiscipline(d)).map(function (f) {
+        return '<label>' + esc(f[1]) + (f[3] ? ' <span class="muted small">' + esc(f[3]) + '</span>' : '') + '<textarea name="' + f[0] + '" rows="' + f[2] + '">' + esc(d.fields[f[0]] || '') + '</textarea></label>';
       }).join('') + '<div class="actions wrap end"><button class="btn" name="intent" value="save">Save draft</button>' +
         '<button class="btn btn-primary" name="intent" value="submit">Submit to ' + esc(firstName(d.reviewerId)) + ' for review</button></div></form>';
     } else {
-      html += '<section class="card doc-read">' + L.DOC_FIELDS[d.type].map(function (f) {
+      html += '<section class="card doc-read">' + L.docFields(d.type, docDiscipline(d)).map(function (f) {
         return '<h3>' + esc(f[1]) + '</h3><p class="pre">' + esc(d.fields[f[0]] || '—') + '</p>';
       }).join('') + '</section>';
     }
@@ -1398,13 +1422,13 @@
 
   function submitDoc(form, intent) {
     const d = S.doc(form.dataset.id);
-    L.DOC_FIELDS[d.type].forEach(function (f) { d.fields[f[0]] = form.querySelector('[name=' + f[0] + ']').value; });
+    L.docFields(d.type, docDiscipline(d)).forEach(function (f) { d.fields[f[0]] = form.querySelector('[name=' + f[0] + ']').value; });
     if (intent === 'submit') {
       d.status = 'submitted'; d.submittedAt = new Date().toISOString();
       d.history.push({ at: d.submittedAt, by: me().id, action: 'submitted' });
-      S.audit('Submitted ' + L.DOC_TYPES[d.type].label.toLowerCase(), d.patientId);
+      S.audit('Submitted ' + docName(d).toLowerCase(), d.patientId);
       S.send(d.reviewerId, { kind: 'submitted', patientId: d.patientId, link: '#/doc/' + d.id,
-        subject: L.DOC_TYPES[d.type].label + ' submitted – ' + pseud(S.patient(d.patientId)), body: 'Ready for your review.' });
+        subject: docName(d) + ' submitted – ' + pseud(S.patient(d.patientId)), body: 'Ready for your review.' });
       toast('Submitted for review');
     } else toast('Draft saved');
     S.save();
@@ -1418,9 +1442,9 @@
     d.status = intent === 'approve' ? 'approved' : 'returned';
     d.reviewedAt = new Date().toISOString();
     d.history.push({ at: d.reviewedAt, by: me().id, action: d.status, note: note });
-    S.audit((intent === 'approve' ? 'Approved ' : 'Returned ') + L.DOC_TYPES[d.type].label.toLowerCase(), d.patientId);
+    S.audit((intent === 'approve' ? 'Approved ' : 'Returned ') + docName(d).toLowerCase(), d.patientId);
     S.send(d.authorId, { kind: 'review', patientId: d.patientId, link: '#/doc/' + d.id,
-      subject: L.DOC_TYPES[d.type].label + (intent === 'approve' ? ' approved' : ' returned with comments') + ' – ' + pseud(S.patient(d.patientId)),
+      subject: docName(d) + (intent === 'approve' ? ' approved' : ' returned with comments') + ' – ' + pseud(S.patient(d.patientId)),
       body: note || 'Approved – no further comments.' });
     S.save();
     toast(intent === 'approve' ? 'Approved' : 'Sent back with feedback');
@@ -1635,7 +1659,7 @@
       const d = S.doc(el.dataset.id), p = S.patient(d.patientId);
       // Taking coursework out of TJS (portfolio, university submission) is a teaching use, so it needs teaching consent.
       if (!(p.consent && p.consent.teaching)) { toast('No consent for teaching use: this coursework can be reviewed here but not copied out.'); return; }
-      S.audit('Copied coursework for teaching use', p.id, L.DOC_TYPES[d.type].label);
+      S.audit('Copied coursework for teaching use', p.id, docName(d));
       copyText(docText(d));
     },
     'toggle-names': function () { S.state.settings.hideNames = !S.state.settings.hideNames; S.save(); render(); },
@@ -4735,6 +4759,7 @@
     }
     const cur = S.currentUser();
     document.body.classList.toggle('demo-mode', S.isDemo());
+    if (S.demoRefreshed && S.demoRefreshed()) setTimeout(function () { toast('The demo was updated: it now has every department, a front desk and new staff.'); }, 300);
     if (!S.isServer() && !S.workspace()) { document.body.classList.add('locked'); bar.innerHTML = ''; view.innerHTML = welcomeScreen(); return; }
     if (!S.isServer() && !S.state.users.length) { document.body.classList.add('locked'); bar.innerHTML = ''; view.innerHTML = setupScreen(); const f = view.querySelector('input'); if (f) f.focus(); return; }
     if (!cur && S.isServer() && (S.syncStatus() === 'connecting' || S.syncStatus() === 'unreachable')) {

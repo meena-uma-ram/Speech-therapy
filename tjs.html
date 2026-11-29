@@ -1715,6 +1715,71 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   };
   const DOC_STATUS = { draft: 'Draft', submitted: 'Awaiting review', approved: 'Approved', returned: 'Changes requested' };
 
+  /*
+   * Coursework for each discipline: the same four documents (first assessment, plan before a session, report after it,
+   * conclusion at discharge), with each discipline's own sections. Speech therapy keeps DOC_TYPES / DOC_FIELDS above.
+   * [key, label, rows, hint]
+   */
+  const SOAP = [['subjective', 'S – what the person or family reported', 3], ['objective', 'O – what was observed and measured', 4], ['assessment', 'A – analysis', 3], ['plan', 'P – plan', 3]];
+  const COURSEWORK = {
+    audiology: {
+      labels: { 'pre-assessment': 'Case history & test plan', 'lesson-plan': 'Session plan', 'session-report': 'Session report', conclusion: 'Case conclusion' },
+      fields: {
+        'pre-assessment': [['reason', 'Reason for referral', 2], ['history', 'Case history', 4, 'Hearing, ears, development, family, noise, tinnitus'], ['otoscopy', 'Otoscopy findings', 2],
+          ['battery', 'Test battery planned', 3, 'PTA, tympanometry, OAE, ABR, speech'], ['expected', 'Expected findings and why', 3], ['signoff', 'Supervisor sign-off before testing', 1, 'Name and date']],
+        'lesson-plan': [['aim', 'Aim of the session', 2], ['procedure', 'Procedure and test order', 4], ['equipment', 'Equipment and calibration check', 2], ['infection', 'Infection control', 2],
+          ['counselling', 'Counselling points for the family', 3], ['backup', 'Back-up plan', 2, 'e.g. if the child will not condition']],
+        'session-report': [['tests', 'Tests done and results', 4], ['interpretation', 'Interpretation', 3], ['devices', 'Device actions', 3, 'Fit, adjust, real-ear check'],
+          ['counselling', 'Counselling given', 2], ['plan', 'Plan and next appointment', 2]],
+        conclusion: [['summary', 'Summary of findings', 4], ['management', 'Management', 3, 'Devices, referrals'], ['outcomes', 'Outcome measures', 3, 'COSI, APHAB, PEACH or LittlEARS'], ['followup', 'Follow-up plan', 2]]
+      }
+    },
+    avt: {
+      labels: { 'pre-assessment': 'Initial assessment', 'lesson-plan': 'Lesson plan', 'session-report': 'Session report', conclusion: 'Conclusion' },
+      fields: {
+        'pre-assessment': [['hearing', 'Hearing history and technology', 3], ['auditory', 'Auditory skills baseline', 3, 'Ling six sounds; detection to comprehension'], ['language', 'Language and speech level', 3],
+          ['family', 'Family’s goals', 2], ['targets', 'Proposed targets', 4, 'Audition, language, speech, cognition, communication']],
+        'lesson-plan': [['targets', 'Targets for each area', 4], ['activities', 'Activities and listening strategies', 4, 'Acoustic highlighting, wait time'], ['coaching', 'Parent coaching focus', 2],
+          ['materials', 'Materials', 2], ['carryover', 'Carry-over at home', 2]],
+        'session-report': [['device', 'Device check', 1, 'Ling six result'], ['performance', 'Performance on each target', 4], ['parent', 'Parent participation', 2], ['plan', 'Plan', 2]],
+        conclusion: [['progress', 'Progress in each area', 4], ['listeningAge', 'Listening age compared with actual age', 2], ['recommendations', 'Recommendations', 3, 'School, devices, follow-up']]
+      }
+    },
+    ot: {
+      labels: { 'pre-assessment': 'Initial assessment', 'lesson-plan': 'Session plan', 'session-report': 'Session report', conclusion: 'Conclusion' },
+      fields: {
+        'pre-assessment': [['profile', 'Occupational profile', 3, 'What the person needs and wants to do'], ['assessments', 'Assessments used and scores', 3], ['performance', 'Performance areas', 3, 'Self-care, play, school or work'],
+          ['factors', 'Client factors', 3, 'Sensory, motor, visual perception'], ['goals', 'Goals agreed with the family', 3, 'COPM style']],
+        'lesson-plan': [['goals', 'Goals for the session', 3], ['activities', 'Graded activities', 4], ['sensory', 'Sensory strategy', 2], ['equipment', 'Equipment', 2], ['home', 'Home programme', 2]],
+        'session-report': SOAP,
+        conclusion: [['outcomes', 'Outcomes', 4, 'COPM performance and satisfaction scored again'], ['recommendations', 'Recommendations', 3], ['strategies', 'Strategies for home and school', 3]]
+      }
+    },
+    pt: {
+      labels: { 'pre-assessment': 'Initial assessment', 'lesson-plan': 'Session plan', 'session-report': 'Session report', conclusion: 'Conclusion' },
+      fields: {
+        'pre-assessment': [['subjective', 'Subjective', 3, 'History, pain, function, what matters to them'], ['objective', 'Objective', 4, 'Range of motion, strength, tone, balance, gait'],
+          ['measures', 'Baseline outcome measures', 2, 'e.g. GMFM, Berg, timed up and go'], ['problems', 'Problem list', 3], ['goals', 'Goals', 3]],
+        'lesson-plan': [['goals', 'Goals', 2], ['exercises', 'Exercises', 4, 'Sets, repetitions, how to progress'], ['precautions', 'Precautions', 2], ['equipment', 'Equipment', 2], ['home', 'Home exercise programme', 2]],
+        'session-report': [['subjective', 'S – pain and how they have been', 3], ['objective', 'O – what was done and measured', 4], ['assessment', 'A – response', 3], ['plan', 'P – plan', 3]],
+        conclusion: [['measures', 'Outcome measures scored again', 3], ['function', 'Functional status now', 3], ['advice', 'Discharge advice and home exercises', 3]]
+      }
+    },
+    bt: {
+      labels: { 'pre-assessment': 'Functional behaviour assessment', 'lesson-plan': 'Session plan', 'session-report': 'Session report', conclusion: 'Conclusion' },
+      fields: {
+        'pre-assessment': [['targets', 'Target behaviours and their definitions', 4], ['baseline', 'Baseline data', 3, 'How often, how long'], ['abc', 'ABC observations', 4], ['function', 'Likely function', 2],
+          ['plan', 'Proposed behaviour plan', 4]],
+        'lesson-plan': [['targets', 'Skills and behaviours to target', 3], ['method', 'Teaching method', 4, 'Structured or natural teaching, prompts, reinforcement'], ['data', 'Data to collect', 2], ['materials', 'Materials', 2]],
+        'session-report': [['data', 'Data', 4, 'Trials, % correct, behaviour counts'], ['observations', 'Observations', 3], ['plan', 'Plan', 2]],
+        conclusion: [['progress', 'Progress against baseline', 4], ['generalisation', 'Maintenance and use in other settings', 3], ['recommendations', 'Recommendations', 3]]
+      }
+    }
+  };
+  /* A coursework document's name and sections for a discipline (speech, and anything without its own forms, uses the defaults). */
+  function docLabel(type, discipline) { const c = COURSEWORK[discipline]; return (c && c.labels[type]) || (DOC_TYPES[type] || {}).label || type; }
+  function docFields(type, discipline) { const c = COURSEWORK[discipline]; return (c && c.fields[type]) || DOC_FIELDS[type] || []; }
+
   /* Pre-filled starting text for each document, built from what the app already knows. */
   function prefillDoc(type, ctx) {
     const p = ctx.patient || {}, a = ctx.assessment || {};
@@ -1764,15 +1829,16 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   }
 
   /* Coursework progress for one case: counts by document type and status, plus the next thing to do. */
-  function caseProgress(docs, sessionsLogged) {
+  function caseProgress(docs, sessionsLogged, discipline) {
+    const name = function (t) { return docLabel(t, discipline); };
     const out = {};
     Object.keys(DOC_TYPES).forEach(function (t) { out[t] = { total: 0, approved: 0, submitted: 0, returned: 0, draft: 0 }; });
     docs.forEach(function (d) { if (out[d.type]) { out[d.type].total++; out[d.type][d.status]++; } });
     let next = 'Up to date';
     const returned = docs.filter(function (d) { return d.status === 'returned'; });
-    if (returned.length) next = 'Revise ' + DOC_TYPES[returned[0].type].label.toLowerCase();
-    else if (!out['pre-assessment'].approved) next = out['pre-assessment'].submitted ? 'Pre-assessment awaiting review' : 'Write pre-assessment';
-    else if (out['session-report'].total < (sessionsLogged || 0)) next = 'Write session report';
+    if (returned.length) next = 'Revise ' + name(returned[0].type).toLowerCase();
+    else if (!out['pre-assessment'].approved) next = out['pre-assessment'].submitted ? name('pre-assessment') + ' awaiting review' : 'Write ' + name('pre-assessment').toLowerCase();
+    else if (out['session-report'].total < (sessionsLogged || 0)) next = 'Write ' + name('session-report').toLowerCase();
     out.next = next;
     return out;
   }
@@ -2130,6 +2196,9 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     return lines.join('\n');
   }
 
+  // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
+  const DEMO_VERSION = 4;
+
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
     formatDate: formatDate, formatTime: formatTime, accuracy: accuracy, age: age,
@@ -2150,6 +2219,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
+    COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
     weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink,
     MEETING_APPS: MEETING_APPS, meetingLink: meetingLink, icsCalendar: icsCalendar, calendarLinks: calendarLinks,
@@ -3058,6 +3128,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   };
 
   let locked = false;
+  let demoRefreshed = false; // set when an outdated saved demo was replaced
   let cryptoKey = null, cryptoSalt = null;
   let keyring = {}; // { patientId: base64 AES-256 key }
   let writing = Promise.resolve();
@@ -3091,7 +3162,12 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     try {
       if (localStorage.getItem(ENC_KEY)) { locked = true; return blank(); }
       const raw = localStorage.getItem(KEY);
-      if (raw) return migrate(Object.assign(blank(), JSON.parse(raw)));
+      if (raw) {
+        const saved = JSON.parse(raw);
+        // A demo saved by an older version of TJS is rebuilt, so it shows everything the app can do now.
+        if (WORKSPACE === 'demo' && saved.seeded && (saved.seedVersion || 0) < L.DEMO_VERSION) { demoRefreshed = true; return migrate(seed()); }
+        return migrate(Object.assign(blank(), saved));
+      }
     } catch (e) { /* storage blocked or corrupt */ }
     // The demo starts full; the clinic starts empty and asks for its first supervisor.
     return WORKSPACE === 'demo' ? migrate(seed()) : migrate(blank());
@@ -4123,13 +4199,14 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     msg('u_otsup', 'u_ot', 0, 'Leave request – Neha Joshi', 'Sick leave tomorrow.', '#/leave', 'leave');
 
     // Students' work waiting for their supervisor.
-    const work = function (id, pid, author, reviewer, fields) {
-      s.documents.push({ id: id, type: 'session-report', patientId: pid, authorId: author, reviewerId: reviewer, appointmentId: null, status: 'submitted', fields: fields,
+    const work = function (id, pid, author, reviewer, fields, deptId) {
+      s.documents.push({ id: id, type: 'session-report', patientId: pid, authorId: author, reviewerId: reviewer, deptId: deptId, appointmentId: null, status: 'submitted', fields: fields,
         createdAt: L.addDays(t, -1), submittedAt: new Date(Date.now() - 864e5).toISOString(), history: [] });
       msg(reviewer, author, 1, 'Session report submitted – ' + s.patients.find(function (p) { return p.id === pid; }).caseCode, 'Ready for your review.', '#/doc/' + id, 'submitted', { patientId: pid });
     };
-    work('d_zara_ot', 'p_zara', 'u_otstu', 'u_otsup', { subjective: 'Zara came in calm with her visual schedule.', objective: 'Formed 14 of 26 lower-case letters on the line; used the slant board for 10 minutes.', assessment: 'Better letter sizing with the slant board.', plan: 'Add a pencil grip trial next session.' });
-    work('d_arjun_avt', 'p_arjun', 'u_avtstu', 'u_avtsup', { subjective: 'Arjun wore his processor all day at school.', objective: 'Ling six: detected 6/6, identified 5/6 (missed /s/) at 1 m.', assessment: 'Good detection; /s/ identification is the next target.', plan: 'Listening games with /s/ and /sh/ contrast.' });
+    work('d_zara_ot', 'p_zara', 'u_otstu', 'u_otsup', { subjective: 'Zara came in calm with her visual schedule.', objective: 'Formed 14 of 26 lower-case letters on the line; used the slant board for 10 minutes.', assessment: 'Better letter sizing with the slant board.', plan: 'Add a pencil grip trial next session.' }, 'dep_ot');
+    work('d_arjun_avt', 'p_arjun', 'u_avtstu', 'u_avtsup', { device: 'Ling six: detected 6/6, identified 5/6 (missed /s/) at 1 m. Processor worn all day at school.', performance: 'Audition: identifies 3 animal sounds from a closed set of 4. Language: follows 2-step directions in quiet.',
+      parent: 'Mother led the second activity with prompts; good wait time.', plan: 'Listening games with the /s/ and /sh/ contrast; send home the sound-object list.' }, 'dep_avt');
 
     // One student per department: Tom's speech cases and coursework go to Aisha.
     const json = JSON.stringify({ patients: s.patients, referrals: s.referrals, appointments: s.appointments, documents: s.documents, messages: s.messages, leave: s.leave, episodes: s.episodes })
@@ -4146,6 +4223,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     const t = L.todayISO();
     const s = blank();
     s.seeded = true;
+    s.seedVersion = L.DEMO_VERSION;
     s.settings = Object.assign({}, EMPTY.settings, { therapistName: 'Dr. Priya Nair', currentUserId: '' });
 
     const person = function (id, name, role, email, extra) { s.users.push(Object.assign({ id: id, name: name, role: role, email: email }, DEMO_PW, extra)); };
@@ -4528,6 +4606,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     importBackup: function (text, password) { return Promise.resolve().then(function () { return importBackup(text, password); }); },
     openBackup: openBackup,
     workspace: function () { return REMOTE ? (serverInfo.demo ? 'demo' : 'clinic') : WORKSPACE; },
+    demoRefreshed: function () { const r = demoRefreshed; demoRefreshed = false; return r; },
     isDemo: function () { return REMOTE ? !!serverInfo.demo : WORKSPACE === 'demo'; },
     chooseWorkspace: function (ws) {
       try { localStorage.setItem(WS_KEY, ws); sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
@@ -5529,7 +5608,17 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   function noAccess() {
     return '<div class="empty"><p><strong>You don\'t have access to this.</strong></p><p class="small">Records are shown on a need-to-know basis for your role (' + esc(title(me())) + ').</p></div>';
   }
-  function isStudentCase(p) { const u = S.user(p.assignedTo); return !!u && u.role === 'student'; }
+  /* The student holding a case: speech (p.assignedTo) or an active episode in any other department. */
+  function caseStudent(p) {
+    const sp = S.user(p.assignedTo);
+    if (sp && sp.role === 'student') return { user: sp, deptId: sp.deptId || 'dep_slt' };
+    const e = S.episodesFor(p.id).find(function (x) { const u = S.user(x.assignedTo); return x.status === 'active' && u && u.role === 'student'; });
+    return e ? { user: S.user(e.assignedTo), deptId: e.deptId, episode: e } : null;
+  }
+  function isStudentCase(p) { return !!caseStudent(p); }
+  /* A coursework document's discipline: its department, else its author's. */
+  function docDiscipline(d) { return (S.dept(d.deptId) || S.dept((S.user(d.authorId) || {}).deptId) || {}).discipline || 'slp'; }
+  function docName(d) { return L.docLabel(d.type, docDiscipline(d)); }
   function docChip(d) {
     return '<a class="doc-chip st-' + d.status + '" href="#/doc/' + d.id + '">' + esc(L.DOC_STATUS[d.status]) + '</a>';
   }
@@ -5822,7 +5911,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       if (!review.length) return html + '<div class="empty"><p>Nothing is waiting for review.</p></div>';
       return html + '<ul class="list">' + review.sort(function (a, b) { return a.submittedAt.localeCompare(b.submittedAt); }).map(function (d) {
         const p = S.patient(d.patientId), ap = d.appointmentId && S.appointment(d.appointmentId);
-        return '<li><a class="row" href="#/doc/' + d.id + '"><div><strong>' + esc(L.DOC_TYPES[d.type].label) + '</strong> · ' + esc(pseud(p)) +
+        return '<li><a class="row" href="#/doc/' + d.id + '"><div><strong>' + esc(docName(d)) + '</strong> · ' + esc(pseud(p)) +
           '<div class="muted small">' + esc(userName(d.authorId)) + (ap ? ' · session ' + esc(L.formatDate(ap.date, { day: 'numeric', month: 'short' })) : '') + ' · submitted ' + esc(fmtStamp(d.submittedAt)) + '</div></div>' +
           '<span class="btn btn-sm btn-primary">Review</span></a></li>';
       }).join('') + '</ul>';
@@ -5868,21 +5957,22 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     let html = bare ? '' : '<header class="page-head"><div><h1>My cases</h1><p class="muted">Cases allotted to you by your supervisor</p></div></header>';
     if (!mine.length) return html + '<div class="empty"><p>No cases have been allotted to you yet.</p></div>';
     return html + mine.map(function (p) {
-      const docs = S.docsForPatient(p.id);
-      const prog = L.caseProgress(docs, S.logsForPatient(p.id).filter(function (l) { return l.appointmentId; }).length);
+      const cs = caseStudent(p), dId = cs ? cs.deptId : 'dep_slt', disc = (S.dept(dId) || {}).discipline || 'slp';
+      const docs = S.docsForPatient(p.id).filter(function (d) { return d.authorId === u.id; });
+      const prog = L.caseProgress(docs, S.logsForPatient(p.id).filter(function (l) { return l.appointmentId; }).length, disc);
       const returned = docs.filter(function (d) { return d.status === 'returned'; });
       return '<article class="card"><div class="card-head"><div><a href="#/cases/' + p.id + '"><strong>' + esc(nm(p)) + '</strong></a> ' + caseTag(p) +
-        '<div class="muted small">' + esc(p.caseCode) + ' · Supervisor: ' + esc(userName(p.supervisorId)) + '</div></div>' +
+        '<div class="muted small">' + esc(p.caseCode) + ' · ' + esc(deptName(dId)) + ' · Supervisor: ' + esc(userName(caseSupervisor(p, dId))) + '</div></div>' +
         '<a class="btn btn-sm btn-primary" href="#/cases/' + p.id + '">Open case</a></div>' +
         '<div class="progress-row">' + Object.keys(L.DOC_TYPES).map(function (t) {
           const c = prog[t];
-          return '<div><span class="muted small">' + esc(L.DOC_TYPES[t].label) + '</span><strong>' + c.approved + '/' + c.total + '</strong></div>';
+          return '<div><span class="muted small">' + esc(L.docLabel(t, disc)) + '</span><strong>' + c.approved + '/' + c.total + '</strong></div>';
         }).join('') + '</div>' +
         '<p class="small">' + countsLine(p) + '</p>' +
         '<p class="small"><span class="meta-label">Next</span> ' + esc(prog.next) + '</p>' +
         returned.map(function (d) {
           const fb = (d.history || []).filter(function (h) { return h.action === 'returned'; }).slice(-1)[0];
-          return '<a class="callout warn" href="#/doc/' + d.id + '"><strong>' + esc(L.DOC_TYPES[d.type].label) + ': changes requested</strong>' + (fb ? '<span>' + esc(fb.note) + '</span>' : '') + '</a>';
+          return '<a class="callout warn" href="#/doc/' + d.id + '"><strong>' + esc(docName(d)) + ': changes requested</strong>' + (fb ? '<span>' + esc(fb.note) + '</span>' : '') + '</a>';
         }).join('') + '</article>';
     }).join('');
   }
@@ -5892,29 +5982,33 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     if (!p) return '<div class="empty"><p>Case not found.</p></div>';
     if (!canSee(p)) return noAccess();
     const u = me();
-    const author = u.role === 'student' && p.assignedTo === u.id;
-    const docs = S.docsForPatient(pid);
+    const cs = caseStudent(p);
+    const caseDept = cs ? cs.deptId : 'dep_slt';
+    const disc = (S.dept(caseDept) || {}).discipline || 'slp';
+    const author = u.role === 'student' && !!cs && cs.user.id === u.id;
+    // Coursework for this case in this department only.
+    const docs = S.docsForPatient(pid).filter(function (d) { return (d.deptId || (S.user(d.authorId) || {}).deptId || 'dep_slt') === caseDept; });
     const ofType = function (t) { return docs.filter(function (d) { return d.type === t; }); };
     const newBtn = function (type, apptId, label) {
       return author ? '<button class="btn btn-sm" data-action="new-doc" data-type="' + type + '" data-patient="' + pid + '"' + (apptId ? ' data-appt="' + apptId + '"' : '') + '>' + esc(label || 'Write') + '</button>' : '<span class="muted small">Not started</span>';
     };
     const single = function (type) {
       const list = ofType(type);
-      return '<div class="doc-row"><div><strong>' + esc(L.DOC_TYPES[type].label) + '</strong></div><div class="head-actions">' +
+      return '<div class="doc-row"><div><strong>' + esc(L.docLabel(type, disc)) + '</strong></div><div class="head-actions">' +
         (list.length ? list.map(docChip).join(' ') : newBtn(type, null)) + '</div></div>';
     };
-    const appts = S.state.appointments.filter(function (a) { return a.patientId === pid && a.status !== 'cancelled'; })
+    const appts = S.state.appointments.filter(function (a) { return a.patientId === pid && a.status !== 'cancelled' && apptDeptId(a) === caseDept; })
       .sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); });
 
     let html = '<a class="back" href="#/cases' + (u.role === 'student' ? '' : '?tab=allotted') + '">‹ Cases</a>' +
       '<header class="page-head"><div><h1>' + esc(nm(p)) + '</h1><p class="muted">' + esc(p.caseCode) + ' · ' + caseTag(p) + '</p>' +
-      '<p class="small muted">Clinician: ' + esc(userName(p.assignedTo)) + (p.supervisorId ? ' · Supervisor: ' + esc(userName(p.supervisorId)) : '') + '</p></div>' +
+      '<p class="small muted">' + esc(deptName(caseDept)) + ' · Student: ' + esc(cs ? cs.user.name : userName(p.assignedTo)) + ' · Supervisor: ' + esc(userName(caseSupervisor(p, caseDept))) + '</p></div>' +
       '<div class="head-actions"><a class="btn btn-ghost" href="#/patients/' + p.id + '">Patient file</a></div></header>';
 
     if (!isStudentCase(p)) return html + '<div class="empty"><p>This case is held by a qualified clinician, so there is no coursework to submit.</p></div>';
 
-    html += '<section><h2>Before therapy</h2><div class="card">' + single('pre-assessment') + '</div></section>';
-    html += '<section><h2>Sessions</h2>' + (appts.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Session</th><th>Lesson plan</th><th>Session report</th></tr></thead><tbody>' +
+    html += '<section><h2>At the start</h2><div class="card">' + single('pre-assessment') + '</div></section>';
+    html += '<section><h2>Sessions</h2>' + (appts.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Session</th><th>' + esc(L.docLabel('lesson-plan', disc)) + '</th><th>' + esc(L.docLabel('session-report', disc)) + '</th></tr></thead><tbody>' +
       appts.map(function (a) {
         const lp = docs.filter(function (d) { return d.type === 'lesson-plan' && d.appointmentId === a.id; });
         const sr = docs.filter(function (d) { return d.type === 'session-report' && d.appointmentId === a.id; });
@@ -5925,34 +6019,43 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       }).join('') + '</tbody></table></div>' : '<p class="muted">No sessions booked yet.</p>') +
       (ofType('session-report').filter(function (d) { return !d.appointmentId; }).length ? '<p class="small">Other reports: ' + ofType('session-report').filter(function (d) { return !d.appointmentId; }).map(docChip).join(' ') + '</p>' : '') +
       '</section>';
-    html += '<section><h2>End of therapy</h2><div class="card">' + single('conclusion') + '</div></section>';
+    html += '<section><h2>At discharge</h2><div class="card">' + single('conclusion') + '</div></section>';
     return html;
+  }
+
+  /* Who reviews a student's case: the speech supervisor named on it, else the department's supervisor. */
+  function caseSupervisor(p, deptId) {
+    if (deptId === 'dep_slt' && p.supervisorId) return p.supervisorId;
+    return L.headsOf(S.state, deptId)[0] || p.supervisorId || '';
   }
 
   function newDoc(type, pid, apptId) {
     const p = S.patient(pid);
+    const cs = caseStudent(p);
+    const deptId = cs ? cs.deptId : me().deptId || 'dep_slt';
+    const disc = (S.dept(deptId) || {}).discipline || 'slp';
     const a = apptId && S.appointment(apptId);
     const m = maps();
     const goals = a ? (a.goalIds || []).map(function (id) { return m.goals[id]; }).filter(Boolean)
       : S.goalsForPatient(pid).filter(function (g) { return g.status !== 'discontinued'; });
-    const fields = L.prefillDoc(type, {
+    const fields = disc !== 'slp' ? {} : L.prefillDoc(type, {
       patient: p, assessment: S.latestAssessment(pid), goals: goals,
       materials: a ? L.appointmentMaterialIds(a, m.goals).map(function (id) { return m.materials[id]; }).filter(Boolean) : [],
       log: a ? S.logForAppointment(a.id) : null, logs: S.logsForPatient(pid)
     });
     const d = S.upsert('documents', {
-      type: type, patientId: pid, authorId: me().id, reviewerId: p.supervisorId || '', appointmentId: apptId || null,
+      type: type, patientId: pid, authorId: me().id, reviewerId: caseSupervisor(p, deptId), deptId: deptId, appointmentId: apptId || null,
       status: 'draft', fields: fields, createdAt: new Date().toISOString(), submittedAt: null, history: []
     });
-    S.audit('Started ' + L.DOC_TYPES[type].label.toLowerCase(), pid);
+    S.audit('Started ' + L.docLabel(type, disc).toLowerCase(), pid);
     go('#/doc/' + d.id);
   }
 
   function docText(d) {
     const p = S.patient(d.patientId), a = d.appointmentId && S.appointment(d.appointmentId);
-    return [L.DOC_TYPES[d.type].label + ' – ' + pseud(p) + (a ? ' – session ' + L.formatDate(a.date) : ''),
+    return [docName(d) + ' – ' + pseud(p) + (a ? ' – session ' + L.formatDate(a.date) : ''),
       'Student clinician: ' + userName(d.authorId) + ' · Supervisor: ' + userName(d.reviewerId), '']
-      .concat(L.DOC_FIELDS[d.type].map(function (f) { return f[1].toUpperCase() + '\n' + (d.fields[f[0]] || '—') + '\n'; })).join('\n');
+      .concat(L.docFields(d.type, docDiscipline(d)).map(function (f) { return f[1].toUpperCase() + '\n' + (d.fields[f[0]] || '—') + '\n'; })).join('\n');
   }
 
   function viewDoc(id) {
@@ -5962,12 +6065,12 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     if (!canSee(p)) return noAccess();
     const u = me();
     const editable = d.authorId === u.id && (d.status === 'draft' || d.status === 'returned');
-    const reviewing = L.isDeptHead(u) && d.status === 'submitted';
+    const reviewing = L.isDeptHead(u) && u.deptId === (d.deptId || (S.user(d.authorId) || {}).deptId) && d.status === 'submitted';
     const a = d.appointmentId && S.appointment(d.appointmentId);
     const lastReturn = (d.history || []).filter(function (h) { return h.action === 'returned'; }).slice(-1)[0];
 
     let html = '<a class="back" href="#/cases/' + p.id + '">‹ ' + esc(pseud(p)) + '</a>' +
-      '<header class="page-head"><div><h1>' + esc(L.DOC_TYPES[d.type].label) + '</h1>' +
+      '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(d.deptId || (S.user(d.authorId) || {}).deptId)) + '</p><h1>' + esc(docName(d)) + '</h1>' +
       '<p class="muted">' + esc(pseud(p)) + ' · ' + caseTag(p) + (a ? ' · Session ' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })) : '') +
       ' <span class="doc-chip st-' + d.status + '">' + esc(L.DOC_STATUS[d.status]) + '</span></p>' +
       '<p class="small muted">By ' + esc(userName(d.authorId)) + ' · Reviewer: ' + esc(userName(d.reviewerId)) + '</p></div>' +
@@ -5977,12 +6080,12 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     if (d.status === 'returned' && lastReturn) html += '<div class="callout warn"><strong>Changes requested by ' + esc(userName(lastReturn.by)) + '</strong><span>' + esc(lastReturn.note) + '</span></div>';
 
     if (editable) {
-      html += '<form id="doc-form" data-id="' + d.id + '" class="card">' + L.DOC_FIELDS[d.type].map(function (f) {
-        return '<label>' + esc(f[1]) + '<textarea name="' + f[0] + '" rows="' + f[2] + '">' + esc(d.fields[f[0]] || '') + '</textarea></label>';
+      html += '<form id="doc-form" data-id="' + d.id + '" class="card">' + L.docFields(d.type, docDiscipline(d)).map(function (f) {
+        return '<label>' + esc(f[1]) + (f[3] ? ' <span class="muted small">' + esc(f[3]) + '</span>' : '') + '<textarea name="' + f[0] + '" rows="' + f[2] + '">' + esc(d.fields[f[0]] || '') + '</textarea></label>';
       }).join('') + '<div class="actions wrap end"><button class="btn" name="intent" value="save">Save draft</button>' +
         '<button class="btn btn-primary" name="intent" value="submit">Submit to ' + esc(firstName(d.reviewerId)) + ' for review</button></div></form>';
     } else {
-      html += '<section class="card doc-read">' + L.DOC_FIELDS[d.type].map(function (f) {
+      html += '<section class="card doc-read">' + L.docFields(d.type, docDiscipline(d)).map(function (f) {
         return '<h3>' + esc(f[1]) + '</h3><p class="pre">' + esc(d.fields[f[0]] || '—') + '</p>';
       }).join('') + '</section>';
     }
@@ -6006,13 +6109,13 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
 
   function submitDoc(form, intent) {
     const d = S.doc(form.dataset.id);
-    L.DOC_FIELDS[d.type].forEach(function (f) { d.fields[f[0]] = form.querySelector('[name=' + f[0] + ']').value; });
+    L.docFields(d.type, docDiscipline(d)).forEach(function (f) { d.fields[f[0]] = form.querySelector('[name=' + f[0] + ']').value; });
     if (intent === 'submit') {
       d.status = 'submitted'; d.submittedAt = new Date().toISOString();
       d.history.push({ at: d.submittedAt, by: me().id, action: 'submitted' });
-      S.audit('Submitted ' + L.DOC_TYPES[d.type].label.toLowerCase(), d.patientId);
+      S.audit('Submitted ' + docName(d).toLowerCase(), d.patientId);
       S.send(d.reviewerId, { kind: 'submitted', patientId: d.patientId, link: '#/doc/' + d.id,
-        subject: L.DOC_TYPES[d.type].label + ' submitted – ' + pseud(S.patient(d.patientId)), body: 'Ready for your review.' });
+        subject: docName(d) + ' submitted – ' + pseud(S.patient(d.patientId)), body: 'Ready for your review.' });
       toast('Submitted for review');
     } else toast('Draft saved');
     S.save();
@@ -6026,9 +6129,9 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     d.status = intent === 'approve' ? 'approved' : 'returned';
     d.reviewedAt = new Date().toISOString();
     d.history.push({ at: d.reviewedAt, by: me().id, action: d.status, note: note });
-    S.audit((intent === 'approve' ? 'Approved ' : 'Returned ') + L.DOC_TYPES[d.type].label.toLowerCase(), d.patientId);
+    S.audit((intent === 'approve' ? 'Approved ' : 'Returned ') + docName(d).toLowerCase(), d.patientId);
     S.send(d.authorId, { kind: 'review', patientId: d.patientId, link: '#/doc/' + d.id,
-      subject: L.DOC_TYPES[d.type].label + (intent === 'approve' ? ' approved' : ' returned with comments') + ' – ' + pseud(S.patient(d.patientId)),
+      subject: docName(d) + (intent === 'approve' ? ' approved' : ' returned with comments') + ' – ' + pseud(S.patient(d.patientId)),
       body: note || 'Approved – no further comments.' });
     S.save();
     toast(intent === 'approve' ? 'Approved' : 'Sent back with feedback');
@@ -6243,7 +6346,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       const d = S.doc(el.dataset.id), p = S.patient(d.patientId);
       // Taking coursework out of TJS (portfolio, university submission) is a teaching use, so it needs teaching consent.
       if (!(p.consent && p.consent.teaching)) { toast('No consent for teaching use: this coursework can be reviewed here but not copied out.'); return; }
-      S.audit('Copied coursework for teaching use', p.id, L.DOC_TYPES[d.type].label);
+      S.audit('Copied coursework for teaching use', p.id, docName(d));
       copyText(docText(d));
     },
     'toggle-names': function () { S.state.settings.hideNames = !S.state.settings.hideNames; S.save(); render(); },
@@ -9343,6 +9446,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     }
     const cur = S.currentUser();
     document.body.classList.toggle('demo-mode', S.isDemo());
+    if (S.demoRefreshed && S.demoRefreshed()) setTimeout(function () { toast('The demo was updated: it now has every department, a front desk and new staff.'); }, 300);
     if (!S.isServer() && !S.workspace()) { document.body.classList.add('locked'); bar.innerHTML = ''; view.innerHTML = welcomeScreen(); return; }
     if (!S.isServer() && !S.state.users.length) { document.body.classList.add('locked'); bar.innerHTML = ''; view.innerHTML = setupScreen(); const f = view.querySelector('input'); if (f) f.focus(); return; }
     if (!cur && S.isServer() && (S.syncStatus() === 'connecting' || S.syncStatus() === 'unreachable')) {

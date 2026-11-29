@@ -805,6 +805,71 @@
   };
   const DOC_STATUS = { draft: 'Draft', submitted: 'Awaiting review', approved: 'Approved', returned: 'Changes requested' };
 
+  /*
+   * Coursework for each discipline: the same four documents (first assessment, plan before a session, report after it,
+   * conclusion at discharge), with each discipline's own sections. Speech therapy keeps DOC_TYPES / DOC_FIELDS above.
+   * [key, label, rows, hint]
+   */
+  const SOAP = [['subjective', 'S – what the person or family reported', 3], ['objective', 'O – what was observed and measured', 4], ['assessment', 'A – analysis', 3], ['plan', 'P – plan', 3]];
+  const COURSEWORK = {
+    audiology: {
+      labels: { 'pre-assessment': 'Case history & test plan', 'lesson-plan': 'Session plan', 'session-report': 'Session report', conclusion: 'Case conclusion' },
+      fields: {
+        'pre-assessment': [['reason', 'Reason for referral', 2], ['history', 'Case history', 4, 'Hearing, ears, development, family, noise, tinnitus'], ['otoscopy', 'Otoscopy findings', 2],
+          ['battery', 'Test battery planned', 3, 'PTA, tympanometry, OAE, ABR, speech'], ['expected', 'Expected findings and why', 3], ['signoff', 'Supervisor sign-off before testing', 1, 'Name and date']],
+        'lesson-plan': [['aim', 'Aim of the session', 2], ['procedure', 'Procedure and test order', 4], ['equipment', 'Equipment and calibration check', 2], ['infection', 'Infection control', 2],
+          ['counselling', 'Counselling points for the family', 3], ['backup', 'Back-up plan', 2, 'e.g. if the child will not condition']],
+        'session-report': [['tests', 'Tests done and results', 4], ['interpretation', 'Interpretation', 3], ['devices', 'Device actions', 3, 'Fit, adjust, real-ear check'],
+          ['counselling', 'Counselling given', 2], ['plan', 'Plan and next appointment', 2]],
+        conclusion: [['summary', 'Summary of findings', 4], ['management', 'Management', 3, 'Devices, referrals'], ['outcomes', 'Outcome measures', 3, 'COSI, APHAB, PEACH or LittlEARS'], ['followup', 'Follow-up plan', 2]]
+      }
+    },
+    avt: {
+      labels: { 'pre-assessment': 'Initial assessment', 'lesson-plan': 'Lesson plan', 'session-report': 'Session report', conclusion: 'Conclusion' },
+      fields: {
+        'pre-assessment': [['hearing', 'Hearing history and technology', 3], ['auditory', 'Auditory skills baseline', 3, 'Ling six sounds; detection to comprehension'], ['language', 'Language and speech level', 3],
+          ['family', 'Family’s goals', 2], ['targets', 'Proposed targets', 4, 'Audition, language, speech, cognition, communication']],
+        'lesson-plan': [['targets', 'Targets for each area', 4], ['activities', 'Activities and listening strategies', 4, 'Acoustic highlighting, wait time'], ['coaching', 'Parent coaching focus', 2],
+          ['materials', 'Materials', 2], ['carryover', 'Carry-over at home', 2]],
+        'session-report': [['device', 'Device check', 1, 'Ling six result'], ['performance', 'Performance on each target', 4], ['parent', 'Parent participation', 2], ['plan', 'Plan', 2]],
+        conclusion: [['progress', 'Progress in each area', 4], ['listeningAge', 'Listening age compared with actual age', 2], ['recommendations', 'Recommendations', 3, 'School, devices, follow-up']]
+      }
+    },
+    ot: {
+      labels: { 'pre-assessment': 'Initial assessment', 'lesson-plan': 'Session plan', 'session-report': 'Session report', conclusion: 'Conclusion' },
+      fields: {
+        'pre-assessment': [['profile', 'Occupational profile', 3, 'What the person needs and wants to do'], ['assessments', 'Assessments used and scores', 3], ['performance', 'Performance areas', 3, 'Self-care, play, school or work'],
+          ['factors', 'Client factors', 3, 'Sensory, motor, visual perception'], ['goals', 'Goals agreed with the family', 3, 'COPM style']],
+        'lesson-plan': [['goals', 'Goals for the session', 3], ['activities', 'Graded activities', 4], ['sensory', 'Sensory strategy', 2], ['equipment', 'Equipment', 2], ['home', 'Home programme', 2]],
+        'session-report': SOAP,
+        conclusion: [['outcomes', 'Outcomes', 4, 'COPM performance and satisfaction scored again'], ['recommendations', 'Recommendations', 3], ['strategies', 'Strategies for home and school', 3]]
+      }
+    },
+    pt: {
+      labels: { 'pre-assessment': 'Initial assessment', 'lesson-plan': 'Session plan', 'session-report': 'Session report', conclusion: 'Conclusion' },
+      fields: {
+        'pre-assessment': [['subjective', 'Subjective', 3, 'History, pain, function, what matters to them'], ['objective', 'Objective', 4, 'Range of motion, strength, tone, balance, gait'],
+          ['measures', 'Baseline outcome measures', 2, 'e.g. GMFM, Berg, timed up and go'], ['problems', 'Problem list', 3], ['goals', 'Goals', 3]],
+        'lesson-plan': [['goals', 'Goals', 2], ['exercises', 'Exercises', 4, 'Sets, repetitions, how to progress'], ['precautions', 'Precautions', 2], ['equipment', 'Equipment', 2], ['home', 'Home exercise programme', 2]],
+        'session-report': [['subjective', 'S – pain and how they have been', 3], ['objective', 'O – what was done and measured', 4], ['assessment', 'A – response', 3], ['plan', 'P – plan', 3]],
+        conclusion: [['measures', 'Outcome measures scored again', 3], ['function', 'Functional status now', 3], ['advice', 'Discharge advice and home exercises', 3]]
+      }
+    },
+    bt: {
+      labels: { 'pre-assessment': 'Functional behaviour assessment', 'lesson-plan': 'Session plan', 'session-report': 'Session report', conclusion: 'Conclusion' },
+      fields: {
+        'pre-assessment': [['targets', 'Target behaviours and their definitions', 4], ['baseline', 'Baseline data', 3, 'How often, how long'], ['abc', 'ABC observations', 4], ['function', 'Likely function', 2],
+          ['plan', 'Proposed behaviour plan', 4]],
+        'lesson-plan': [['targets', 'Skills and behaviours to target', 3], ['method', 'Teaching method', 4, 'Structured or natural teaching, prompts, reinforcement'], ['data', 'Data to collect', 2], ['materials', 'Materials', 2]],
+        'session-report': [['data', 'Data', 4, 'Trials, % correct, behaviour counts'], ['observations', 'Observations', 3], ['plan', 'Plan', 2]],
+        conclusion: [['progress', 'Progress against baseline', 4], ['generalisation', 'Maintenance and use in other settings', 3], ['recommendations', 'Recommendations', 3]]
+      }
+    }
+  };
+  /* A coursework document's name and sections for a discipline (speech, and anything without its own forms, uses the defaults). */
+  function docLabel(type, discipline) { const c = COURSEWORK[discipline]; return (c && c.labels[type]) || (DOC_TYPES[type] || {}).label || type; }
+  function docFields(type, discipline) { const c = COURSEWORK[discipline]; return (c && c.fields[type]) || DOC_FIELDS[type] || []; }
+
   /* Pre-filled starting text for each document, built from what the app already knows. */
   function prefillDoc(type, ctx) {
     const p = ctx.patient || {}, a = ctx.assessment || {};
@@ -854,15 +919,16 @@
   }
 
   /* Coursework progress for one case: counts by document type and status, plus the next thing to do. */
-  function caseProgress(docs, sessionsLogged) {
+  function caseProgress(docs, sessionsLogged, discipline) {
+    const name = function (t) { return docLabel(t, discipline); };
     const out = {};
     Object.keys(DOC_TYPES).forEach(function (t) { out[t] = { total: 0, approved: 0, submitted: 0, returned: 0, draft: 0 }; });
     docs.forEach(function (d) { if (out[d.type]) { out[d.type].total++; out[d.type][d.status]++; } });
     let next = 'Up to date';
     const returned = docs.filter(function (d) { return d.status === 'returned'; });
-    if (returned.length) next = 'Revise ' + DOC_TYPES[returned[0].type].label.toLowerCase();
-    else if (!out['pre-assessment'].approved) next = out['pre-assessment'].submitted ? 'Pre-assessment awaiting review' : 'Write pre-assessment';
-    else if (out['session-report'].total < (sessionsLogged || 0)) next = 'Write session report';
+    if (returned.length) next = 'Revise ' + name(returned[0].type).toLowerCase();
+    else if (!out['pre-assessment'].approved) next = out['pre-assessment'].submitted ? name('pre-assessment') + ' awaiting review' : 'Write ' + name('pre-assessment').toLowerCase();
+    else if (out['session-report'].total < (sessionsLogged || 0)) next = 'Write ' + name('session-report').toLowerCase();
     out.next = next;
     return out;
   }
@@ -1220,6 +1286,9 @@
     return lines.join('\n');
   }
 
+  // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
+  const DEMO_VERSION = 4;
+
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
     formatDate: formatDate, formatTime: formatTime, accuracy: accuracy, age: age,
@@ -1240,6 +1309,7 @@
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
+    COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
     weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink,
     MEETING_APPS: MEETING_APPS, meetingLink: meetingLink, icsCalendar: icsCalendar, calendarLinks: calendarLinks,

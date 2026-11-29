@@ -109,3 +109,14 @@ test('demo: a director, a front desk, and a supervisor, clinician and student pe
   const L = { approvers: (uid) => st.users.filter((u) => u.role === 'supervisor' && u.deptId === st.users.find((x) => x.id === uid).deptId).map((u) => u.id) };
   assert.strictEqual(L.approvers('u_aud').join(), 'u_audhead');
 });
+
+test('an older saved demo is rebuilt with every department; clinic data is never touched', () => {
+  const mem = {};
+  mem['speech-therapy-planner-v1-demo'] = JSON.stringify({ seeded: true, users: [{ id: 'u_sup', name: 'Old', role: 'supervisor' }], patients: [] });
+  const { S } = boot('demo', mem);
+  assert.strictEqual(S.state.departments.length, 10, 'old demo replaced');
+  assert.ok(S.state.users.some((u) => u.role === 'admin'));
+  const clinicMem = { 'speech-therapy-planner-v1': JSON.stringify({ users: [{ id: 'u1', name: 'Real', role: 'supervisor' }], patients: [{ id: 'p1', name: 'Real patient', status: 'active' }] }) };
+  const c = boot('clinic', clinicMem);
+  assert.strictEqual(c.S.state.patients[0].name, 'Real patient', 'clinic data kept');
+});

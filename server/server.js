@@ -168,6 +168,11 @@ function createServer(opts) {
     db = { version: 1, state: opts.demo ? require('./demo.js')() : emptyState() };
     vault.write('clinic-data.json', db);
   }
+  // A demo server whose data predates the current demo is rebuilt (demo data is fake; a real clinic is never touched).
+  if (opts.demo && db.state.seeded && (db.state.seedVersion || 0) < L.DEMO_VERSION) {
+    db = { version: (db.version || 1) + 1, state: require('./demo.js')() };
+    vault.write('clinic-data.json', db);
+  }
   Sync.ensureIds(db.state);
   Sync.migrateDepartments(db.state);
   ['attachments', 'consents', 'events', 'letters'].forEach((k) => { if (!Array.isArray(db.state[k])) db.state[k] = []; });
