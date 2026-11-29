@@ -284,3 +284,16 @@ test('only the director can erase a patient record on the server', () => {
   assert.match(Sync.checkWrite(U('u_audhead'), { c: 'patients', id: 'p1', del: true }, s), /director|access/);
   assert.strictEqual(Sync.checkWrite(U('u_lead'), { c: 'patients', id: 'p1', del: true }, s), '');
 });
+
+test('leave is approved by the supervisor before cover; nobody approves their own', () => {
+  const s = clinic();
+  const U = (id) => s.users.find((u) => u.id === id);
+  s.leave = [{ id: 'l1', userId: 'u_aud', from: '2026-12-01', to: '2026-12-01', status: 'requested', apptIds: [] }];
+  const self = Object.assign({}, s.leave[0], { status: 'approved' });
+  assert.match(Sync.checkWrite(U('u_aud'), { c: 'leave', id: 'l1', v: self }, s), /supervisor/);
+  assert.strictEqual(Sync.checkWrite(U('u_audhead'), { c: 'leave', id: 'l1', v: self }, s), '');
+  // A supervisor's own approved leave: they may mark it covered once cover is arranged.
+  s.leave.push({ id: 'l2', userId: 'u_audhead', from: '2026-12-02', to: '2026-12-02', status: 'approved', apptIds: [] });
+  assert.strictEqual(Sync.checkWrite(U('u_audhead'), { c: 'leave', id: 'l2', v: Object.assign({}, s.leave[1], { status: 'covered' }) }, s), '');
+  assert.match(Sync.checkWrite(U('u_audhead'), { c: 'leave', id: 'l2', v: Object.assign({}, s.leave[1], { status: 'declined' }) }, s), /supervisor/);
+});

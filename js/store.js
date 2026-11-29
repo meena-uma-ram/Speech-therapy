@@ -959,7 +959,7 @@
     };
     person('u_sup'); person('u_desk', 'Rina Desai', 'admin', 'rina@clinic.example', '');
     person('u_dxsup', 'Dr. Kavita Menon', 'supervisor', 'kavita@clinic.example', 'dep_dx'); person('u_diag', '', '', '', 'dep_dx'); person('u_dxstu', 'Riya Patel', 'student', 'riya@uni.example', 'dep_dx', { year: 'Year 4' });
-    person('u_sltsup', 'Dr. Anita Desai', 'supervisor', 'anita@clinic.example', 'dep_slt'); person('u_ther', '', '', '', 'dep_slt'); person('u_stu1', '', '', '', 'dep_slt'); person('u_stu2', '', '', '', 'dep_slt');
+    person('u_sltsup', 'Dr. Anita Desai', 'supervisor', 'anita@clinic.example', 'dep_slt'); person('u_ther', '', '', '', 'dep_slt'); person('u_stu1', '', '', '', 'dep_slt');
     person('u_audhead', 'Dr. Anjali Rao', 'supervisor', 'anjali@clinic.example', 'dep_aud'); person('u_aud', 'Kiran Das', 'therapist', 'kiran@clinic.example', 'dep_aud'); person('u_audstu', 'Nikhil Rao', 'student', 'nikhil@uni.example', 'dep_aud', { year: 'Year 3' });
     person('u_avtsup', 'Dr. Sunita Nair', 'supervisor', 'sunita@clinic.example', 'dep_avt'); person('u_avt', 'Lakshmi Iyer', 'therapist', 'lakshmi@clinic.example', 'dep_avt'); person('u_avtstu', 'Divya Menon', 'student', 'divya@uni.example', 'dep_avt', { year: 'Year 3' });
     person('u_otsup', 'Dr. Rohan Kapoor', 'supervisor', 'rohan@clinic.example', 'dep_ot'); person('u_ot', 'Neha Joshi', 'therapist', 'neha@clinic.example', 'dep_ot'); person('u_otstu', 'Sara Thomas', 'student', 'sara@uni.example', 'dep_ot', { year: 'Year 4' });
@@ -1114,6 +1114,14 @@
     };
     work('d_zara_ot', 'p_zara', 'u_otstu', 'u_otsup', { subjective: 'Zara came in calm with her visual schedule.', objective: 'Formed 14 of 26 lower-case letters on the line; used the slant board for 10 minutes.', assessment: 'Better letter sizing with the slant board.', plan: 'Add a pencil grip trial next session.' });
     work('d_arjun_avt', 'p_arjun', 'u_avtstu', 'u_avtsup', { subjective: 'Arjun wore his processor all day at school.', objective: 'Ling six: detected 6/6, identified 5/6 (missed /s/) at 1 m.', assessment: 'Good detection; /s/ identification is the next target.', plan: 'Listening games with /s/ and /sh/ contrast.' });
+
+    // One student per department: Tom's speech cases and coursework go to Aisha.
+    const json = JSON.stringify({ patients: s.patients, referrals: s.referrals, appointments: s.appointments, documents: s.documents, messages: s.messages, leave: s.leave, episodes: s.episodes })
+      .replace(/"u_stu2"/g, '"u_stu1"').replace(/Tom Becker/g, 'Aisha Khan');
+    Object.assign(s, JSON.parse(json));
+    s.users = s.users.filter(function (u) { return u.id !== 'u_stu2'; });
+    s.leave.forEach(function (l) { if (l.id === 'lv_tom') { l.status = 'approved'; l.answeredBy = 'u_sltsup'; } });
+    s.leave.forEach(function (l) { if (l.id === 'lv_tom') l.note = 'Approved by Dr. Anita Desai'; });
 
     msg('u_audhead', 'u_desk', 0, 'New patient from the front desk – ' + s.patients.find(function (p) { return p.id === 'p_ishaan'; }).caseCode, 'Audiology · Routine · Failed school hearing screen', '#/dept?dept=dep_aud&tab=allot', 'referral', { patientId: 'p_ishaan' });
   }

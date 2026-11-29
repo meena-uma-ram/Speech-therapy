@@ -222,6 +222,11 @@
       if (!old && !op.del && !canRead(user, op.c, op.v, s)) return 'You would not have access to this record';
       if (op.c === 'messages' && !old && op.v.from !== user.id) return 'Messages must come from you';
       if (op.c === 'leave' && !op.del && op.v.userId !== user.id && !L.handlesLeaveOf(s, user, op.v.userId)) return 'You can only enter your own leave';
+      // Nobody approves their own leave: only the person's supervisor (or the director for supervisors) answers it.
+      if (op.c === 'leave' && !op.del && !L.handlesLeaveOf(s, user, op.v.userId)) {
+        const from = (old && old.status) || 'requested', to = op.v.status || 'requested';
+        if (to !== from && (from === 'requested' || from === 'declined' || to === 'declined')) return 'Only your supervisor can approve leave';
+      }
       if (op.c === 'events' && ((old && old.createdBy !== user.id) || (!op.del && op.v.createdBy !== user.id))) return 'Only the organiser can change this event';
       if (op.c === 'attachments' && !old && !op.del && op.v.addedBy !== user.id) return 'Files must be added by you';
       if (['patients', 'appointments', 'messages', 'leave', 'events', 'materials', 'attachments'].concat(LINKED).indexOf(op.c) < 0) return 'Unknown record type';

@@ -2130,9 +2130,9 @@
     }
     if (isSup) {
       html += '<form class="card" id="autocover-form"><label class="check"><input type="checkbox" name="autoCover"' + (st.settings.autoCover ? ' checked' : '') + '> ' +
-        'Assign cover automatically as soon as leave is requested (free colleagues in the same department with the lightest day; students only with patient consent)</label>' +
+        'Assign cover automatically as soon as you approve leave (free colleagues in the same department with the lightest day; students only with patient consent)</label>' +
         '<div class="actions"><button class="btn btn-sm" type="submit">Save</button></div></form>';
-      const reqs = st.leave.filter(function (l) { return L.handlesLeaveOf(st, u, l.userId); })
+      const reqs = st.leave.filter(function (l) { return L.handlesLeaveOf(st, u, l.userId) || (l.userId === u.id && l.status !== 'requested' && l.status !== 'declined'); })
         .sort(function (a, b) { return (a.status === 'covered') - (b.status === 'covered') || a.from.localeCompare(b.from); });
       html += '<h2>Requests to you</h2>' + (reqs.length ? reqs.map(function (l) { return leaveCard(l, true); }).join('') : '<div class="empty"><p>No leave requests.</p></div>');
     }
@@ -2159,14 +2159,28 @@
     }).join('') + '</ul>';
   }
 
+  function leaveStatusBadge(l, open) {
+    if (l.status === 'requested') return '<span class="badge badge-warn">Waiting for approval</span>';
+    if (l.status === 'declined') return '<span class="badge badge-muted">Declined</span>';
+    return open ? '<span class="badge badge-warn">Approved · ' + open + ' need' + (open === 1 ? 's' : '') + ' cover</span>' : '<span class="badge badge-good">Approved · covered</span>';
+  }
   function leaveCard(l, manage) {
     const appts = l.apptIds.map(function (id) { return S.appointment(id); }).filter(Boolean);
     const open = appts.filter(function (a) { return !a.coverBy; }).length;
     const ctx = coverCtx(l.userId);
+    const approved = l.status === 'approved' || l.status === 'covered';
+    if (manage && l.status === 'requested' && L.handlesLeaveOf(S.state, me(), l.userId)) {
+      return '<article class="card leave-card"><div class="card-head"><div><strong>' + esc(userName(l.userId)) + '</strong> · ' + esc(title(S.user(l.userId))) + '<div class="muted small">' +
+        esc(L.formatDate(l.from, { weekday: 'short', day: 'numeric', month: 'short' })) + (l.to !== l.from ? ' – ' + esc(L.formatDate(l.to, { weekday: 'short', day: 'numeric', month: 'short' })) : '') + ' · ' + esc(l.reason) + (l.note ? ' · ' + esc(l.note) : '') +
+        ' · ' + appts.length + ' session' + (appts.length === 1 ? '' : 's') + ' in these dates</div></div>' +
+        '<div class="head-actions"><button class="btn btn-sm btn-primary" data-action="leave-answer" data-id="' + l.id + '" data-answer="approved">Approve</button>' +
+        '<button class="btn btn-sm" data-action="leave-answer" data-id="' + l.id + '" data-answer="declined">Decline</button></div></div></article>';
+    }
+    if (!approved) manage = false;
     return '<article class="card leave-card"><div class="card-head"><div><strong>' + esc(userName(l.userId)) + '</strong> · ' +
       esc(L.formatDate(l.from, { weekday: 'short', day: 'numeric', month: 'short' })) + (l.to !== l.from ? ' – ' + esc(L.formatDate(l.to, { weekday: 'short', day: 'numeric', month: 'short' })) : '') +
       '<div class="muted small">' + esc(l.reason) + (l.note ? ' · ' + esc(l.note) : '') + '</div></div>' +
-      (open ? '<span class="badge badge-warn">' + open + ' need' + (open === 1 ? 's' : '') + ' cover</span>' : '<span class="badge badge-good">Covered</span>') + '</div>' +
+      leaveStatusBadge(l, open) + '</div>' +
       (appts.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Session</th><th>Patient</th><th>Cover</th></tr></thead><tbody>' + appts.map(function (a) {
         const p = S.patient(a.patientId);
         let cover;
@@ -2176,11 +2190,11 @@
           cover = '<select class="cover-select" data-appt="' + a.id + '" data-leave="' + l.id + '" aria-label="Cover clinician">' + opt('', a.coverBy ? 'Remove cover' : 'Choose cover…') +
             cands.map(function (c, i) { return opt(c.id, c.name + ' – ' + title(c) + (i === 0 && !a.coverBy ? ' (suggested)' : ''), c.id === a.coverBy); }).join('') + '</select>' +
             (cands.length ? '' : '<div class="small bad">No one is free at this time.</div>');
-        } else cover = a.coverBy ? esc(userName(a.coverBy)) : '<span class="badge badge-warn">Waiting for supervisor</span>';
+        } else cover = a.coverBy ? esc(userName(a.coverBy)) : l.status === 'declined' ? '<span class="muted">—</span>' : '<span class="badge badge-warn">' + (approved ? 'Cover being arranged' : 'Waiting for approval') + '</span>';
         return '<tr class="' + (a.coverBy ? '' : 'row-warn') + '"><td class="nowrap"><a href="#/session/' + a.id + '">' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })) + ' ' + esc(L.formatTime(a.time)) + '</a></td>' +
           '<td>' + esc(manage ? nm(p) : pseud(p)) + ' ' + caseTag(p) + '</td><td>' + cover + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="small muted">No sessions in these dates.</p>') +
-      (manage && open ? '<div class="actions"><button class="btn btn-primary btn-sm" data-action="auto-cover" data-id="' + l.id + '">Auto-assign cover</button></div>' : '') +
+      (manage && open && approved ? '<div class="actions"><button class="btn btn-primary btn-sm" data-action="auto-cover" data-id="' + l.id + '">Auto-assign cover</button></div>' : '') +
       '</article>';
   }
 
@@ -2200,7 +2214,7 @@
       leave.status = 'covered';
       S.send(leave.userId, { kind: 'cover', link: '#/leave', subject: 'Cover arranged for your leave',
         body: all.map(function (x) { return L.formatDate(x.date, { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + L.formatTime(x.time) + ' – ' + userName(x.coverBy); }).join('\n') });
-    } else if (!done) leave.status = 'requested';
+    } else if (!done) leave.status = 'approved';
     S.save();
   }
 
@@ -2326,16 +2340,11 @@
       const v = function (n) { return form.querySelector('[name=' + n + ']').value.trim(); };
       if (v('to') < v('from')) { toast('The end date is before the start date.'); return; }
       const appts = L.sessionsFor(u.id, S.state.appointments, S.byId(S.state.patients), v('from'), v('to'));
-      appts.forEach(function (a) { a.coverNeeded = true; });
       const l = S.upsert('leave', { userId: u.id, from: v('from'), to: v('to'), reason: v('reason'), note: v('note'), status: 'requested', createdAt: new Date().toISOString(), apptIds: appts.map(function (a) { return a.id; }) });
       S.audit('Requested leave', null, v('from') + ' to ' + v('to'));
       const sups = L.leaveApprovers(S.state, u);
       S.send(sups, { kind: 'leave', link: '#/leave', subject: 'Leave request – ' + u.name + ', ' + L.formatDate(l.from, { weekday: 'short', day: 'numeric', month: 'short' }) + (l.to !== l.from ? ' to ' + L.formatDate(l.to, { weekday: 'short', day: 'numeric', month: 'short' }) : ''),
-        body: l.reason + (l.note ? ' – ' + l.note : '') + '\n' + appts.length + ' session' + (appts.length === 1 ? '' : 's') + ' need cover.' });
-      if (S.state.settings.autoCover && appts.length) {
-        const n = autoCover(l);
-        S.send(sups, { kind: 'cover', link: '#/leave', subject: 'Cover assigned automatically – ' + u.name, body: n + ' of ' + appts.length + ' sessions covered.' });
-      }
+        body: l.reason + (l.note ? ' – ' + l.note : '') + '\n' + appts.length + ' session' + (appts.length === 1 ? '' : 's') + ' would need cover. Approve or decline it under Leave.' });
       toast(appts.length ? 'Sent to your supervisor – ' + appts.length + ' session' + (appts.length === 1 ? '' : 's') + ' flagged for cover' : 'Leave recorded');
       render();
     },
@@ -3753,7 +3762,12 @@
     'new-intake': function () { patientForm(null, { intake: true }); },
     'leave-answer': function (el) {
       const l = S.state.leave.find(function (x) { return x.id === el.dataset.id; });
+      if (!L.handlesLeaveOf(S.state, me(), l.userId)) { toast('Only ' + (L.leaveApprovers(S.state, S.user(l.userId)).map(userName).join(', ') || 'the supervisor') + ' can answer this.'); return; }
       l.status = el.dataset.answer; l.answeredBy = me().id; l.answeredAt = new Date().toISOString();
+      if (l.status === 'approved') {
+        (l.apptIds || []).forEach(function (id) { const a = S.appointment(id); if (a && !a.coverBy) a.coverNeeded = true; });
+        if (S.state.settings.autoCover && (l.apptIds || []).length && !L.isOrgLead(me())) autoCover(l);
+      }
       S.upsert('leave', l);
       S.send(l.userId, { kind: 'leave', link: '#/leave', subject: 'Leave ' + l.status + ' – ' + L.formatDate(l.from, { day: 'numeric', month: 'short' }) + (l.to !== l.from ? ' to ' + L.formatDate(l.to, { day: 'numeric', month: 'short' }) : ''), body: 'By ' + me().name + '.' });
       S.audit('Leave ' + l.status, null, userName(l.userId));
