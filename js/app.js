@@ -278,7 +278,9 @@
       sessionTools(a, p) +
       tabs(base, tab, [['prep', 'Goals & materials'], ['log', log ? 'Session log ✓' : 'Log session'], ['progress', 'Progress'], ['report', 'Report']]);
 
-    const goals = (a.goalIds || []).map(function (id) { return m.goals[id]; }).filter(Boolean);
+    // Sessions booked without goals (e.g. by the front desk) log against the patient's active goals.
+    let goals = (a.goalIds || []).map(function (id) { return m.goals[id]; }).filter(Boolean);
+    if (!goals.length) goals = S.goalsForPatient(a.patientId).filter(function (g) { return g.status === 'active'; });
 
     if (tab === 'prep') {
       const matIds = L.appointmentMaterialIds(a, m.goals);
@@ -434,12 +436,12 @@
       html += sorted.length ? sorted.map(function (log) {
         return '<article class="card"><div class="card-head"><strong>' + esc(L.formatDate(log.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })) + '</strong>' +
           (log.appointmentId ? '<a class="small" href="#/session/' + log.appointmentId + '?tab=log">Open</a>' : '') + '</div>' +
-          '<table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
+          '<div class="table-wrap"><table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
           log.entries.map(function (e) {
             const g = m.goals[e.goalId];
             return '<tr><td>' + esc(g ? g.title : '(deleted goal)') + (e.note ? '<div class="muted small">' + esc(e.note) + '</div>' : '') + '</td><td>' + esc(e.trials != null ? e.correct + '/' + e.trials : '') + '</td><td>' +
               esc(e.accuracy != null ? e.accuracy + '%' : '') + '</td><td>' + esc(e.cueing || '') + '</td><td>' + esc(L.PROGRESS_LABELS[e.progress] || '') + '</td></tr>';
-          }).join('') + '</tbody></table>' +
+          }).join('') + '</tbody></table></div>' +
           (log.notes ? '<p class="small"><strong>Notes:</strong> ' + esc(log.notes) + '</p>' : '') +
           (log.homework ? '<p class="small"><strong>Home practice:</strong> ' + esc(log.homework) + '</p>' : '') + '</article>';
       }).join('') : '<p class="muted">No sessions logged yet.</p>';
@@ -875,7 +877,7 @@
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
     if (key === 'people' || key === 'overview') return L.isOrgLead(u);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
-    if (['diagnostics', 'cases'].indexOf(key) >= 0 && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
+    if (['diagnostics', 'cases'].indexOf(key) >= 0 && u.role !== 'student' && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
     return true;
   }
   function me() { return S.currentUser() || { id: '', role: 'supervisor', name: '' }; }
@@ -1243,7 +1245,8 @@
 
   function studentCases(bare) {
     const u = me();
-    const mine = S.state.patients.filter(function (p) { return p.assignedTo === u.id; });
+    // Speech cases (p.assignedTo) and cases allotted in any other department.
+    const mine = S.state.patients.filter(function (p) { return p.assignedTo === u.id || S.episodesFor(p.id).some(function (e) { return e.assignedTo === u.id && e.status === 'active'; }); });
     let html = bare ? '' : '<header class="page-head"><div><h1>My cases</h1><p class="muted">Cases allotted to you by your supervisor</p></div></header>';
     if (!mine.length) return html + '<div class="empty"><p>No cases have been allotted to you yet.</p></div>';
     return html + mine.map(function (p) {
@@ -1847,7 +1850,7 @@
       consentSection(p) + lettersSection(p) +
       (manage ? '<section class="card"><h2>Data requests</h2><div class="actions wrap"><button class="btn" data-action="copy-record-one" data-id="' + p.id + '">Copy full record</button>' +
         '<button class="btn" data-action="discharge" data-id="' + p.id + '">' + (p.status === 'discharged' ? 'Reopen case' : 'Discharge') + '</button>' +
-        (me().role === 'supervisor' ? '<button class="btn btn-danger" data-action="erase" data-id="' + p.id + '">Erase record</button>' : '') + '</div></section>' : '');
+        (L.isOrgLead(me()) ? '<button class="btn btn-danger" data-action="erase" data-id="' + p.id + '">Erase record</button>' : '') + '</div></section>' : '');
   }
   ACTIONS['copy-record-one'] = function (el) {
     S.audit('Copied full record (access request)', el.dataset.id);
@@ -2247,7 +2250,12 @@
 
   Object.assign(ACTIONS, {
     'demo-login': function (el) { document.getElementById('login-name').value = el.dataset.login; document.querySelector('#login-form [name=pass]').value = S.demoPassword; },
-    'sign-out': function () { route = '#/'; lastViewed = null; mailStatus = null; Promise.resolve(S.signOut()).then(render); },
+    'sign-out': function () {
+      route = '#/'; lastViewed = null; mailStatus = null;
+      // Reset the address too, so the next person's first link always navigates.
+      try { history.replaceState(null, '', '#/'); } catch (e) { /* sandboxed frame */ }
+      Promise.resolve(S.signOut()).then(render);
+    },
     'reconnect': function () { S.reconnect().then(render); render(); },
     'compose': function (el) { composeForm(el.dataset.to, el.dataset.subject); },
     'reschedule': function (el) { rescheduleForm(el.dataset.id); },
@@ -3667,7 +3675,7 @@
       return '<span class="dept-chip"><strong>' + esc(d ? d.name : 'Unknown department') + '</strong> ' + epBadge(e) +
         (e.assignedTo ? ' <span class="muted small">' + esc(userName(e.assignedTo)) + '</span>' : '') + (act ? ' ' + act : '') + '</span>';
     }).join('') : '<span class="muted small">Not with any department yet.</span>') +
-      (u.role !== 'student' && !L.isOrgLead(u) ? ' <button class="btn btn-sm" data-action="refer-dept" data-patient="' + p.id + '">Refer to department</button>' : '') + '</section>';
+      (u.role !== 'student' ? ' <button class="btn btn-sm" data-action="refer-dept" data-patient="' + p.id + '">Refer to department</button>' : '') + '</section>';
   }
 
   function referForm(pid) {

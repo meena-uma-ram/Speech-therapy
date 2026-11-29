@@ -838,7 +838,8 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
 .feed { list-style: none; margin: 0; padding: 0; }
 .feed li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: .9rem; }
 .feed li:last-child { border-bottom: 0; }
-@media (max-width: 900px) { .overview-grid { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .overview-grid { grid-template-columns: minmax(0, 1fr); } }
+.overview-grid > *, .stack > * { min-width: 0; }
 
 /* phones: the rail becomes a dark bottom bar */
 @media (max-width: 760px) {
@@ -2315,6 +2316,8 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       if (lead) return '';
       if (op.c === 'departments') return 'Only the organisation lead can change departments';
       if (op.c === 'deletionReceipts') return 'Only a supervisor can erase records';
+      // Erasing a patient is the director's alone, so every erasure leaves a deletion receipt.
+      if (op.c === 'patients' && op.del) return 'Only the director can erase a patient record';
       if (user.role === 'admin' && op.del && ['patients', 'consents', 'episodes', 'referrals'].indexOf(op.c) >= 0) return 'The front desk cannot delete records';
       if (op.c === 'audit') return old || op.del ? 'The access log cannot be changed' : '';
       // Changing a record needs access to it as it stands (so it can be handed on, e.g. referred); adding one needs access to the new record.
@@ -3999,6 +4002,9 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     goal('g_kavya1', 'p_kavya', 'Auditory skills', 'Identify the Ling six sounds through listening alone', '6 of 6 sounds at 1 m in 3 sessions');
     goal('g_zara1', 'p_zara', 'Replacement skill', 'Use a "two more minutes" card at transitions', '80% of transitions without a meltdown for 2 weeks');
     goal('g_zara2', 'p_zara', 'Handwriting', 'Form lower-case letters on the line', '20 of 26 letters legible');
+    s.appointments.find(function (x) { return x.id === 'a_kavya_avt'; }).goalIds = ['g_kavya1'];
+    s.appointments.find(function (x) { return x.id === 'a_zara_bt'; }).goalIds = ['g_zara1'];
+    s.appointments.find(function (x) { return x.id === 'a_zara_ot'; }).goalIds = ['g_zara2'];
 
     // Each department keeps its own materials (the speech ones above are Speech therapy's).
     const kit = function (deptId, items) { items.forEach(function (x, i) { s.materials.push({ id: 'm_' + deptId.slice(4) + '_' + i, name: x[0], category: x[1], location: x[2], deptId: deptId }); }); };
@@ -4776,7 +4782,9 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       sessionTools(a, p) +
       tabs(base, tab, [['prep', 'Goals & materials'], ['log', log ? 'Session log ✓' : 'Log session'], ['progress', 'Progress'], ['report', 'Report']]);
 
-    const goals = (a.goalIds || []).map(function (id) { return m.goals[id]; }).filter(Boolean);
+    // Sessions booked without goals (e.g. by the front desk) log against the patient's active goals.
+    let goals = (a.goalIds || []).map(function (id) { return m.goals[id]; }).filter(Boolean);
+    if (!goals.length) goals = S.goalsForPatient(a.patientId).filter(function (g) { return g.status === 'active'; });
 
     if (tab === 'prep') {
       const matIds = L.appointmentMaterialIds(a, m.goals);
@@ -4932,12 +4940,12 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       html += sorted.length ? sorted.map(function (log) {
         return '<article class="card"><div class="card-head"><strong>' + esc(L.formatDate(log.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })) + '</strong>' +
           (log.appointmentId ? '<a class="small" href="#/session/' + log.appointmentId + '?tab=log">Open</a>' : '') + '</div>' +
-          '<table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
+          '<div class="table-wrap"><table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
           log.entries.map(function (e) {
             const g = m.goals[e.goalId];
             return '<tr><td>' + esc(g ? g.title : '(deleted goal)') + (e.note ? '<div class="muted small">' + esc(e.note) + '</div>' : '') + '</td><td>' + esc(e.trials != null ? e.correct + '/' + e.trials : '') + '</td><td>' +
               esc(e.accuracy != null ? e.accuracy + '%' : '') + '</td><td>' + esc(e.cueing || '') + '</td><td>' + esc(L.PROGRESS_LABELS[e.progress] || '') + '</td></tr>';
-          }).join('') + '</tbody></table>' +
+          }).join('') + '</tbody></table></div>' +
           (log.notes ? '<p class="small"><strong>Notes:</strong> ' + esc(log.notes) + '</p>' : '') +
           (log.homework ? '<p class="small"><strong>Home practice:</strong> ' + esc(log.homework) + '</p>' : '') + '</article>';
       }).join('') : '<p class="muted">No sessions logged yet.</p>';
@@ -5373,7 +5381,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
     if (key === 'people' || key === 'overview') return L.isOrgLead(u);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
-    if (['diagnostics', 'cases'].indexOf(key) >= 0 && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
+    if (['diagnostics', 'cases'].indexOf(key) >= 0 && u.role !== 'student' && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
     return true;
   }
   function me() { return S.currentUser() || { id: '', role: 'supervisor', name: '' }; }
@@ -5741,7 +5749,8 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
 
   function studentCases(bare) {
     const u = me();
-    const mine = S.state.patients.filter(function (p) { return p.assignedTo === u.id; });
+    // Speech cases (p.assignedTo) and cases allotted in any other department.
+    const mine = S.state.patients.filter(function (p) { return p.assignedTo === u.id || S.episodesFor(p.id).some(function (e) { return e.assignedTo === u.id && e.status === 'active'; }); });
     let html = bare ? '' : '<header class="page-head"><div><h1>My cases</h1><p class="muted">Cases allotted to you by your supervisor</p></div></header>';
     if (!mine.length) return html + '<div class="empty"><p>No cases have been allotted to you yet.</p></div>';
     return html + mine.map(function (p) {
@@ -6345,7 +6354,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       consentSection(p) + lettersSection(p) +
       (manage ? '<section class="card"><h2>Data requests</h2><div class="actions wrap"><button class="btn" data-action="copy-record-one" data-id="' + p.id + '">Copy full record</button>' +
         '<button class="btn" data-action="discharge" data-id="' + p.id + '">' + (p.status === 'discharged' ? 'Reopen case' : 'Discharge') + '</button>' +
-        (me().role === 'supervisor' ? '<button class="btn btn-danger" data-action="erase" data-id="' + p.id + '">Erase record</button>' : '') + '</div></section>' : '');
+        (L.isOrgLead(me()) ? '<button class="btn btn-danger" data-action="erase" data-id="' + p.id + '">Erase record</button>' : '') + '</div></section>' : '');
   }
   ACTIONS['copy-record-one'] = function (el) {
     S.audit('Copied full record (access request)', el.dataset.id);
@@ -6745,7 +6754,12 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
 
   Object.assign(ACTIONS, {
     'demo-login': function (el) { document.getElementById('login-name').value = el.dataset.login; document.querySelector('#login-form [name=pass]').value = S.demoPassword; },
-    'sign-out': function () { route = '#/'; lastViewed = null; mailStatus = null; Promise.resolve(S.signOut()).then(render); },
+    'sign-out': function () {
+      route = '#/'; lastViewed = null; mailStatus = null;
+      // Reset the address too, so the next person's first link always navigates.
+      try { history.replaceState(null, '', '#/'); } catch (e) { /* sandboxed frame */ }
+      Promise.resolve(S.signOut()).then(render);
+    },
     'reconnect': function () { S.reconnect().then(render); render(); },
     'compose': function (el) { composeForm(el.dataset.to, el.dataset.subject); },
     'reschedule': function (el) { rescheduleForm(el.dataset.id); },
@@ -8165,7 +8179,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       return '<span class="dept-chip"><strong>' + esc(d ? d.name : 'Unknown department') + '</strong> ' + epBadge(e) +
         (e.assignedTo ? ' <span class="muted small">' + esc(userName(e.assignedTo)) + '</span>' : '') + (act ? ' ' + act : '') + '</span>';
     }).join('') : '<span class="muted small">Not with any department yet.</span>') +
-      (u.role !== 'student' && !L.isOrgLead(u) ? ' <button class="btn btn-sm" data-action="refer-dept" data-patient="' + p.id + '">Refer to department</button>' : '') + '</section>';
+      (u.role !== 'student' ? ' <button class="btn btn-sm" data-action="refer-dept" data-patient="' + p.id + '">Refer to department</button>' : '') + '</section>';
   }
 
   function referForm(pid) {

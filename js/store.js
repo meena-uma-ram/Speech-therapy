@@ -1082,6 +1082,9 @@
     goal('g_kavya1', 'p_kavya', 'Auditory skills', 'Identify the Ling six sounds through listening alone', '6 of 6 sounds at 1 m in 3 sessions');
     goal('g_zara1', 'p_zara', 'Replacement skill', 'Use a "two more minutes" card at transitions', '80% of transitions without a meltdown for 2 weeks');
     goal('g_zara2', 'p_zara', 'Handwriting', 'Form lower-case letters on the line', '20 of 26 letters legible');
+    s.appointments.find(function (x) { return x.id === 'a_kavya_avt'; }).goalIds = ['g_kavya1'];
+    s.appointments.find(function (x) { return x.id === 'a_zara_bt'; }).goalIds = ['g_zara1'];
+    s.appointments.find(function (x) { return x.id === 'a_zara_ot'; }).goalIds = ['g_zara2'];
 
     // Each department keeps its own materials (the speech ones above are Speech therapy's).
     const kit = function (deptId, items) { items.forEach(function (x, i) { s.materials.push({ id: 'm_' + deptId.slice(4) + '_' + i, name: x[0], category: x[1], location: x[2], deptId: deptId }); }); };

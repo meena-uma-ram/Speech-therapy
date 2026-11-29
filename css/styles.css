@@ -825,7 +825,8 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
 .feed { list-style: none; margin: 0; padding: 0; }
 .feed li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: .9rem; }
 .feed li:last-child { border-bottom: 0; }
-@media (max-width: 900px) { .overview-grid { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .overview-grid { grid-template-columns: minmax(0, 1fr); } }
+.overview-grid > *, .stack > * { min-width: 0; }
 
 /* phones: the rail becomes a dark bottom bar */
 @media (max-width: 760px) {

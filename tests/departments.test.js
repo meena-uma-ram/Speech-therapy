@@ -75,7 +75,7 @@ test('front desk sees registration details only, never clinical records', () => 
   assert.strictEqual(p1.notes, 'private');
   // No clinical writes, no deletes, no departments.
   assert.match(Sync.checkWrite(desk, { c: 'goals', id: 'g9', v: { id: 'g9', patientId: 'p1' } }, s), /access/);
-  assert.match(Sync.checkWrite(desk, { c: 'patients', id: 'p1', del: true }, s), /front desk/);
+  assert.match(Sync.checkWrite(desk, { c: 'patients', id: 'p1', del: true }, s), /front desk|director/);
   assert.match(Sync.checkWrite(desk, { c: 'departments', id: 'd9', v: { id: 'd9' } }, s), /organisation lead/);
 });
 
@@ -262,4 +262,25 @@ test('the director oversees departments but has no supervisor controls', () => {
   // The director still sees everything and manages departments and accounts.
   assert.strictEqual(Object.keys(Sync.visiblePatients(lead, s)).length, s.patients.length);
   assert.strictEqual(Sync.checkWrite(lead, { c: 'departments', id: 'dep_new', v: { id: 'dep_new', name: 'Psychology' } }, s), '');
+});
+
+test('the director can refer a patient to a department, and nothing more', () => {
+  const s = withPatient();
+  const lead = s.users.find((u) => u.id === 'u_lead');
+  const r = L.referToDept(s, { patientId: 'p9', toDeptId: 'dep_aud', reason: 'Parents worried about hearing' }, lead);
+  assert.ok(!r.error);
+  assert.strictEqual(r.referral.fromDeptId, '');
+  assert.deepStrictEqual(r.notes[0].to, ['u_audhead']);
+  const ops = [{ c: 'referrals', id: r.referral.id, v: r.referral }, { c: 'episodes', id: r.episode.id, v: r.episode }];
+  const fresh = withPatient();
+  ops.forEach((op) => assert.strictEqual(Sync.checkWrite(lead, op, fresh), '', 'the server accepts the director\'s referral'));
+  assert.match(L.respondToReferral(s, r.referral.id, true, '', lead).error, /supervisor/);
+});
+
+test('only the director can erase a patient record on the server', () => {
+  const s = clinic();
+  const U = (id) => s.users.find((u) => u.id === id);
+  assert.match(Sync.checkWrite(U('u_ther'), { c: 'patients', id: 'p1', del: true }, s), /director/);
+  assert.match(Sync.checkWrite(U('u_audhead'), { c: 'patients', id: 'p1', del: true }, s), /director|access/);
+  assert.strictEqual(Sync.checkWrite(U('u_lead'), { c: 'patients', id: 'p1', del: true }, s), '');
 });

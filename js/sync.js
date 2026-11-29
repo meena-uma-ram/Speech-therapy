@@ -213,6 +213,8 @@
       if (lead) return '';
       if (op.c === 'departments') return 'Only the organisation lead can change departments';
       if (op.c === 'deletionReceipts') return 'Only a supervisor can erase records';
+      // Erasing a patient is the director's alone, so every erasure leaves a deletion receipt.
+      if (op.c === 'patients' && op.del) return 'Only the director can erase a patient record';
       if (user.role === 'admin' && op.del && ['patients', 'consents', 'episodes', 'referrals'].indexOf(op.c) >= 0) return 'The front desk cannot delete records';
       if (op.c === 'audit') return old || op.del ? 'The access log cannot be changed' : '';
       // Changing a record needs access to it as it stands (so it can be handed on, e.g. referred); adding one needs access to the new record.
