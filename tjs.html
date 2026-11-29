@@ -1577,6 +1577,39 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     return { patient: p || null, devices: devices, already: (state.fittings || []).some(function (f) { return f.bridgeRef && f.bridgeRef === sess.id; }) };
   }
 
+  /* ---------- department rules: leave, materials, team ---------- */
+
+  /*
+   * Who handles someone's leave. Clinicians and students: their own department's supervisor. Supervisors, and anyone
+   * in a department without one: the director (organisation lead).
+   */
+  function leaveApprovers(state, user) {
+    const users = state.users || [];
+    const leads = users.filter(isOrgLead).map(function (u) { return u.id; });
+    if (!user || user.role === 'supervisor' || !user.deptId) return leads.filter(function (id) { return id !== (user && user.id); });
+    const heads = users.filter(function (u) { return u.role === 'supervisor' && u.deptId === user.deptId && u.id !== user.id; }).map(function (u) { return u.id; });
+    return heads.length ? heads : leads;
+  }
+  function handlesLeaveOf(state, viewer, userId) {
+    const who = (state.users || []).find(function (u) { return u.id === userId; });
+    return !!viewer && leaveApprovers(state, who).indexOf(viewer.id) >= 0;
+  }
+
+  /* Materials belong to a department. The director sees them all; nobody lends between departments. */
+  function canSeeMaterial(user, m) {
+    if (!user || !m) return false;
+    if (isOrgLead(user)) return true;
+    if (user.role === 'admin') return false;
+    return (m.deptId || '') === (user.deptId || '');
+  }
+
+  /* Colleagues in the same department (the director's colleagues are everyone). */
+  function sameDepartment(viewer, other) {
+    if (!viewer || !other) return false;
+    if (isOrgLead(viewer)) return true;
+    return (viewer.deptId || '') === (other.deptId || '') || (other.role === 'supervisor' && !other.deptId);
+  }
+
   /* Can this patient be allotted to this clinician? */
   function canAllot(p, assignee) {
     if (!assignee) return { ok: false, reason: 'Choose who will take the case.' };
@@ -1731,8 +1764,12 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
         return b.id !== appt.id && b.status !== 'cancelled' && overlaps(appt, b) && clinicianFor(b, ctx.patientsById[b.patientId]) === u.id;
       });
     };
+    // Cover comes only from the away person's own department.
+    const away = ctx.users.find(function (u) { return u.id === ctx.awayId; });
+    const dept = away ? away.deptId || '' : null;
     const ranked = ctx.users.filter(function (u) {
-      if (u.id === ctx.awayId || (u.role !== 'therapist' && u.role !== 'student')) return false;
+      if (u.id === ctx.awayId || ['therapist', 'student', 'diagnostician'].indexOf(u.role) < 0) return false;
+      if (dept !== null && (u.deptId || '') !== dept) return false;
       if (u.role === 'student' && !(p.consent && p.consent.students)) return false;
       return !onLeave(u.id, appt.date, ctx.leaves) && !busy(u);
     }).map(function (u) {
@@ -2036,7 +2073,8 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
     EPISODE_SOURCE: EPISODE_SOURCE, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
-    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech,
+    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
+    canSeeMaterial: canSeeMaterial, sameDepartment: sameDepartment,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
     hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
     deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
@@ -2132,6 +2170,8 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     (state.patients || []).forEach(function (p) {
       L.legacyEpisodes(p, state.episodes).forEach(function (e) { state.episodes.push(e); });
     });
+    // Materials from before departments were the speech therapy department's.
+    (state.materials || []).forEach(function (m) { if (m.deptId === undefined) m.deptId = has.dep_slt ? 'dep_slt' : ''; });
     return state;
   }
 
@@ -2183,12 +2223,13 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       case 'patients': return !!vis[rec.id];
       case 'appointments': return !!vis[rec.patientId] || rec.coverBy === user.id || (rec.observers || []).some(function (o) { return o.userId === user.id; });
       case 'messages': return rec.to === user.id || rec.from === user.id;
-      case 'leave': return rec.userId === user.id;
+      case 'leave': return rec.userId === user.id || L.handlesLeaveOf(s, user, rec.userId);
       case 'events': return isAttendee(rec, user.id);
       case 'audit': case 'deletionReceipts': return false;
       // Files not yet filed under a patient: the person who added them (and supervisors).
       case 'attachments': return rec.patientId ? !!vis[rec.patientId] && user.role !== 'admin' : rec.addedBy === user.id;
-      case 'users': case 'materials': case 'departments': return true;
+      case 'users': case 'departments': return true;
+      case 'materials': return L.canSeeMaterial(user, rec);
       default: return LINKED.indexOf(c) >= 0 ? !!vis[rec.patientId] : false;
     }
   }
@@ -2266,7 +2307,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       if (old && !canRead(user, op.c, old, s)) return 'No access to this record';
       if (!old && !op.del && !canRead(user, op.c, op.v, s)) return 'You would not have access to this record';
       if (op.c === 'messages' && !old && op.v.from !== user.id) return 'Messages must come from you';
-      if (op.c === 'leave' && !op.del && op.v.userId !== user.id) return 'You can only enter your own leave';
+      if (op.c === 'leave' && !op.del && op.v.userId !== user.id && !L.handlesLeaveOf(s, user, op.v.userId)) return 'You can only enter your own leave';
       if (op.c === 'events' && ((old && old.createdBy !== user.id) || (!op.del && op.v.createdBy !== user.id))) return 'Only the organiser can change this event';
       if (op.c === 'attachments' && !old && !op.del && op.v.addedBy !== user.id) return 'Files must be added by you';
       if (['patients', 'appointments', 'messages', 'leave', 'events', 'materials', 'attachments'].concat(LINKED).indexOf(op.c) < 0) return 'Unknown record type';
@@ -4891,7 +4932,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     if (tab === 'library') {
       const used = {};
       S.state.goals.forEach(function (g) { if (!canSee(S.patient(g.patientId))) return; (g.materialIds || []).forEach(function (id) { (used[id] = used[id] || []).push(g); }); });
-      const mats = S.state.materials.slice().sort(function (a, b) { return (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name); });
+      const mats = myMaterials().sort(function (a, b) { return (a.category || '').localeCompare(b.category || '') || a.name.localeCompare(b.name); });
       if (!mats.length) return html + '<div class="empty"><p>No materials yet.</p></div>';
       return html + '<ul class="list">' + mats.map(function (x) {
         const goals = used[x.id] || [];
@@ -5061,7 +5102,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       '<div class="grid-3"><label><b>T</b>ime-bound – target date<input type="date" name="timeBound" value="' + esc(g.timeBound) + '"></label>' +
       '<label>Target accuracy %<input type="number" min="0" max="100" name="targetAccuracy" value="' + esc(g.targetAccuracy) + '"></label>' +
       '<label>Status<select name="status">' + ['active', 'met', 'paused', 'discontinued'].map(function (s) { return opt(s, s, g.status === s); }).join('') + '</select></label></div>' +
-      '<fieldset class="pick"><legend>Materials needed</legend>' + (st.materials.length ? st.materials.map(function (x) {
+      '<fieldset class="pick"><legend>Materials needed</legend>' + (myMaterials().length ? myMaterials().map(function (x) {
         return '<label class="check"><input type="checkbox" name="materialIds" value="' + x.id + '"' + ((g.materialIds || []).indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>';
       }).join('') : '<p class="muted small">Add materials in the Materials → Library tab.</p>') +
       '<label class="inline-new">Add a new material<input name="newMaterial" placeholder="e.g. Minimal pair cards"></label></fieldset>',
@@ -5094,9 +5135,12 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       '<label>Name<input name="name" required value="' + esc(x.name) + '"></label>' +
       '<div class="grid-2"><label>Category<input name="category" list="mat-cats" placeholder="Cards, Toys, Books…" value="' + esc(x.category) + '"></label>' +
       '<label>Where it is kept<input name="location" placeholder="Shelf A, bin 2" value="' + esc(x.location) + '"></label></div>' +
-      '<datalist id="mat-cats">' + ['Cards', 'Books', 'Toys', 'Games', 'Reinforcers', 'Tools', 'AAC', 'Worksheets', 'Food / oral motor'].map(function (c) { return '<option value="' + c + '">'; }).join('') + '</datalist>',
+      '<datalist id="mat-cats">' + ['Cards', 'Books', 'Toys', 'Games', 'Reinforcers', 'Tools', 'AAC', 'Worksheets', 'Food / oral motor', 'Test equipment', 'Batteries & spares', 'Splints & aids', 'Sensory kit'].map(function (c) { return '<option value="' + c + '">'; }).join('') + '</datalist>' +
+      (L.isOrgLead(me()) ? '<label>Department<select name="deptId">' + S.departments().map(function (d) { return opt(d.id, d.name, d.id === (x.deptId || '')); }).join('') + '</select></label>'
+        : '<p class="small muted">Kept by ' + esc(deptName(me().deptId)) + '.</p>'),
       function (fd) {
-        S.upsert('materials', Object.assign({}, x, { name: fd.get('name').trim(), category: fd.get('category').trim(), location: fd.get('location').trim() }));
+        S.upsert('materials', Object.assign({}, x, { name: fd.get('name').trim(), category: fd.get('category').trim(), location: fd.get('location').trim(),
+          deptId: L.isOrgLead(me()) ? fd.get('deptId') : x.deptId || me().deptId || '' }));
       },
       id ? function () { S.remove('materials', id); } : null);
   }
@@ -5215,7 +5259,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       '<label>Status<select name="status">' + [['scheduled', 'Scheduled'], ['attended', 'Attended'], ['missed', 'Did not attend'], ['cancelled', 'Cancelled']].map(function (s) { return opt(s[0], s[1], a.status === s[0] || (s[0] === 'attended' && a.status === 'completed')); }).join('') + '</select></label></div>' +
       meetingFields(a) +
       '<fieldset class="pick"><legend>Goals to target</legend><div id="goal-checks">' + goalChecks(a.patientId, id ? a.goalIds : S.goalsForPatient(a.patientId).filter(function (g) { return g.status === 'active'; }).map(function (g) { return g.id; })) + '</div></fieldset>' +
-      '<fieldset class="pick"><legend>Extra materials (beyond the goals\' own)</legend>' + st.materials.map(function (x) {
+      '<fieldset class="pick"><legend>Extra materials (beyond the goals\' own)</legend>' + myMaterials().map(function (x) {
         return '<label class="check"><input type="checkbox" name="extraMaterialIds" value="' + x.id + '"' + ((a.extraMaterialIds || []).indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>';
       }).join('') + '</fieldset>' +
       (id ? '' : '<label>Repeat weekly for<select name="repeat">' + [1, 2, 4, 6, 8, 12].map(function (n) { return opt(n, n === 1 ? 'Just this once' : n + ' weeks'); }).join('') + '</select></label>'),
@@ -5259,7 +5303,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
     reports: ['supervisor', 'therapist', 'student'],
     privacy: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
     inbox: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
-    leave: ['supervisor', 'therapist', 'student']
+    leave: ['supervisor', 'therapist', 'student', 'diagnostician']
   };
   const SEVERITY = ['Mild', 'Mild–moderate', 'Moderate', 'Moderate–severe', 'Severe', 'Profound'];
   const PRIORITY = ['Routine', 'Soon', 'Urgent'];
@@ -5288,6 +5332,8 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   function userName(id) { const u = S.user(id); return u ? u.name : '—'; }
   function firstName(id) { return userName(id).replace(/^Dr\.\s*/, '').split(' ')[0]; }
   function visiblePatients() { return S.state.patients.filter(canSee); }
+  /* This department's materials (the director sees every department's). */
+  function myMaterials() { return S.state.materials.filter(function (m) { return L.canSeeMaterial(me(), m); }); }
   function visibleAppts(list) {
     const u = me(), pm = S.byId(S.state.patients);
     if (u.role === 'supervisor') return list;
@@ -6482,23 +6528,26 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   function viewLeave() {
     const u = me(), st = S.state;
     const isSup = u.role === 'supervisor';
-    let html = '<header class="page-head"><div><h1>Leave &amp; cover</h1><p class="muted">' +
-      (isSup ? 'Cover the sessions of clinicians who are away' : 'Tell your supervisor when you are away, so your patients are covered') + '</p></div></header>';
+    const lead = L.isOrgLead(u);
+    const to = L.leaveApprovers(st, u).map(userName).join(', ') || 'the director';
+    let html = '<header class="page-head"><div><p class="eyebrow">' + esc(u.deptId ? deptName(u.deptId) : 'Organisation') + '</p><h1>Leave &amp; cover</h1><p class="muted">' +
+      (lead ? 'Leave requests from department supervisors' : isSup ? 'Leave in your department, and cover from your own team' : 'Ask ' + esc(to) + ' for leave; cover comes from your department') + '</p></div></header>';
     if (isSup) {
       html += '<form class="card" id="autocover-form"><label class="check"><input type="checkbox" name="autoCover"' + (st.settings.autoCover ? ' checked' : '') + '> ' +
-        'Assign cover automatically as soon as leave is requested (free clinicians with the lightest day; students only with patient consent)</label>' +
+        'Assign cover automatically as soon as leave is requested (free colleagues in the same department with the lightest day; students only with patient consent)</label>' +
         '<div class="actions"><button class="btn btn-sm" type="submit">Save</button></div></form>';
-      const reqs = st.leave.slice().sort(function (a, b) { return (a.status === 'covered') - (b.status === 'covered') || a.from.localeCompare(b.from); });
-      if (!reqs.length) return html + '<div class="empty"><p>No leave requests.</p></div>';
-      return html + reqs.map(function (l) { return leaveCard(l, true); }).join('');
+      const reqs = st.leave.filter(function (l) { return L.handlesLeaveOf(st, u, l.userId); })
+        .sort(function (a, b) { return (a.status === 'covered') - (b.status === 'covered') || a.from.localeCompare(b.from); });
+      html += '<h2>Requests to you</h2>' + (reqs.length ? reqs.map(function (l) { return leaveCard(l, true); }).join('') : '<div class="empty"><p>No leave requests.</p></div>');
+      if (lead) return html;
     }
-    html += '<form id="leave-form" class="card"><h2>Request leave</h2><div class="grid-3">' +
+    html += '<form id="leave-form" class="card"><h2>Request leave</h2><p class="small muted">Goes to ' + esc(to) + '.</p><div class="grid-3">' +
       '<label>From<input type="date" name="from" required value="' + L.addDays(L.todayISO(), 1) + '"></label>' +
       '<label>To<input type="date" name="to" required value="' + L.addDays(L.todayISO(), 1) + '"></label>' +
       '<label>Reason<select name="reason">' + LEAVE_REASONS.map(function (r) { return opt(r, r); }).join('') + '</select></label></div>' +
       '<label>Note for your supervisor<input name="note" placeholder="Optional"></label>' +
       '<div id="leave-preview">' + leavePreview(L.addDays(L.todayISO(), 1), L.addDays(L.todayISO(), 1)) + '</div>' +
-      '<div class="actions"><button class="btn btn-primary" type="submit">Send to supervisor for cover</button></div></form>';
+      '<div class="actions"><button class="btn btn-primary" type="submit">Send request</button></div></form>';
     const mine = st.leave.filter(function (l) { return l.userId === u.id; }).sort(function (a, b) { return b.from.localeCompare(a.from); });
     if (mine.length) html += '<h2>Your leave</h2>' + mine.map(function (l) { return leaveCard(l, false); }).join('');
     return html;
@@ -6680,7 +6729,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
       appts.forEach(function (a) { a.coverNeeded = true; });
       const l = S.upsert('leave', { userId: u.id, from: v('from'), to: v('to'), reason: v('reason'), note: v('note'), status: 'requested', createdAt: new Date().toISOString(), apptIds: appts.map(function (a) { return a.id; }) });
       S.audit('Requested leave', null, v('from') + ' to ' + v('to'));
-      const sups = S.state.users.filter(function (x) { return x.role === 'supervisor'; }).map(function (x) { return x.id; });
+      const sups = L.leaveApprovers(S.state, u);
       S.send(sups, { kind: 'leave', link: '#/leave', subject: 'Leave request – ' + u.name + ', ' + L.formatDate(l.from, { weekday: 'short', day: 'numeric', month: 'short' }) + (l.to !== l.from ? ' to ' + L.formatDate(l.to, { weekday: 'short', day: 'numeric', month: 'short' }) : ''),
         body: l.reason + (l.note ? ' – ' + l.note : '') + '\n' + appts.length + ' session' + (appts.length === 1 ? '' : 's') + ' need cover.' });
       if (S.state.settings.autoCover && appts.length) {
@@ -6938,7 +6987,7 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   function viewTeam(params) {
     const date = params.date || L.todayISO();
     const pref = teamPref();
-    const users = S.state.users;
+    const users = S.state.users.filter(function (u) { return u.role !== 'admin' && L.sameDepartment(me(), u); });
     const picked = users.filter(function (u) { return pref.picked.indexOf(u.id) >= 0; });
     const step = pref.mode === 'week' ? 7 : 1;
     const from = pref.mode === 'week' ? L.weekStart(date) : date;

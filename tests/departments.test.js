@@ -209,3 +209,41 @@ test('a department session belongs to its clinician, not the speech therapist', 
   assert.strictEqual(L.clinicianFor({ patientId: 'p', clinicianId: 'u_aud' }, p), 'u_aud');
   assert.strictEqual(L.clinicianFor({ patientId: 'p', clinicianId: 'u_aud', coverBy: 'u_cov' }, p), 'u_cov');
 });
+
+test('leave goes to your own department supervisor; supervisors ask the director', () => {
+  const s = clinic();
+  s.users.push({ id: 'u_stuaud', role: 'student', deptId: 'dep_aud' }, { id: 'u_ot', role: 'therapist', deptId: 'dep_ot' });
+  const U = (id) => s.users.find((u) => u.id === id);
+  assert.deepStrictEqual(L.leaveApprovers(s, U('u_aud')), ['u_audhead']);
+  assert.deepStrictEqual(L.leaveApprovers(s, U('u_stuaud')), ['u_audhead']);
+  assert.deepStrictEqual(L.leaveApprovers(s, U('u_audhead')), ['u_lead']);
+  assert.deepStrictEqual(L.leaveApprovers(s, U('u_ot')), ['u_lead'], 'no OT supervisor: the director');
+  assert.ok(L.handlesLeaveOf(s, U('u_audhead'), 'u_aud'));
+  assert.ok(!L.handlesLeaveOf(s, U('u_audhead'), 'u_ther'), 'not another department');
+  // The server lets the supervisor read and update that leave, nobody else's.
+  s.leave = [{ id: 'l1', userId: 'u_aud', from: '2026-12-01', to: '2026-12-01', status: 'requested' }, { id: 'l2', userId: 'u_ther', from: '2026-12-01', to: '2026-12-01' }];
+  const v = Sync.viewFor(U('u_audhead'), s);
+  assert.strictEqual(v.leave.find((l) => l.id === 'l1').busy, undefined);
+  assert.strictEqual(v.leave.find((l) => l.id === 'l2').busy, true);
+  assert.strictEqual(Sync.checkWrite(U('u_audhead'), { c: 'leave', id: 'l1', v: Object.assign({}, s.leave[0], { status: 'covered' }) }, s), '');
+});
+
+test('cover comes only from the same department', () => {
+  const users = [{ id: 'a1', role: 'therapist', deptId: 'dep_aud' }, { id: 'a2', role: 'therapist', deptId: 'dep_aud' }, { id: 's1', role: 'therapist', deptId: 'dep_slt' }];
+  const p = { id: 'p', assignedTo: 'a1', consent: {} };
+  const appt = { id: 'x', patientId: 'p', date: '2026-12-01', time: '09:00', duration: 30, clinicianId: 'a1' };
+  const ctx = { users, patientsById: { p }, appts: [appt], leaves: [], awayId: 'a1' };
+  assert.deepStrictEqual(L.coverCandidates(appt, ctx).map((u) => u.id), ['a2']);
+});
+
+test('materials belong to a department', () => {
+  const s = clinic();
+  s.materials = [{ id: 'm1', name: 'Artic cards' }, { id: 'm2', name: 'Otoscope', deptId: 'dep_aud' }];
+  Sync.migrateDepartments(s);
+  assert.strictEqual(s.materials[0].deptId, 'dep_slt', 'older materials were speech therapy\'s');
+  const U = (id) => s.users.find((u) => u.id === id);
+  assert.deepStrictEqual(Sync.viewFor(U('u_aud'), s).materials.map((m) => m.id), ['m2']);
+  assert.deepStrictEqual(Sync.viewFor(U('u_ther'), s).materials.map((m) => m.id), ['m1']);
+  assert.deepStrictEqual(Sync.viewFor(U('u_lead'), s).materials.map((m) => m.id), ['m1', 'm2']);
+  assert.match(Sync.checkWrite(U('u_aud'), { c: 'materials', id: 'm1', v: Object.assign({}, s.materials[0], { name: 'x' }) }, s), /access/);
+});

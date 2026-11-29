@@ -76,6 +76,8 @@
     (state.patients || []).forEach(function (p) {
       L.legacyEpisodes(p, state.episodes).forEach(function (e) { state.episodes.push(e); });
     });
+    // Materials from before departments were the speech therapy department's.
+    (state.materials || []).forEach(function (m) { if (m.deptId === undefined) m.deptId = has.dep_slt ? 'dep_slt' : ''; });
     return state;
   }
 
@@ -127,12 +129,13 @@
       case 'patients': return !!vis[rec.id];
       case 'appointments': return !!vis[rec.patientId] || rec.coverBy === user.id || (rec.observers || []).some(function (o) { return o.userId === user.id; });
       case 'messages': return rec.to === user.id || rec.from === user.id;
-      case 'leave': return rec.userId === user.id;
+      case 'leave': return rec.userId === user.id || L.handlesLeaveOf(s, user, rec.userId);
       case 'events': return isAttendee(rec, user.id);
       case 'audit': case 'deletionReceipts': return false;
       // Files not yet filed under a patient: the person who added them (and supervisors).
       case 'attachments': return rec.patientId ? !!vis[rec.patientId] && user.role !== 'admin' : rec.addedBy === user.id;
-      case 'users': case 'materials': case 'departments': return true;
+      case 'users': case 'departments': return true;
+      case 'materials': return L.canSeeMaterial(user, rec);
       default: return LINKED.indexOf(c) >= 0 ? !!vis[rec.patientId] : false;
     }
   }
@@ -210,7 +213,7 @@
       if (old && !canRead(user, op.c, old, s)) return 'No access to this record';
       if (!old && !op.del && !canRead(user, op.c, op.v, s)) return 'You would not have access to this record';
       if (op.c === 'messages' && !old && op.v.from !== user.id) return 'Messages must come from you';
-      if (op.c === 'leave' && !op.del && op.v.userId !== user.id) return 'You can only enter your own leave';
+      if (op.c === 'leave' && !op.del && op.v.userId !== user.id && !L.handlesLeaveOf(s, user, op.v.userId)) return 'You can only enter your own leave';
       if (op.c === 'events' && ((old && old.createdBy !== user.id) || (!op.del && op.v.createdBy !== user.id))) return 'Only the organiser can change this event';
       if (op.c === 'attachments' && !old && !op.del && op.v.addedBy !== user.id) return 'Files must be added by you';
       if (['patients', 'appointments', 'messages', 'leave', 'events', 'materials', 'attachments'].concat(LINKED).indexOf(op.c) < 0) return 'Unknown record type';

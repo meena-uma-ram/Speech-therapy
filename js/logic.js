@@ -670,6 +670,39 @@
     return { patient: p || null, devices: devices, already: (state.fittings || []).some(function (f) { return f.bridgeRef && f.bridgeRef === sess.id; }) };
   }
 
+  /* ---------- department rules: leave, materials, team ---------- */
+
+  /*
+   * Who handles someone's leave. Clinicians and students: their own department's supervisor. Supervisors, and anyone
+   * in a department without one: the director (organisation lead).
+   */
+  function leaveApprovers(state, user) {
+    const users = state.users || [];
+    const leads = users.filter(isOrgLead).map(function (u) { return u.id; });
+    if (!user || user.role === 'supervisor' || !user.deptId) return leads.filter(function (id) { return id !== (user && user.id); });
+    const heads = users.filter(function (u) { return u.role === 'supervisor' && u.deptId === user.deptId && u.id !== user.id; }).map(function (u) { return u.id; });
+    return heads.length ? heads : leads;
+  }
+  function handlesLeaveOf(state, viewer, userId) {
+    const who = (state.users || []).find(function (u) { return u.id === userId; });
+    return !!viewer && leaveApprovers(state, who).indexOf(viewer.id) >= 0;
+  }
+
+  /* Materials belong to a department. The director sees them all; nobody lends between departments. */
+  function canSeeMaterial(user, m) {
+    if (!user || !m) return false;
+    if (isOrgLead(user)) return true;
+    if (user.role === 'admin') return false;
+    return (m.deptId || '') === (user.deptId || '');
+  }
+
+  /* Colleagues in the same department (the director's colleagues are everyone). */
+  function sameDepartment(viewer, other) {
+    if (!viewer || !other) return false;
+    if (isOrgLead(viewer)) return true;
+    return (viewer.deptId || '') === (other.deptId || '') || (other.role === 'supervisor' && !other.deptId);
+  }
+
   /* Can this patient be allotted to this clinician? */
   function canAllot(p, assignee) {
     if (!assignee) return { ok: false, reason: 'Choose who will take the case.' };
@@ -824,8 +857,12 @@
         return b.id !== appt.id && b.status !== 'cancelled' && overlaps(appt, b) && clinicianFor(b, ctx.patientsById[b.patientId]) === u.id;
       });
     };
+    // Cover comes only from the away person's own department.
+    const away = ctx.users.find(function (u) { return u.id === ctx.awayId; });
+    const dept = away ? away.deptId || '' : null;
     const ranked = ctx.users.filter(function (u) {
-      if (u.id === ctx.awayId || (u.role !== 'therapist' && u.role !== 'student')) return false;
+      if (u.id === ctx.awayId || ['therapist', 'student', 'diagnostician'].indexOf(u.role) < 0) return false;
+      if (dept !== null && (u.deptId || '') !== dept) return false;
       if (u.role === 'student' && !(p.consent && p.consent.students)) return false;
       return !onLeave(u.id, appt.date, ctx.leaves) && !busy(u);
     }).map(function (u) {
@@ -1129,7 +1166,8 @@
     ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
     EPISODE_SOURCE: EPISODE_SOURCE, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
-    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech,
+    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
+    canSeeMaterial: canSeeMaterial, sameDepartment: sameDepartment,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
     hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
     deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
