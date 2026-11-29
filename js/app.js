@@ -869,7 +869,7 @@
     if (!NAV_ROLES[key] || NAV_ROLES[key].indexOf(u.role) < 0) return false;
     if (key === 'dept') return seesDeptView(u);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
-    if (['diagnostics', 'cases'].indexOf(key) >= 0 && u.role !== 'supervisor' && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
+    if (['diagnostics', 'cases'].indexOf(key) >= 0 && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
     return true;
   }
   function me() { return S.currentUser() || { id: '', role: 'supervisor', name: '' }; }
@@ -1790,7 +1790,7 @@
   let lastViewed = null;
 
   function statusPill(p) {
-    const map = { registered: ['Registered', 'badge-muted'], waiting: ['Awaiting assessment', 'badge-warn'], referred: ['Referred – not allotted', 'badge-warn'], discharged: ['Discharged', 'badge-muted'] };
+    const map = { waiting: ['Awaiting assessment', 'badge-warn'], referred: ['Referred – not allotted', 'badge-warn'], discharged: ['Discharged', 'badge-muted'] };
     const s = map[p.status];
     return s ? ' <span class="badge ' + s[1] + '">' + s[0] + '</span>' : '';
   }
@@ -3793,7 +3793,9 @@
       '<label>Specialty (medical departments)<select name="specialty">' + opt('', '—') + Object.keys(L.SPECIALTIES).map(function (k) { return opt(k, L.SPECIALTIES[k].label, k === d.specialty); }).join('') + '</select></label></div>' +
       '<label class="check"><input type="checkbox" name="active"' + (d.active !== false ? ' checked' : '') + '> Active (can receive referrals)</label>',
       function (fd) {
-        const x = S.upsert('departments', Object.assign({}, d, { id: d.id || L.uid('dep'), name: fd.get('name').trim(), code: fd.get('code').trim().toUpperCase(),
+        const name = fd.get('name').trim();
+        if (S.departments(true).some(function (o) { return o.id !== d.id && o.name.toLowerCase() === name.toLowerCase(); })) { toast('There is already a department called ' + name + '.'); return false; }
+        const x = S.upsert('departments', Object.assign({}, d, { id: d.id || L.uid('dep'), name: name, code: fd.get('code').trim().toUpperCase(),
           discipline: fd.get('discipline'), specialty: fd.get('discipline') === 'medical' ? fd.get('specialty') : '', active: !!fd.get('active') }));
         S.audit(el.dataset.id ? 'Edited department' : 'Added department', null, x.name);
         toast(x.name + ' saved');
@@ -4069,7 +4071,7 @@
         (d.warrantyTo ? ' · warranty to ' + esc(L.formatDate(d.warrantyTo, { day: 'numeric', month: 'short', year: 'numeric' })) : '') + '</p></div>' +
         '<div class="head-actions">' + (d.status !== 'active' ? '<span class="badge badge-muted">' + esc(d.status) + '</span>' : '') +
         (edit ? '<button class="btn btn-sm btn-ghost" data-action="edit-device" data-id="' + d.id + '">Edit</button><button class="btn btn-sm" data-action="new-fitting" data-device="' + d.id + '">+ Fitting</button>' : '') + '</div></div>' +
-        (alerts.length ? '<p class="small">' + alerts.map(function (a) { return '<span class="badge badge-warn">' + esc(a) + '</span>'; }).join(' ') + '</p>' : '') +
+        (alerts.length ? '<p class="small">' + alerts.map(function (a) { return '<span class="badge badge-warn nocap">' + esc(a.replace(/(\d{4}-\d{2}-\d{2})/, function (d) { return L.formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' }); })) + '</span>'; }).join(' ') + '</p>' : '') +
         ((d.programs || []).length ? '<p class="small"><span class="muted">Programs:</span> ' + d.programs.map(function (x) { return '<span class="chip">' + esc(x) + '</span>'; }).join(' ') + '</p>' : '') +
         (lastMap ? '<h3 class="small-head">Latest map · ' + esc(L.formatDate(lastMap.at, { day: 'numeric', month: 'short' })) + '</h3>' + electrodeTable(lastMap, d) : '') +
         (fits.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Session</th><th>By</th><th>Notes</th></tr></thead><tbody>' + fits.map(function (f) {

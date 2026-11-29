@@ -853,3 +853,4 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   .rb-link, .rb-btn, .rb-me { flex-shrink: 0; }
   .demo-banner { font-size: .82rem; }
 }
+.badge.nocap { text-transform: none; }

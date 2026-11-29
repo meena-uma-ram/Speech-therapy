@@ -1,6 +1,53 @@
 # TJS
 
-A workspace for a speech **diagnostics** department, a speech **therapy** department, and university clinics where supervisors allot cases to students. It also covers the daily work: a timetable, SMART goals, materials, session logging, progress and family reports.
+A workspace for a multi-department clinic. It started with speech **diagnostics** and speech **therapy**, including university clinics where supervisors allot cases to students. It now also covers a **front desk**, **audiology** (hearing aids, cochlear and brainstem implants), **auditory-verbal therapy**, **occupational therapy**, **physiotherapy**, **behaviour therapy** and **doctors** (paediatrics, neurology, ENT and others). Patients move between departments by referral. It also covers the daily work: a timetable, SMART goals, materials, session logging, progress and family reports.
+
+## Departments
+
+The organisation lead manages departments under **Privacy → Departments**. The organisation lead is a supervisor with no department. Each department has a discipline, which gives it the right forms and job titles. For example, a therapist in Audiology is an "Audiologist", and a supervisor in Physiotherapy is "Head of physiotherapy". People are put in a department when they are invited, or later with **Department** next to their name.
+
+A patient can be with several departments at once. The **Departments** strip on the patient page shows each one, its status (*Referred*, *To allot*, *In care*, *Discharged*) and the clinician. A patient reaches a department in one of three ways:
+
+- **From the front desk (Intake).** The front desk registers the patient with no clinical fields, records consent, and sends them to a department with a priority and reason. The patient then waits on that department's **To allot** list.
+- **By referral.** Anyone caring for the patient chooses **Refer to department**. The head of the receiving department sees the patient and **accepts** or **declines** with a reason, and the person who referred is told either way.
+- **Directly.** Staff in a department register the patient themselves. A clinician gets the patient allotted to them; a department head puts the patient on the list to allot.
+
+The **Department** page gives a head referrals in, the list to allot, the patients in care and referrals sent out. A clinician sees their own patients there. Diagnostics and Speech therapy keep their own workflow (**Diagnostics**, **Cases**): referrals they accept join those queues, and their screens keep the department records up to date.
+
+**Who sees what**
+
+| Role | Sees |
+|---|---|
+| Organisation lead | Everything. Manages accounts, departments and erasure. |
+| Department head | Patients their department holds or has been asked to take. |
+| Clinicians and students | Patients allotted to them, as before. |
+| Front desk | Every patient's registration, departments and consent. No diagnosis, notes, goals, sessions, evaluations or devices. |
+
+The clinic server enforces the same rules, and so does the planned hosted database (`supabase/migrations/0002_departments.sql`).
+
+**Overview** is the home page for supervisors and department heads. It shows patients in care, today's sessions, referrals waiting, patients to allot, devices to review and sessions needing cover, with a table of every department and a "Needs attention" list.
+
+## Evaluations for every discipline
+
+The patient page has an **Evaluations** tab for patients outside speech. Forms are saved as drafts, completed, amended and printed.
+
+- **Audiology:**
+  - Pure-tone audiometry, with an **audiogram** drawn as you type. It uses the standard O, X, < and > symbols, and NR for no response. Each ear gets a four-frequency average and its WHO 2021 grade.
+  - Tympanometry and reflexes, OAE, ABR and speech audiometry.
+  - Hearing aid evaluation, and cochlear or brainstem implant candidacy.
+- **OT:** standardised tests, daily living, fine motor and sensory processing.
+- **PT:** range of motion, strength, GMFCS, balance, gait and outcome measures.
+- **AVT:** devices, wear time and hearing age, the Ling six-sound check, and auditory skill level.
+- **Behaviour therapy:** a functional behaviour assessment.
+- **Doctors:** a consultation, plus ENT, neurology and developmental forms.
+
+Clinicians in these departments book sessions and set goals in their own discipline's areas. A department session belongs to that clinician, so it appears on their schedule.
+
+## Hearing devices and the fitting PC
+
+Audiology and AVT patients have a **Devices** tab for hearing aids, cochlear implants, brainstem implants, bone-anchored devices and remote microphones. Each records maker, model, serial, firmware, programs, warranty and status. Fitting sessions are recorded on each device. Implant maps hold T and C/M levels and impedances per electrode. Devices whose warranty is ending, or that have had no review for six months, are flagged.
+
+The **TJS Device Bridge** (`bridge/`) runs on the PC with the fitting software (Noah, Phonak Target, Cochlear Custom Sound and others). It offers each saved session to TJS, where the audiologist checks it and imports it. Sessions are matched by case code and device serial. See [docs/DEVICE-BRIDGE.md](docs/DEVICE-BRIDGE.md), and try it with `npm run bridge:mock`.
 
 ## Countries
 
@@ -12,7 +59,7 @@ The first screen asks: **Try the demo** or **Set up my clinic**. Each device kee
 
 | | Demo | Clinic |
 |---|---|---|
-| Data | A full fake clinic: five staff, patients at every stage, coursework, messages | Starts **empty** |
+| Data | A full fake clinic: ten departments, a front desk, staff in each, patients at every stage, referrals between departments, hearing aids and a cochlear implant, coursework, messages | Starts **empty** |
 | Accounts | Demo accounts, password `demo1234` | You create the first supervisor with **your own password**; they add everyone else |
 | Encryption | Not needed (fake data) | A passphrase is **required before any patient can be added** |
 | Banner | "Demo – fake data only" on every screen | None |
@@ -200,7 +247,7 @@ No install or build step. Either:
 
 The old file name `therapy-planner.html` still works: it forwards to `tjs.html`.
 
-The first screen offers the **demo** (five people, patients at each stage, coursework waiting for review; password `demo1234`) or **your clinic** (empty; you create the first supervisor and a passphrase). See [Demo and clinic](#demo-and-clinic-two-separate-workspaces).
+The first screen offers the **demo** (ten departments with their staff, patients at each stage, referrals between departments, coursework waiting for review; password `demo1234`). Try `priya@clinic.example` (organisation lead), `rina@clinic.example` (front desk), `anjali@clinic.example` (head of audiology), `kiran@clinic.example` (audiologist) or `lakshmi@clinic.example` (AVT) or **your clinic** (empty; you create the first supervisor and a passphrase). See [Demo and clinic](#demo-and-clinic-two-separate-workspaces).
 
 ## Published on Cloudflare
 
@@ -241,11 +288,13 @@ To try it locally: `npm start` (it opens the browser for you).
 ## Development
 
 ```
-js/logic.js   pure helpers (accuracy, trends, materials-for-the-day, report text, free slots), unit tested
+js/logic.js   pure helpers (accuracy, trends, materials-for-the-day, report text, free slots), departments and
+              referral pathways, evaluation templates and audiogram maths, device rules, unit tested
 js/consent.js consent purposes, versioned notices (5 languages), sealed ledger, re-consent triggers, unit tested
 js/sync.js    record-level changes, who sees what, who may change what (shared by browser and server), unit tested
 js/store.js   localStorage persistence, clinic-server sync, demo data
 server/       clinic server (Node.js, no dependencies), tested end to end
+bridge/       TJS Device Bridge for the fitting PC (Node.js, no dependencies), tested end to end
 supabase/     hosted backend schema with row-level security  →  npm run test:db (needs PostgreSQL)
 js/app.js     hash router, views, forms
 css/styles.css

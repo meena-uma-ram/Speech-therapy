@@ -933,6 +933,144 @@
 
   /* ---------- demo data ---------- */
 
+  /*
+   * The demo's other departments: a front desk, audiology with hearing aids and a cochlear implant, AVT, OT, PT,
+   * behaviour therapy and three medical specialties, with referrals between departments at every stage.
+   */
+  function seedDepartments(s, t, pat, consentAll, msg) {
+    s.departments = JSON.parse(JSON.stringify(L.DEFAULT_DEPARTMENTS)).concat([
+      { id: 'dep_aud', name: 'Audiology', code: 'AUD', discipline: 'audiology', specialty: '', active: true },
+      { id: 'dep_avt', name: 'Auditory-verbal therapy', code: 'AVT', discipline: 'avt', specialty: '', active: true },
+      { id: 'dep_ot', name: 'Occupational therapy', code: 'OT', discipline: 'ot', specialty: '', active: true },
+      { id: 'dep_pt', name: 'Physiotherapy', code: 'PT', discipline: 'pt', specialty: '', active: true },
+      { id: 'dep_bt', name: 'Behaviour therapy', code: 'BT', discipline: 'bt', specialty: '', active: true },
+      { id: 'dep_paed', name: 'Paediatrics', code: 'PAED', discipline: 'medical', specialty: 'paeds', active: true },
+      { id: 'dep_neuro', name: 'Neurology', code: 'NEURO', discipline: 'medical', specialty: 'neuro', active: true },
+      { id: 'dep_ent', name: 'ENT', code: 'ENT', discipline: 'medical', specialty: 'ent', active: true }
+    ]);
+    const dept = { u_sup: '', u_ther: 'dep_slt', u_diag: 'dep_dx', u_stu1: 'dep_slt', u_stu2: 'dep_slt' };
+    s.users.forEach(function (u) { u.deptId = dept[u.id] != null ? dept[u.id] : ''; });
+    const person = function (id, name, role, email, deptId) { s.users.push(Object.assign({ id: id, name: name, role: role, email: email, deptId: deptId }, DEMO_PW)); };
+    person('u_desk', 'Rina Desai', 'admin', 'rina@clinic.example', '');
+    person('u_audhead', 'Dr. Anjali Rao', 'supervisor', 'anjali@clinic.example', 'dep_aud');
+    person('u_aud', 'Kiran Das', 'therapist', 'kiran@clinic.example', 'dep_aud');
+    person('u_avt', 'Lakshmi Iyer', 'therapist', 'lakshmi@clinic.example', 'dep_avt');
+    person('u_ot', 'Neha Joshi', 'therapist', 'neha@clinic.example', 'dep_ot');
+    person('u_pt', 'Arjun Pillai', 'therapist', 'arjun@clinic.example', 'dep_pt');
+    person('u_bt', 'Farah Siddiqui', 'therapist', 'farah@clinic.example', 'dep_bt');
+    person('u_paed', 'Dr. Vikram Shah', 'therapist', 'vikram@clinic.example', 'dep_paed');
+    person('u_neuro', 'Dr. Meera Krishnan', 'therapist', 'meera@clinic.example', 'dep_neuro');
+    person('u_ent', 'Dr. Rahul Bose', 'therapist', 'rahul@clinic.example', 'dep_ent');
+    const U = function (id) { return s.users.find(function (u) { return u.id === id; }); };
+
+    // Patients who came to these departments (not to speech).
+    const reg = { status: 'registered', assessedBy: '', assignedTo: '', referredAt: '', sessionsAllotted: 0 };
+    pat('p_kavya', 'Kavya Rao', 3, 'Child', 'Hearing loss', 'Bilateral moderate sensorineural hearing loss; failed newborn screen', 'Mrs. Rao', 'rao.family@example.com', Object.assign({ registeredAt: L.addDays(t, -40) + 'T09:00:00.000Z' }, reg));
+    pat('p_arjun', 'Arjun Menon', 5, 'Child', 'Hearing loss', 'Profound SNHL; right cochlear implant', 'Mr. Menon', 'menon.home@example.com', Object.assign({ registeredAt: L.addDays(t, -90) + 'T09:00:00.000Z' }, reg));
+    pat('p_zara', 'Zara Ali', 7, 'Child', 'Autism', 'Autism; meltdowns at transitions; handwriting difficulty', 'Ms. Ali', 'ali.family@example.com', Object.assign({ registeredAt: L.addDays(t, -30) + 'T09:00:00.000Z' }, reg));
+    pat('p_dev', 'Dev Sharma', 2, 'Child', 'Developmental delay', 'Global developmental delay; not yet walking', 'Mrs. Sharma', 'sharma.home@example.com', Object.assign({ registeredAt: L.addDays(t, -12) + 'T09:00:00.000Z' }, reg));
+    pat('p_suresh', 'Suresh Kumar', 58, 'Adult', 'Stroke', 'Left MCA stroke 6 weeks ago; right hemiparesis', '', 's.kumar@example.com', Object.assign({ registeredAt: L.addDays(t, -20) + 'T09:00:00.000Z' }, reg));
+    pat('p_ananya', 'Ananya Gupta', 6, 'Child', 'Glue ear', 'Recurrent otitis media with effusion; snoring', 'Mr. Gupta', 'gupta.family@example.com', Object.assign({ registeredAt: L.addDays(t, -3) + 'T09:00:00.000Z' }, reg));
+    pat('p_ishaan', 'Ishaan Verma', 4, 'Child', 'Hearing loss', 'Failed school hearing screen', 'Mrs. Verma', 'verma.home@example.com', Object.assign({ registeredAt: L.todayISO() + 'T08:40:00.000Z' }, reg));
+
+    const open = function (pid, deptId, source, who, by, reason, daysAgo) {
+      const r = L.admitToDept(s, { patientId: pid, deptId: deptId, source: source, priority: 'Routine', reason: reason }, U(by));
+      r.episode.openedAt = L.addDays(t, -daysAgo);
+      if (who) { L.allotEpisode(s, r.episode.id, U(who), U(by)); r.episode.allottedAt = L.addDays(t, -daysAgo + 2); }
+      return r.episode;
+    };
+    open('p_kavya', 'dep_aud', 'intake', 'u_aud', 'u_desk', 'Failed newborn hearing screen; confirm and fit', 40);
+    open('p_kavya', 'dep_avt', 'referral', 'u_avt', 'u_audhead', 'Listening and spoken language after hearing aid fitting', 30);
+    open('p_arjun', 'dep_aud', 'direct', 'u_aud', 'u_audhead', 'Cochlear implant follow-up and mapping', 90);
+    open('p_arjun', 'dep_avt', 'referral', 'u_avt', 'u_audhead', 'AVT after implant switch-on', 80);
+    open('p_zara', 'dep_bt', 'intake', 'u_bt', 'u_desk', 'Meltdowns at transitions at school and home', 30);
+    open('p_zara', 'dep_ot', 'referral', 'u_ot', 'u_sup', 'Handwriting and sensory regulation', 20);
+    open('p_dev', 'dep_paed', 'intake', 'u_paed', 'u_desk', 'Developmental review; not walking at 2', 12);
+    open('p_suresh', 'dep_neuro', 'intake', 'u_neuro', 'u_desk', 'Stroke follow-up', 20);
+    open('p_ananya', 'dep_ent', 'intake', 'u_ent', 'u_desk', 'Snoring and glue ear', 3);
+    open('p_ishaan', 'dep_aud', 'intake', '', 'u_desk', 'Failed school hearing screen', 0);
+
+    // Referrals between departments, in every state.
+    const refer = function (pid, to, from, reason, priority, daysAgo) {
+      const r = L.referToDept(s, { patientId: pid, toDeptId: to, reason: reason, priority: priority }, U(from));
+      r.referral.at = L.addDays(t, -daysAgo); r.episode.openedAt = r.referral.at;
+      r.notes.forEach(function (n) { n.to.forEach(function (to2) { msg(to2, from, daysAgo, n.subject, n.body, n.link, 'referral', { patientId: pid }); }); });
+      return r.referral;
+    };
+    refer('p_arjun', 'dep_slt', 'u_avt', 'Speech sound errors persist despite good listening; please assess articulation.', 'Routine', 2);
+    refer('p_dev', 'dep_pt', 'u_paed', 'Not walking at 24 months; low tone. Gross motor assessment and programme.', 'Soon', 1);
+    refer('p_ananya', 'dep_aud', 'u_ent', 'Hearing test and tympanometry before deciding on grommets.', 'Soon', 0);
+    const accepted = refer('p_suresh', 'dep_pt', 'u_neuro', 'Right hemiparesis; mobility and falls risk.', 'Soon', 8);
+    L.respondToReferral(s, accepted.id, true, '', U('u_sup'));
+    const declined = refer('p_zara', 'dep_aud', 'u_bt', 'Covers ears in class; hearing check?', 'Routine', 15);
+    L.respondToReferral(s, declined.id, false, 'Hearing screened normal at school last month. Sound sensitivity fits OT sensory work; referred there instead.', U('u_audhead'));
+
+    // Evaluations.
+    const ev = function (id, pid, deptId, tpl, by, daysAgo, data, status) {
+      s.evaluations.push({ id: id, patientId: pid, deptId: deptId, template: tpl, date: L.addDays(t, -daysAgo), assessorId: by, status: status || 'completed', data: data, createdAt: L.addDays(t, -daysAgo) + 'T10:00:00.000Z' });
+    };
+    const ag = function (r, l, rb, lb) {
+      const F = [250, 500, 1000, 2000, 3000, 4000, 6000, 8000], B = [500, 1000, 2000, 4000];
+      const side = function (air, bone) { const o = { air: {}, bone: {}, nr: {} }; F.forEach(function (f, i) { if (air[i] === 'NR') o.nr[f] = true; else if (air[i] != null) o.air[f] = air[i]; }); B.forEach(function (f, i) { if (bone && bone[i] != null) o.bone[f] = bone[i]; }); return o; };
+      return { R: side(r, rb), L: side(l, lb) };
+    };
+    ev('ev_kavya_pta', 'p_kavya', 'dep_aud', 'aud-pta', 'u_aud', 38, { reliability: 'Fair', method: 'Visual reinforcement (VRA)', transducer: 'Insert earphones', masking: false,
+      audiogram: ag([40, 45, 50, 55, 60, 60, 65, 65], [35, 40, 50, 55, 55, 60, 65, 70], [45, 50, 55, 60], [40, 50, 55, 60]),
+      lossType: { R: 'Sensorineural', L: 'Sensorineural' }, impression: 'Bilateral moderate sensorineural hearing loss, sloping. Candidate for bilateral hearing aids.', plan: 'Earmould impressions today; fit in two weeks; refer to AVT.' });
+    ev('ev_kavya_tymp', 'p_kavya', 'dep_aud', 'aud-tymp', 'u_aud', 38, { probe: '1000 Hz', type: { R: 'A', L: 'A' }, ecv: { R: 0.6, L: 0.65 }, pressure: { R: -10, L: 0 }, compliance: { R: 0.5, L: 0.55 }, reflexes: { R: 'Absent', L: 'Absent' }, notes: 'Normal middle ear function.' });
+    ev('ev_arjun_pta', 'p_arjun', 'dep_aud', 'aud-pta', 'u_aud', 10, { reliability: 'Good', method: 'Play audiometry', transducer: 'Sound field', masking: false,
+      audiogram: ag([25, 25, 25, 30, 30, 30, 35, 40], [95, 100, 'NR', 'NR', 'NR', 'NR', 'NR', 'NR']), lossType: { R: 'Not tested', L: 'Sensorineural' },
+      impression: 'Right: aided with cochlear implant, 25–40 dB in sound field. Left: profound, no response from 1 kHz.', plan: 'Discuss second implant at team meeting.' });
+    ev('ev_zara_fba', 'p_zara', 'dep_bt', 'bt-eval', 'u_bt', 25, { targets: [['Meltdown', 'Drops to floor, screams > 30 s', '3', '5–15 min', 'High'], ['Elopement', 'Leaves classroom without permission', '1', '', 'Medium']],
+      abc: 'Most episodes at transitions from preferred activities (tablet, drawing) to non-preferred tasks; calms with visual timer and a choice.', settings: 'Classroom, home, clinic', function: 'Escape / avoidance',
+      replacement: 'Ask for "two more minutes" with a card; use a first–then board.', strategies: 'Visual schedule; 2-minute warnings with timer; offer choices; reinforce calm transitions.', measure: 'Daily frequency chart from school and home' });
+    ev('ev_dev_paeds', 'p_dev', 'dep_paed', 'med-paeds', 'u_paed', 10, { milestones: [['Gross motor', '12', 'Yes'], ['Fine motor', '16', 'Yes'], ['Language', '14', 'Yes'], ['Social', '18', ''], ['Self-care', '15', '']],
+      screen: 'ASQ-3: below cut-off in gross motor and communication', impression: 'Global developmental delay with hypotonia. Bloods and hearing test ordered; refer to physiotherapy.' }, 'draft');
+    ev('ev_suresh_neuro', 'p_suresh', 'dep_neuro', 'med-neuro', 'u_neuro', 18, { cranial: 'Right lower facial weakness', motor: 'Right arm 3/5, leg 4/5; tone increased; brisk reflexes on the right', sensory: 'Intact',
+      coordination: 'Unable to walk unaided', seizures: 'None', eeg: 'MRI: left MCA territory infarct', impression: 'Left MCA stroke with right hemiparesis and expressive aphasia. Secondary prevention; PT and speech therapy.' });
+
+    // Devices and fittings.
+    const dev = function (id, pid, type, side, maker, model, serial, fittedDaysAgo, warrantyDays, programs) {
+      s.devices.push({ id: id, patientId: pid, deptId: 'dep_aud', type: type, side: side, maker: maker, model: model, serial: serial, firmware: type === 'ci' ? '2.1' : '5.1',
+        fittedAt: L.addDays(t, -fittedDaysAgo), warrantyTo: L.addDays(t, warrantyDays), programs: programs, status: 'active', notes: '' });
+    };
+    const fit = function (id, did, pid, daysAgo, kind, notes, data, source) {
+      s.fittings.push({ id: id, deviceId: did, patientId: pid, at: L.addDays(t, -daysAgo), kind: kind, by: 'u_aud', notes: notes, data: data || {}, source: source || 'manual' });
+    };
+    dev('dev_kavya_r', 'p_kavya', 'hearing-aid', 'Right', 'Phonak', 'Sky Lumity L90-PR', 'PH-4471203', 24, 1071, ['AutoSense Sky OS', 'Roger']);
+    dev('dev_kavya_l', 'p_kavya', 'hearing-aid', 'Left', 'Phonak', 'Sky Lumity L90-PR', 'PH-4471204', 24, 1071, ['AutoSense Sky OS', 'Roger']);
+    fit('fit_k1', 'dev_kavya_r', 'p_kavya', 24, 'fit', 'First fit to DSL v5 child targets; verified with RECD.', { rem: true });
+    fit('fit_k2', 'dev_kavya_l', 'p_kavya', 24, 'fit', 'First fit to DSL v5 child targets; verified with RECD.', { rem: true });
+    fit('fit_k3', 'dev_kavya_r', 'p_kavya', 6, 'fine-tune', 'Phonak Target – data logging 9 h/day; +2 dB at 2–4 kHz.', {}, 'bridge');
+    dev('dev_arjun_ci', 'p_arjun', 'ci', 'Right', 'Cochlear', 'Nucleus 8 (CP1110), CI622 implant', 'CI-1180342', 300, 40, ['Everyday', 'Noise', 'Music']);
+    dev('dev_arjun_roger', 'p_arjun', 'remote-mic', 'Both', 'Phonak', 'Roger Touchscreen Mic', 'RG-77812', 200, 500, []);
+    const el = function (shift) { return Array.from({ length: 22 }, function (x, i) { return { n: i + 1, t: 95 + i * 2 + shift, c: 165 + i * 2 + shift, z: Math.round((5.5 + (i % 6) * 0.4) * 10) / 10, on: i !== 21 }; }); };
+    fit('fit_a1', 'dev_arjun_ci', 'p_arjun', 300, 'activation', 'Switch-on. Comfortable at all electrodes; E22 deactivated (extracochlear).', { electrodes: el(-8) });
+    fit('fit_a2', 'dev_arjun_ci', 'p_arjun', 200, 'mapping', 'Levels stable; added Noise program.', { electrodes: el(-3) });
+    fit('fit_a3', 'dev_arjun_ci', 'p_arjun', 190, 'mapping', 'Custom Sound Pro – C levels +5 CL; good sound quality.', { electrodes: el(0) }, 'bridge');
+
+    // Department sessions today and this week.
+    const appt = function (id, pid, date, time, who, deptId, duration, room) {
+      s.appointments.push({ id: id, patientId: pid, date: date, time: time, duration: duration || 45, room: room || '', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: who, deptId: deptId });
+    };
+    appt('a_kavya_avt', 'p_kavya', t, '10:00', 'u_avt', 'dep_avt', 60, 'AVT room');
+    appt('a_arjun_map', 'p_arjun', t, '11:30', 'u_aud', 'dep_aud', 60, 'Booth 1');
+    appt('a_zara_bt', 'p_zara', t, '15:00', 'u_bt', 'dep_bt', 45, 'Room 4');
+    appt('a_zara_ot', 'p_zara', L.addDays(t, 1), '10:00', 'u_ot', 'dep_ot', 45, 'OT gym');
+    appt('a_suresh_neuro', 'p_suresh', L.addDays(t, 2), '09:30', 'u_neuro', 'dep_neuro', 20, 'Clinic 2');
+
+    // Goals in their own disciplines.
+    const goal = function (id, pid, area, title, measurable) {
+      s.goals.push({ id: id, patientId: pid, area: area, title: title, specific: title, measurable: measurable, achievable: 'Building on current skills', relevant: 'Agreed with the family',
+        timeBound: L.addDays(t, 84), targetAccuracy: 80, status: 'active', materialIds: [], createdAt: L.addDays(t, -20) });
+    };
+    goal('g_kavya1', 'p_kavya', 'Auditory skills', 'Identify the Ling six sounds through listening alone', '6 of 6 sounds at 1 m in 3 sessions');
+    goal('g_zara1', 'p_zara', 'Replacement skill', 'Use a "two more minutes" card at transitions', '80% of transitions without a meltdown for 2 weeks');
+    goal('g_zara2', 'p_zara', 'Handwriting', 'Form lower-case letters on the line', '20 of 26 letters legible');
+
+    msg('u_audhead', 'u_desk', 0, 'New patient from the front desk – ' + s.patients.find(function (p) { return p.id === 'p_ishaan'; }).caseCode, 'Audiology · Routine · Failed school hearing screen', '#/dept?dept=dep_aud&tab=allot', 'referral', { patientId: 'p_ishaan' });
+  }
+
   function seed() {
     const t = L.todayISO();
     const s = blank();
@@ -1157,6 +1295,8 @@
     // Tom has invited Sam to observe today's session.
     s.appointments.find(function (a) { return a.id === 'a_3'; }).observers.push({ userId: 'u_ther', role: 'Observe', status: 'invited', by: 'u_stu2' });
     msg('u_ther', 'u_stu2', 0, 'Invitation to observe – ' + code('p_leo') + ', today 10:30', 'Would you observe my session? I would value feedback on modelling.', '#/session/a_3', 'invite', { apptId: 'a_3', patientId: 'p_leo' });
+
+    seedDepartments(s, t, pat, consentAll, msg);
 
     s.patients.forEach(function (p) { ledgerFromFlags(s, p, 'paper', true); });
     s.audit.push({ at: new Date().toISOString(), userId: '', user: 'System', action: 'Loaded demo data', patientId: null, target: '', detail: '' });
