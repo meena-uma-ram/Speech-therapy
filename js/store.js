@@ -1016,6 +1016,13 @@
     L.respondToReferral(s, accepted.id, true, '', U('u_ptsup'));
     const declined = refer('p_zara', 'dep_aud', 'u_bt', 'Covers ears in class; hearing check?', 'Routine', 15);
     L.respondToReferral(s, declined.id, false, 'Hearing screened normal at school last month. Sound sensitivity fits OT sensory work; referred there instead.', U('u_audhead'));
+    // New patients asked for but not registered yet: an outside referrer (entered by the front desk) and the director.
+    const ext = L.requestNewPatient(s, { name: 'Rohan Mehta', ageGroup: 'Child', contact: 'mehta.family@example.com', guardian: 'Mrs. Mehta', toDeptId: 'dep_aud', priority: 'Soon',
+      reason: 'Failed hearing screen at school; speech unclear.', outsideName: 'Dr. Kapoor, City Children\u2019s Hospital' }, U('u_desk'));
+    ext.notes.forEach(function (n) { n.to.forEach(function (to) { msg(to, 'u_desk', 0, n.subject, n.body, n.link, 'referral', { patientId: ext.patient.id }); }); });
+    const dir = L.requestNewPatient(s, { name: 'Tara Singh', ageGroup: 'Child', contact: 'singh.home@example.com', guardian: 'Mr. Singh', toDeptId: 'dep_ot', priority: 'Routine',
+      reason: 'Family asked the director for an OT assessment: handwriting and dressing.' }, U('u_sup'));
+    dir.notes.forEach(function (n) { n.to.forEach(function (to) { msg(to, 'u_sup', 0, n.subject, n.body, n.link, 'referral', { patientId: dir.patient.id }); }); });
 
     // Evaluations.
     const ev = function (id, pid, deptId, tpl, by, daysAgo, data, status) {

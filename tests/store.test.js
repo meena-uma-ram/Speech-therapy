@@ -88,7 +88,9 @@ test('the demo shows every department: staff, referrals in every state, devices 
   assert.ok(st.evaluations.some((e) => e.template === 'aud-pta'));
   // Every speech patient still has their speech episodes, and every new patient has consent on the ledger.
   assert.ok(st.episodes.some((e) => e.patientId === 'p_ava' && e.deptId === 'dep_slt'));
-  st.patients.forEach((p) => assert.ok(st.consents.some((c) => c.patientId === p.id), p.id + ' consent'));
+  st.patients.filter((p) => p.status !== 'requested').forEach((p) => assert.ok(st.consents.some((c) => c.patientId === p.id), p.id + ' consent'));
+  assert.ok(st.patients.some((p) => p.status === 'requested'), 'a new-patient request is waiting');
+  assert.ok(st.episodes.some((e) => e.status === 'desk'), 'an accepted request is waiting at the front desk');
 });
 
 test('demo: a director, a front desk, and a supervisor, clinician and student per department', () => {

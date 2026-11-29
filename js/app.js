@@ -376,7 +376,7 @@
     const conds = mine.map(function (p) { return p.condition; }).filter(function (c, i, arr) { return c && arr.indexOf(c) === i; }).sort();
     const shown = mine.filter(function (p) { return (!fAge || L.ageGroup(p) === fAge) && (!fCond || p.condition === fCond); });
     let html = '<header class="page-head"><div><h1>Patients</h1><p class="muted">' + mine.length + ' records you can access</p></div>' +
-      (me().role !== 'student' ? '<button class="btn btn-primary" data-action="new-patient">' + (me().role === 'therapist' ? '+ Add patient' : '+ Register patient') + '</button>' : '') + '</header>';
+      (me().role !== 'student' ? '<button class="btn btn-primary" data-action="new-patient">' + (me().role === 'admin' ? '+ Register walk-in' : '+ Request a patient') + '</button>' : '') + '</header>';
     if (!mine.length) return html + '<div class="empty"><p>No patients yet.</p></div>';
     html += '<div class="filters" id="patient-filters">' +
       '<select name="age" aria-label="Adult or child">' + opt('', 'Adults & children') + opt('Child', 'Children', fAge === 'Child') + opt('Adult', 'Adults', fAge === 'Adult') + '</select>' +
@@ -586,9 +586,10 @@
     if (blocked) { toast(blocked); go('#/privacy'); return; }
     const who = me(), desk = who.role === 'admin', home = S.dept(who.deptId);
     // Front desk (and intake from the Intake page): no clinical fields; choose the department the patient goes to.
+    const completing = !!(opts && opts.complete);
     const intake = !id && (desk || !!(opts && opts.intake));
     const direct = !id && !intake && !!home && !isSpeechDept(home);
-    openModal(id ? 'Edit patient' : intake ? 'Register patient' : 'New patient',
+    openModal(completing ? 'Register ' + (p.name || 'patient') + ' for ' + deptName((S.state.episodes.find(function (e) { return e.id === opts.complete; }) || {}).deptId) : id ? 'Edit patient' : intake ? 'Register walk-in' : 'New patient',
       '<label>Full name<input name="name" required value="' + esc(nm(p)) + '"></label>' +
       '<div class="grid-3"><label>Adult or child<select name="ageGroup">' + opt('Child', 'Child', (p.ageGroup || 'Child') === 'Child') + opt('Adult', 'Adult', p.ageGroup === 'Adult') + '</select></label>' +
       '<label class="span-2">Case type<input name="condition" list="conditions" placeholder="e.g. DLD, CLP, Stroke – aphasia" value="' + esc(p.condition) + '"></label></div>' +
@@ -618,7 +619,15 @@
           start = intake || direct ? { caseCode: S.nextCaseCode(), status: 'registered', assignedTo: '', registeredAt: new Date().toISOString(), registeredBy: u.id }
             : { caseCode: S.nextCaseCode(), status: u.role === 'therapist' ? 'active' : 'waiting', assignedTo: u.role === 'therapist' ? u.id : '', registeredAt: new Date().toISOString(), allottedAt: u.role === 'therapist' ? L.todayISO() : '' };
         }
+        if (completing && !p.caseCode) start = { caseCode: S.nextCaseCode() };
         const saved = S.upsert('patients', Object.assign({}, p, fields, start));
+        if (completing) {
+          const r = S.pathway('registerAtDesk', opts.complete);
+          if (r.error) { toast(r.error); return; }
+          S.audit('Registered patient', saved.id, 'for ' + deptName(r.episode.deptId));
+          go('#/consent/' + saved.id + '?next=' + encodeURIComponent('#/intake'));
+          return;
+        }
         if (fresh && (intake || direct)) {
           S.audit('Registered patient', saved.id);
           const r = intake ? S.pathway('admitToDept', { patientId: saved.id, deptId: fd.get('intakeDept'), source: 'intake', priority: fd.get('intakePriority'), reason: fd.get('intakeReason').trim() })
@@ -1804,7 +1813,7 @@
   let lastViewed = null;
 
   function statusPill(p) {
-    const map = { waiting: ['Awaiting assessment', 'badge-warn'], referred: ['Referred – not allotted', 'badge-warn'], discharged: ['Discharged', 'badge-muted'] };
+    const map = { requested: ['Requested – not registered', 'badge-warn'], waiting: ['Awaiting assessment', 'badge-warn'], referred: ['Referred – not allotted', 'badge-warn'], discharged: ['Discharged', 'badge-muted'] };
     const s = map[p.status];
     return s ? ' <span class="badge ' + s[1] + '">' + s[0] + '</span>' : '';
   }
@@ -3668,7 +3677,7 @@
     return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
   }
   function epBadge(e) {
-    const cls = { referred: 'badge-warn', waiting: 'badge-warn', active: 'badge-info', discharged: 'badge-muted', declined: 'badge-muted' }[e.status] || '';
+    const cls = { referred: 'badge-warn', desk: 'badge-warn', waiting: 'badge-warn', active: 'badge-info', discharged: 'badge-muted', declined: 'badge-muted' }[e.status] || '';
     return '<span class="badge ' + cls + '">' + esc(L.EPISODE_STATUS[e.status] || e.status) + '</span>';
   }
   function deptLabel(d) {
@@ -3757,7 +3766,7 @@
       const res = S.pathway('respondToReferral', r.id, true, '');
       if (res.error) { toast(res.error); return; }
       S.audit('Accepted referral to ' + deptName(r.toDeptId), r.patientId);
-      toast('Accepted – ' + (isSpeechDept(S.dept(r.toDeptId)) ? 'now in the department queue' : 'ready to allot'));
+      toast('Accepted – the front desk will register them for ' + deptName(r.toDeptId));
       render();
     },
     'decline-ref': function (el) { declineForm(el.dataset.id); },
@@ -3881,7 +3890,7 @@
     let html = '<header class="page-head"><div><p class="eyebrow">' + esc(deptLabel(d)) + (d.code ? ' · ' + esc(d.code) : '') + '</p><h1>' + esc(d.name) + '</h1>' +
       '<p class="muted">' + (director ? 'Overview of this department. Its supervisor, ' + esc(L.headsOf(st, d.id).filter(function (id) { return id !== u.id; }).map(userName).join(', ') || 'when appointed') + ', runs referrals, allotment and students.' : lead ? 'Referrals, waiting list, allotment, caseload and students' : u.role === 'student' ? 'Cases your supervisor allotted to you' : 'Your patients, assessments and letters') + '</p></div>' +
       '<div class="head-actions">' + (L.isOrgLead(u) || mine.length > 1 ? '<label class="sr-only" for="dept-switch">Department</label><select id="dept-switch">' + mine.map(function (x) { return opt(x.id, x.name, x.id === d.id); }).join('') + '</select>' : '') +
-      (u.role !== 'student' && !director ? '<button class="btn btn-primary" data-action="new-patient">+ Register patient</button>' : '') + '</div></header>' +
+      (u.role !== 'student' ? '<button class="btn btn-primary" data-action="request-patient">+ Request a patient</button>' : '') + '</div></header>' +
       (lead ? deptKpis(d, { incoming: incoming, waitList: waitList, toAllot: toAllot, review: review }) : '') +
       '<nav class="tabs dept-tabs" role="tablist">' + list.map(function (t) {
         return '<a role="tab" class="tab' + (t[0] === tab ? ' active' : '') + '" href="' + deptHash(d.id, t[0]) + '"' + (t[0] === tab ? ' aria-selected="true"' : '') + '>' + esc(t[1]) + '</a>';
@@ -3894,11 +3903,17 @@
     const since = function (iso) { return iso ? esc(L.formatDate(String(iso).slice(0, 10), { day: 'numeric', month: 'short' })) : ''; };
 
     if (tab === 'in') {
-      if (!incoming.length) return empty('No referrals are waiting for an answer.');
+      const atDesk = eps.filter(function (e) { return e.status === 'desk'; });
+      const deskList = atDesk.length ? '<section class="card"><h2>Accepted, waiting for the front desk (' + atDesk.length + ')</h2><ul class="feed">' + atDesk.map(function (e) {
+        const p = S.patient(e.patientId) || {};
+        return '<li><strong>' + esc(p.name || '') + '</strong> <span class="muted small">' + esc(originLabel(e)) + ' · ' + esc(e.reason || '') + '</span></li>';
+      }).join('') + '</ul></section>' : '';
+      if (!incoming.length) return html + deskList + '<div class="empty"><p>No requests are waiting for an answer.</p></div>';
+      html += deskList;
       return html + incoming.sort(byPrio).map(function (r) {
         const p = S.patient(r.patientId) || {}, c = p.consent || {};
         return '<article class="card referral"><div class="card-head"><div>' + patientCell(r.patientId) + '</div>' + prioBadge(r.priority) + '</div>' +
-          '<p class="small muted">From ' + esc(userName(r.fromId)) + (r.fromDeptId ? ', ' + esc(deptName(r.fromDeptId)) : (S.user(r.fromId) || {}).role === 'admin' ? ', front desk' : '') + ' · ' + since(r.at) + '</p>' +
+          '<p class="small muted">From ' + esc(r.origin ? r.origin.label : userName(r.fromId)) + ((S.patient(r.patientId) || {}).status === 'requested' ? ' · <span class="badge badge-warn">New patient, not registered yet</span>' : '') + ' · ' + since(r.at) + '</p>' +
           '<p>' + esc(r.reason) + '</p><p class="small consent-line">Treatment ' + tick(c.therapy) + ' · Student clinicians ' + tick(c.students) + '</p>' +
           (acts ? '<div class="actions wrap"><button class="btn btn-sm btn-primary" data-action="accept-ref" data-id="' + r.id + '">Accept</button>' +
           '<button class="btn btn-sm" data-action="decline-ref" data-id="' + r.id + '">Decline</button></div>' : '<p class="small muted">Waiting for the department supervisor.</p>') + '</article>';
@@ -3908,7 +3923,7 @@
       if (dx) return html + viewDiagnostics({ tab: 'waiting' }, true);
       if (!waitList.length) return empty('No one is waiting for a first assessment.');
       return epTable(waitList.sort(byPrio), ['Patient', 'Came from', 'Reason', 'Priority', 'Waiting since', ''], function (e) {
-        return '<tr><td>' + patientCell(e.patientId) + '</td><td>' + esc(L.EPISODE_SOURCE[e.source] || '') + '</td><td>' + esc(e.reason || '') + '</td><td>' + prioBadge(e.priority) + '</td><td class="nowrap">' + since(e.openedAt) + '</td>' +
+        return '<tr><td>' + patientCell(e.patientId) + '</td><td>' + esc(originLabel(e)) + '</td><td>' + esc(e.reason || '') + '</td><td>' + prioBadge(e.priority) + '</td><td class="nowrap">' + since(e.openedAt) + '</td>' +
           '<td class="nowrap">' + (L.templatesFor(d).length && !director ? '<button class="btn btn-sm btn-primary" data-action="new-eval" data-patient="' + e.patientId + '">Assess</button> ' : '') +
           (acts ? '<button class="btn btn-sm" data-action="allot-ep" data-id="' + e.id + '">Allot</button>' : '') + '</td></tr>';
       });
@@ -3981,6 +3996,52 @@
     });
   }
 
+  /* ---------- requests for new patients; the front desk registers them once accepted ---------- */
+
+  /* Ask a department to take someone who is not registered yet. The front desk uses it for outside referrers. */
+  function requestNewForm(outside) {
+    const u = me();
+    const depts = S.departments();
+    const form = openModal(outside ? 'Outside referral' : 'Request a patient',
+      (outside ? '<label>Referred by (doctor, school, hospital)<input name="outsideName" required placeholder="e.g. Dr. Gupta, St Mary\u2019s School"></label>' : '') +
+      '<label>Full name<input name="name" required></label>' +
+      '<div class="grid-3"><label>Adult or child<select name="ageGroup">' + opt('Child', 'Child', true) + opt('Adult', 'Adult') + '</select></label>' +
+      '<label>Date of birth<input type="date" name="dob"></label><label>Parent / guardian<input name="guardian"></label></div>' +
+      '<label>Email or phone<input name="contact" required></label>' +
+      '<div class="grid-2"><label>Department<select name="dept" required>' + opt('', 'Choose…') + depts.map(function (d) { return opt(d.id, d.name + ' – ' + deptLabel(d), d.id === u.deptId); }).join('') + '</select></label>' +
+      '<label>Priority<select name="priority">' + PRIORITY.map(function (x) { return opt(x, x); }).join('') + '</select></label></div>' +
+      '<label>What you are asking for<textarea name="reason" rows="3" required placeholder="e.g. Please assess gross motor skills"></textarea></label>' +
+      '<p class="small muted">The department\u2019s supervisor accepts or declines. Once accepted, the front desk registers the patient and they join the waiting list.</p>' +
+      '<p class="form-error" id="req-error" hidden></p>',
+      function (fd) {
+        const r = S.pathway('requestNewPatient', { name: fd.get('name'), ageGroup: fd.get('ageGroup'), dob: fd.get('dob'), guardian: fd.get('guardian').trim(), contact: fd.get('contact').trim(),
+          toDeptId: fd.get('dept'), priority: fd.get('priority'), reason: fd.get('reason'), outsideName: outside ? fd.get('outsideName') : '' });
+        if (r.error) { showFormError('req-error', r.error); return false; }
+        S.audit('Requested a patient for ' + deptName(r.referral.toDeptId), r.patient.id, r.referral.origin.label);
+        toast('Request sent to ' + deptName(r.referral.toDeptId));
+      });
+    form.querySelector('[type=submit]').textContent = 'Send request';
+  }
+
+  /* Accepted requests waiting for the front desk. */
+  function toRegister() { return S.state.episodes.filter(function (e) { return e.status === 'desk'; }).sort(function (a, b) { return String(a.acceptedAt || '').localeCompare(String(b.acceptedAt || '')); }); }
+  function originLabel(e) { return e && e.origin ? e.origin.label : L.EPISODE_SOURCE[e && e.source] || ''; }
+
+  Object.assign(ACTIONS, {
+    'request-patient': function () { requestNewForm(false); },
+    'outside-referral': function () { requestNewForm(true); },
+    'register-ep': function (el) {
+      const e = S.state.episodes.find(function (x) { return x.id === el.dataset.id; });
+      const p = S.patient(e.patientId);
+      if (p.status === 'requested') { patientForm(p.id, { complete: e.id }); return; }
+      const r = S.pathway('registerAtDesk', e.id);
+      if (r.error) { toast(r.error); return; }
+      S.audit('Registered for ' + deptName(e.deptId), p.id);
+      toast(nm(p) + ' registered for ' + deptName(e.deptId));
+      render();
+    }
+  });
+
   /* ---------- front desk: Today, appointments, check-in ---------- */
 
   function arrivalRow(a) {
@@ -4005,11 +4066,19 @@
     const recent = st.patients.slice().sort(function (a, b) { return String(b.registeredAt || '').localeCompare(String(a.registeredAt || '')); }).slice(0, 20);
     const counts = S.departments().map(function (d) {
       const eps = st.episodes.filter(function (e) { return e.deptId === d.id; });
-      return { d: d, referred: eps.filter(function (e) { return e.status === 'referred'; }).length, waiting: eps.filter(function (e) { return e.status === 'waiting'; }).length };
+      return { d: d, referred: eps.filter(function (e) { return e.status === 'referred' || e.status === 'desk'; }).length, waiting: eps.filter(function (e) { return e.status === 'waiting'; }).length };
     }).filter(function (c) { return c.referred || c.waiting; });
     let html = '<header class="page-head"><div><p class="eyebrow">Front desk · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><h1>Today</h1>' +
       '<p class="muted">Arrivals, registrations and patients waiting for a department</p></div>' +
-      '<div class="head-actions"><button class="btn" data-action="book-appt">Book a session</button><button class="btn btn-primary" data-action="new-intake">+ Register patient</button></div></header>';
+      '<div class="head-actions"><button class="btn" data-action="outside-referral">Outside referral</button><button class="btn" data-action="book-appt">Book a session</button><button class="btn btn-primary" data-action="new-intake">+ Register walk-in</button></div></header>';
+    const reg = toRegister();
+    if (reg.length) html += '<section class="card to-register"><h2>To register (' + reg.length + ')</h2><p class="small muted">Accepted by the department. Register them and they join its waiting list.</p><div class="table-wrap"><table class="tbl"><thead><tr><th>Patient</th><th>For</th><th>Came from</th><th>Accepted</th><th></th></tr></thead><tbody>' +
+      reg.map(function (e) {
+        const p = S.patient(e.patientId) || {};
+        return '<tr><td><strong>' + esc(p.name || '') + '</strong>' + (p.status === 'requested' ? ' <span class="badge badge-warn">New</span>' : '<div class="muted small">' + esc(p.caseCode || '') + '</div>') + (p.contact ? '<div class="muted small">' + esc(p.contact) + '</div>' : '') + '</td>' +
+          '<td>' + esc(deptName(e.deptId)) + '<div class="muted small">' + esc(e.reason || '') + '</div></td><td>' + esc(originLabel(e)) + '</td><td class="nowrap">' + esc(e.acceptedAt ? L.formatDate(e.acceptedAt, { day: 'numeric', month: 'short' }) : '') + '</td>' +
+          '<td><button class="btn btn-sm btn-primary" data-action="register-ep" data-id="' + e.id + '">Register</button></td></tr>';
+      }).join('') + '</tbody></table></div></section>';
     html += '<section class="kpi-grid">' +
       '<a class="kpi" href="#/appointments"><span class="kpi-label">Arrivals today</span><span class="kpi-value">' + arrived + ' / ' + arrivals.length + '</span><span class="kpi-sub">checked in</span></a>' +
       '<div class="kpi' + (counts.length ? ' alert' : '') + '"><span class="kpi-label">Waiting for a department</span><span class="kpi-value">' + counts.reduce(function (n, c) { return n + c.referred + c.waiting; }, 0) + '</span><span class="kpi-sub">referred or not yet allotted</span></div>' +
@@ -4607,7 +4676,7 @@
     };
     let html = '<header class="page-head"><div><p class="eyebrow">' + esc(lead ? 'Organisation' : depts[0] ? depts[0].name : '') + ' · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p>' +
       '<h1>Overview</h1><p class="muted">' + (lead ? depts.length + ' departments' : 'Your department') + ' · ' + esc(u.name) + '</p></div>' +
-      '<div class="head-actions"><a class="btn" href="#/people">People</a><a class="btn btn-primary" href="#/dept">Departments</a></div></header>';
+      '<div class="head-actions"><a class="btn" href="#/people">People</a><button class="btn btn-primary" data-action="request-patient">Request a patient</button></div></header>';
     html += '<section class="kpi-grid">' +
       kpi('In care', inCare.length, 'patients across ' + depts.length + ' department' + (depts.length === 1 ? '' : 's'), '#/dept?tab=care') +
       kpi('Today', todays.length, 'session' + (todays.length === 1 ? '' : 's') + ' booked', '#/team') +
@@ -4764,7 +4833,7 @@
       case 'new-appt': apptForm(null, { date: el.dataset.date || L.todayISO(), time: el.dataset.time || '09:00', patientId: el.dataset.patient || '' }); break;
       case 'sched-view': S.state.settings.scheduleView = el.dataset.view; S.save(); render(); break;
       case 'edit-appt': apptForm(id); break;
-      case 'new-patient': patientForm(null); break;
+      case 'new-patient': if (me().role === 'admin') patientForm(null, { intake: true }); else requestNewForm(); break;
       case 'edit-patient': patientForm(id); break;
       case 'new-goal': goalForm(null, el.dataset.patient || parseHash().params.patient); break;
       case 'edit-goal': goalForm(id); break;

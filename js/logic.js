@@ -257,8 +257,18 @@
     { id: 'dep_dx', name: 'Diagnostics', code: 'DX', discipline: 'slp-dx', specialty: '', active: true },
     { id: 'dep_slt', name: 'Speech therapy', code: 'SLT', discipline: 'slp', specialty: '', active: true }
   ];
-  const EPISODE_STATUS = { referred: 'Referred', waiting: 'To allot', active: 'In care', discharged: 'Discharged', declined: 'Declined' };
-  const EPISODE_SOURCE = { intake: 'Front desk', referral: 'Referred by a department', direct: 'Came to the department' };
+  const EPISODE_STATUS = { referred: 'Requested', desk: 'At front desk', waiting: 'Waiting list', active: 'In care', discharged: 'Discharged', declined: 'Declined' };
+  const EPISODE_SOURCE = { intake: 'Walk-in at the front desk', referral: 'Request', direct: 'Came to the department' };
+  // Where a patient came from, shown on every request and waiting list.
+  const ORIGINS = { 'walk-in': 'Walk-in', director: 'Director', department: 'Another department', clinician: 'Clinician', outside: 'Outside referrer' };
+  function originOf(by, departments, outsideName) {
+    if (outsideName) return { kind: 'outside', label: String(outsideName).trim() };
+    if (!by) return { kind: 'walk-in', label: 'Walk-in' };
+    if (by.role === 'admin') return { kind: 'walk-in', label: 'Front desk' };
+    if (isOrgLead(by)) return { kind: 'director', label: (by.name || 'Director') + ' (Director)' };
+    const d = deptOf(departments, by.deptId);
+    return { kind: 'department', label: (d ? d.name : 'Department') + ' · ' + (by.name || '') };
+  }
 
   function deptOf(departments, id) { return (departments || []).find(function (d) { return d.id === id; }) || null; }
 
@@ -300,6 +310,7 @@
     if (grants && grants[p.id]) return true;
     if (user.role === 'admin') return true;
     if (isOrgLead(user)) return true;
+    if (p.status === 'requested' && p.requestedBy === user.id) return true;
     const mine = (episodes || []).filter(function (e) { return e.patientId === p.id && e.deptId === user.deptId && e.status !== 'declined'; });
     switch (user.role) {
       case 'supervisor': return !episodes || mine.length > 0;
@@ -335,7 +346,7 @@
    * so the caller decides how to deliver the messages. A patient reaches a department from the front desk (intake),
    * by referral from another department, or by coming to it directly; a department head accepts or declines referrals.
    */
-  const OPEN_EPISODE = ['referred', 'waiting', 'active'];
+  const OPEN_EPISODE = ['referred', 'desk', 'waiting', 'active'];
 
   function openEpisodeIn(state, pid, deptId) {
     return (state.episodes || []).find(function (e) { return e.patientId === pid && e.deptId === deptId && OPEN_EPISODE.indexOf(e.status) >= 0; }) || null;
@@ -376,10 +387,11 @@
     if (!p) return { error: 'Patient not found.' };
     if (!d || d.active === false) return { error: 'Choose an active department.' };
     let ep = openEpisodeIn(state, p.id, d.id);
-    if (ep && ep.status !== 'referred') return { error: 'Already open in ' + d.name + '.' };
+    if (ep && ep.status !== 'referred' && ep.status !== 'desk') return { error: 'Already open in ' + d.name + '.' };
     if (!ep) {
       ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: 'waiting', assignedTo: '', source: a.source || 'direct',
-        referralId: a.referralId || '', priority: a.priority || 'Routine', reason: a.reason || '', openedAt: todayISO(), closedAt: '' };
+        referralId: a.referralId || '', priority: a.priority || 'Routine', reason: a.reason || '', openedAt: todayISO(), closedAt: '',
+        origin: a.origin || (a.source === 'intake' ? { kind: 'walk-in', label: 'Walk-in' } : originOf(by, state.departments)) };
       state.episodes.push(ep);
     } else ep.status = 'waiting';
     enterSpeechQueues(state, p, d, ep, by && by.id, a.priority, a.reason);
@@ -401,10 +413,10 @@
     if (!String(a.reason || '').trim()) return { error: 'Say why you are referring.' };
     const ref = { id: uid('ref'), patientId: p.id, fromId: by ? by.id : '', fromDeptId: a.fromDeptId != null ? a.fromDeptId : (by && by.deptId) || '',
       toDeptId: d.id, source: 'referral', reason: String(a.reason).trim(), priority: a.priority || 'Routine', status: 'pending', at: todayISO(),
-      shareDocs: a.shareDocs || [] };
+      shareDocs: a.shareDocs || [], origin: originOf(by, state.departments, a.outsideName) };
     state.referrals.push(ref);
     const ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: 'referred', assignedTo: '', source: 'referral', referralId: ref.id,
-      priority: ref.priority, reason: ref.reason, openedAt: todayISO(), closedAt: '' };
+      priority: ref.priority, reason: ref.reason, openedAt: todayISO(), closedAt: '', origin: ref.origin };
     state.episodes.push(ep);
     const from = deptOf(state.departments, ref.fromDeptId);
     return { referral: ref, episode: ep, notes: [{ to: headsOf(state, d.id), kind: 'referral', patientId: p.id, link: '#/dept?dept=' + d.id + '&tab=in',
@@ -428,13 +440,48 @@
     const ep = (state.episodes || []).find(function (e) { return e.referralId === ref.id; });
     let out = { referral: ref, episode: ep, notes: [] };
     if (accept) {
-      const r = admitToDept(state, { patientId: ref.patientId, deptId: ref.toDeptId, source: 'referral', referralId: ref.id, priority: ref.priority, reason: ref.reason }, by);
-      if (r.error) { ref.status = 'pending'; return r; }
-      out.episode = r.episode;
+      // Accepted: the front desk registers the patient for this department, then they join its waiting list.
+      if (ep) { ep.status = 'desk'; ep.acceptedBy = by ? by.id : ''; ep.acceptedAt = todayISO(); }
+      out.notes.push({ to: (state.users || []).filter(function (u) { return u.role === 'admin'; }).map(function (u) { return u.id; }), kind: 'referral', patientId: ref.patientId,
+        link: '#/intake', subject: 'To register for ' + d.name + ' – ' + (p.caseCode || p.name || ''), body: (ref.origin ? 'From ' + ref.origin.label + '. ' : '') + ref.reason });
     } else if (ep) { ep.status = 'declined'; ep.closedAt = todayISO(); }
     if (ref.fromId) out.notes.push({ to: [ref.fromId], kind: 'referral', patientId: ref.patientId, link: '#/patients/' + ref.patientId,
-      subject: d.name + (accept ? ' accepted' : ' declined') + ' your referral – ' + (p.caseCode || ''), body: ref.response || '' });
+      subject: d.name + (accept ? ' accepted' : ' declined') + ' your request – ' + (p.caseCode || ''), body: ref.response || (accept ? 'The front desk will register them for ' + d.name + '.' : '') });
     return out;
+  }
+
+  /*
+   * A request for someone not yet registered (from the director, a department, or an outside referrer entered by the
+   * front desk). A provisional record holds just enough to contact them; the front desk completes the registration
+   * once the department's supervisor accepts.
+   */
+  function requestNewPatient(state, a, by) {
+    if (!String(a.name || '').trim()) return { error: 'Give the patient\u2019s name.' };
+    if (by && by.role === 'student') return { error: 'Students cannot request patients.' };
+    const p = { id: uid('pat'), name: String(a.name).trim(), ageGroup: a.ageGroup || 'Child', dob: a.dob || '', guardian: a.guardian || '', contact: a.contact || '',
+      condition: a.condition || '', caseCode: a.caseCode || '', status: 'requested', requestedBy: by ? by.id : '', requestedAt: new Date().toISOString(), consent: {},
+      reminders: { channel: 'default', phone: '', optIn: false, optInAt: '', optInBy: '' }, sessionsAllotted: 0 };
+    state.patients.push(p);
+    const r = referToDept(state, { patientId: p.id, toDeptId: a.toDeptId, reason: a.reason, priority: a.priority, outsideName: a.outsideName, fromDeptId: by && by.role === 'admin' ? '' : undefined }, by);
+    if (r.error) { state.patients.splice(state.patients.indexOf(p), 1); return r; }
+    r.patient = p;
+    return r;
+  }
+
+  /* The front desk registers an accepted patient for the department: they join its waiting list. */
+  function registerAtDesk(state, epId, by) {
+    const ep = (state.episodes || []).find(function (e) { return e.id === epId; });
+    if (!ep || ep.status !== 'desk') return { error: 'Nothing to register.' };
+    if (!by || by.role !== 'admin') return { error: 'The front desk registers patients.' };
+    const p = (state.patients || []).find(function (x) { return x.id === ep.patientId; });
+    if (p && p.status === 'requested') { p.status = 'registered'; p.registeredAt = new Date().toISOString(); p.registeredBy = by.id; }
+    const r = admitToDept(state, { patientId: ep.patientId, deptId: ep.deptId, source: ep.source, referralId: ep.referralId, priority: ep.priority, reason: ep.reason, origin: ep.origin }, by);
+    if (r.error) return r;
+    r.episode.registeredBy = by.id; r.episode.registeredAt = todayISO();
+    const d = deptOf(state.departments, ep.deptId) || { name: '' };
+    r.notes = (r.notes || []).concat([{ to: headsOf(state, ep.deptId), kind: 'referral', patientId: ep.patientId, link: '#/dept?dept=' + ep.deptId + '&tab=waiting',
+      subject: 'Registered for ' + d.name + ' – ' + (p ? p.caseCode : ''), body: 'Now on the waiting list.' }]);
+    return r;
   }
 
   function allotEpisode(state, epId, assignee, by) {
@@ -1180,7 +1227,7 @@
     toMinutes: toMinutes, fromMinutes: fromMinutes, layoutDay: layoutDay, splitByLunch: splitByLunch,
     CONDITIONS: CONDITIONS, conditionFamily: conditionFamily, ageGroup: ageGroup, caseLabel: caseLabel,
     ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
-    EPISODE_SOURCE: EPISODE_SOURCE, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
+    EPISODE_SOURCE: EPISODE_SOURCE, ORIGINS: ORIGINS, originOf: originOf, requestNewPatient: requestNewPatient, registerAtDesk: registerAtDesk, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
     admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
     canSeeMaterial: canSeeMaterial, canManageAccount: canManageAccount, sameDepartment: sameDepartment,
