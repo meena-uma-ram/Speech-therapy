@@ -1392,7 +1392,7 @@
   // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
   const DEMO_VERSION = 5;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.11.29 · registers & reports';
+  const APP_VERSION = '2026.11.29b · registers & reports';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,

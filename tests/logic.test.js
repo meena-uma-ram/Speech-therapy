@@ -252,3 +252,14 @@ test('the author credit (AGPL section 7(b), NOTICE) is on every screen and in bo
   assert.match(read('NOTICE'), /section 7\(b\)/);
   assert.match(read('js/app.js'), /Created by Meenakshi Ramesh/);
 });
+
+test('every sidebar item a role is given has a link in the page', () => {
+  const fs = require('fs'), path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  const body = app.slice(app.indexOf('function navFor('), app.indexOf('function navFor(') + 3000);
+  const keys = new Set([...body.matchAll(/\['([a-z]+)', '/g)].map((m) => m[1]));
+  const links = new Set([...html.matchAll(/data-nav="([a-z]+)"/g)].map((m) => m[1]));
+  assert.ok(keys.size > 10);
+  keys.forEach((k) => assert.ok(links.has(k), 'sidebar link missing for ' + k));
+});
