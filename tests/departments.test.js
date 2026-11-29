@@ -358,3 +358,19 @@ test('wording works for every department: notice v1.1 and letters name the depar
   assert.match(d.body, /No further treatment/);
   assert.doesNotMatch(d.body, /therapy team|speech and language/);
 });
+
+test('coursework: each discipline has its own four documents; speech keeps its forms', () => {
+  assert.strictEqual(L.docLabel('pre-assessment', 'audiology'), 'Case history & test plan');
+  assert.strictEqual(L.docLabel('pre-assessment', 'bt'), 'Functional behaviour assessment');
+  assert.strictEqual(L.docLabel('lesson-plan', 'slp'), 'Lesson plan');
+  assert.deepStrictEqual(L.docFields('session-report', 'ot').map((f) => f[0]), ['subjective', 'objective', 'assessment', 'plan']);
+  assert.ok(L.docFields('pre-assessment', 'audiology').some((f) => f[0] === 'battery'));
+  assert.ok(L.docFields('lesson-plan', 'avt').some((f) => f[0] === 'coaching'));
+  assert.ok(L.docFields('lesson-plan', 'pt').some((f) => f[0] === 'exercises'));
+  assert.deepStrictEqual(L.docFields('conclusion', 'slp'), L.DOC_FIELDS.conclusion);
+  ['audiology', 'avt', 'ot', 'pt', 'bt'].forEach((d) => ['pre-assessment', 'lesson-plan', 'session-report', 'conclusion'].forEach((t) => {
+    const f = L.docFields(t, d);
+    assert.ok(f.length >= 3 && f.every((x) => x[0] && x[1] && x[2] > 0), d + ' ' + t);
+  }));
+  assert.strictEqual(L.caseProgress([], 0, 'bt').next, 'Write functional behaviour assessment');
+});
