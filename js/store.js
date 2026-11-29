@@ -948,19 +948,31 @@
       { id: 'dep_neuro', name: 'Neurology', code: 'NEURO', discipline: 'medical', specialty: 'neuro', active: true },
       { id: 'dep_ent', name: 'ENT', code: 'ENT', discipline: 'medical', specialty: 'ent', active: true }
     ]);
+    // Priya is the director now; speech therapy gets its own supervisor, who takes over her speech work.
     const dept = { u_sup: '', u_ther: 'dep_slt', u_diag: 'dep_dx', u_stu1: 'dep_slt', u_stu2: 'dep_slt' };
     s.users.forEach(function (u) { u.deptId = dept[u.id] != null ? dept[u.id] : ''; });
-    const person = function (id, name, role, email, deptId) { s.users.push(Object.assign({ id: id, name: name, role: role, email: email, deptId: deptId }, DEMO_PW)); };
-    person('u_desk', 'Rina Desai', 'admin', 'rina@clinic.example', '');
-    person('u_audhead', 'Dr. Anjali Rao', 'supervisor', 'anjali@clinic.example', 'dep_aud');
-    person('u_aud', 'Kiran Das', 'therapist', 'kiran@clinic.example', 'dep_aud');
-    person('u_avt', 'Lakshmi Iyer', 'therapist', 'lakshmi@clinic.example', 'dep_avt');
-    person('u_ot', 'Neha Joshi', 'therapist', 'neha@clinic.example', 'dep_ot');
-    person('u_pt', 'Arjun Pillai', 'therapist', 'arjun@clinic.example', 'dep_pt');
-    person('u_bt', 'Farah Siddiqui', 'therapist', 'farah@clinic.example', 'dep_bt');
-    person('u_paed', 'Dr. Vikram Shah', 'therapist', 'vikram@clinic.example', 'dep_paed');
-    person('u_neuro', 'Dr. Meera Krishnan', 'therapist', 'meera@clinic.example', 'dep_neuro');
-    person('u_ent', 'Dr. Rahul Bose', 'therapist', 'rahul@clinic.example', 'dep_ent');
+    const original = s.users.slice();
+    s.users = [];
+    const person = function (id, name, role, email, deptId, extra) {
+      const old = original.find(function (u) { return u.id === id; });
+      s.users.push(old ? Object.assign(old, { deptId: deptId }) : Object.assign({ id: id, name: name, role: role, email: email, deptId: deptId }, DEMO_PW, extra));
+    };
+    person('u_sup'); person('u_desk', 'Rina Desai', 'admin', 'rina@clinic.example', '');
+    person('u_dxsup', 'Dr. Kavita Menon', 'supervisor', 'kavita@clinic.example', 'dep_dx'); person('u_diag', '', '', '', 'dep_dx'); person('u_dxstu', 'Riya Patel', 'student', 'riya@uni.example', 'dep_dx', { year: 'Year 4' });
+    person('u_sltsup', 'Dr. Anita Desai', 'supervisor', 'anita@clinic.example', 'dep_slt'); person('u_ther', '', '', '', 'dep_slt'); person('u_stu1', '', '', '', 'dep_slt'); person('u_stu2', '', '', '', 'dep_slt');
+    person('u_audhead', 'Dr. Anjali Rao', 'supervisor', 'anjali@clinic.example', 'dep_aud'); person('u_aud', 'Kiran Das', 'therapist', 'kiran@clinic.example', 'dep_aud'); person('u_audstu', 'Nikhil Rao', 'student', 'nikhil@uni.example', 'dep_aud', { year: 'Year 3' });
+    person('u_avtsup', 'Dr. Sunita Nair', 'supervisor', 'sunita@clinic.example', 'dep_avt'); person('u_avt', 'Lakshmi Iyer', 'therapist', 'lakshmi@clinic.example', 'dep_avt'); person('u_avtstu', 'Divya Menon', 'student', 'divya@uni.example', 'dep_avt', { year: 'Year 3' });
+    person('u_otsup', 'Dr. Rohan Kapoor', 'supervisor', 'rohan@clinic.example', 'dep_ot'); person('u_ot', 'Neha Joshi', 'therapist', 'neha@clinic.example', 'dep_ot'); person('u_otstu', 'Sara Thomas', 'student', 'sara@uni.example', 'dep_ot', { year: 'Year 4' });
+    person('u_ptsup', 'Dr. Manoj Reddy', 'supervisor', 'manoj@clinic.example', 'dep_pt'); person('u_pt', 'Arjun Pillai', 'therapist', 'arjun@clinic.example', 'dep_pt'); person('u_ptstu', 'Kabir Singh', 'student', 'kabir@uni.example', 'dep_pt', { year: 'Year 3' });
+    person('u_btsup', 'Dr. Leela Fernandes', 'supervisor', 'leela@clinic.example', 'dep_bt'); person('u_bt', 'Farah Siddiqui', 'therapist', 'farah@clinic.example', 'dep_bt'); person('u_btstu', 'Ananya Bose', 'student', 'ananyab@uni.example', 'dep_bt', { year: 'Year 4' });
+    person('u_paedhead', 'Dr. Suresh Iyer', 'supervisor', 'suresh.iyer@clinic.example', 'dep_paed'); person('u_paed', 'Dr. Vikram Shah', 'therapist', 'vikram@clinic.example', 'dep_paed');
+    person('u_neurohead', 'Dr. Asha Varma', 'supervisor', 'asha@clinic.example', 'dep_neuro'); person('u_neuro', 'Dr. Meera Krishnan', 'therapist', 'meera@clinic.example', 'dep_neuro');
+    person('u_enthead', 'Dr. Prakash Rao', 'supervisor', 'prakash@clinic.example', 'dep_ent'); person('u_ent', 'Dr. Rahul Bose', 'therapist', 'rahul@clinic.example', 'dep_ent');
+    // Speech work that was Priya's goes to the speech therapy supervisor.
+    s.patients.forEach(function (p) { if (p.supervisorId === 'u_sup') p.supervisorId = 'u_sltsup'; });
+    s.documents.forEach(function (d) { if (d.reviewerId === 'u_sup') d.reviewerId = 'u_sltsup'; (d.history || []).forEach(function (h) { if (h.by === 'u_sup') h.by = 'u_sltsup'; }); });
+    s.messages.forEach(function (m) { if (m.to === 'u_sup') m.to = m.kind === 'referral' && /Urgent/.test(m.subject) ? 'u_sltsup' : 'u_sltsup'; if (m.from === 'u_sup') m.from = 'u_sltsup'; });
+    s.settings.therapistName = 'Dr. Anita Desai';
     const U = function (id) { return s.users.find(function (u) { return u.id === id; }); };
 
     // Patients who came to these departments (not to speech).
@@ -982,9 +994,9 @@
     open('p_kavya', 'dep_aud', 'intake', 'u_aud', 'u_desk', 'Failed newborn hearing screen; confirm and fit', 40);
     open('p_kavya', 'dep_avt', 'referral', 'u_avt', 'u_audhead', 'Listening and spoken language after hearing aid fitting', 30);
     open('p_arjun', 'dep_aud', 'direct', 'u_aud', 'u_audhead', 'Cochlear implant follow-up and mapping', 90);
-    open('p_arjun', 'dep_avt', 'referral', 'u_avt', 'u_audhead', 'AVT after implant switch-on', 80);
+    open('p_arjun', 'dep_avt', 'referral', 'u_avtstu', 'u_avtsup', 'AVT after implant switch-on', 80);
     open('p_zara', 'dep_bt', 'intake', 'u_bt', 'u_desk', 'Meltdowns at transitions at school and home', 30);
-    open('p_zara', 'dep_ot', 'referral', 'u_ot', 'u_sup', 'Handwriting and sensory regulation', 20);
+    open('p_zara', 'dep_ot', 'referral', 'u_otstu', 'u_otsup', 'Handwriting and sensory regulation', 20);
     open('p_dev', 'dep_paed', 'intake', 'u_paed', 'u_desk', 'Developmental review; not walking at 2', 12);
     open('p_suresh', 'dep_neuro', 'intake', 'u_neuro', 'u_desk', 'Stroke follow-up', 20);
     open('p_ananya', 'dep_ent', 'intake', 'u_ent', 'u_desk', 'Snoring and glue ear', 3);
@@ -1001,7 +1013,7 @@
     refer('p_dev', 'dep_pt', 'u_paed', 'Not walking at 24 months; low tone. Gross motor assessment and programme.', 'Soon', 1);
     refer('p_ananya', 'dep_aud', 'u_ent', 'Hearing test and tympanometry before deciding on grommets.', 'Soon', 0);
     const accepted = refer('p_suresh', 'dep_pt', 'u_neuro', 'Right hemiparesis; mobility and falls risk.', 'Soon', 8);
-    L.respondToReferral(s, accepted.id, true, '', U('u_sup'));
+    L.respondToReferral(s, accepted.id, true, '', U('u_ptsup'));
     const declined = refer('p_zara', 'dep_aud', 'u_bt', 'Covers ears in class; hearing check?', 'Routine', 15);
     L.respondToReferral(s, declined.id, false, 'Hearing screened normal at school last month. Sound sensitivity fits OT sensory work; referred there instead.', U('u_audhead'));
 
@@ -1056,7 +1068,10 @@
     appt('a_kavya_avt', 'p_kavya', t, '10:00', 'u_avt', 'dep_avt', 60, 'AVT room');
     appt('a_arjun_map', 'p_arjun', t, '11:30', 'u_aud', 'dep_aud', 60, 'Booth 1');
     appt('a_zara_bt', 'p_zara', t, '15:00', 'u_bt', 'dep_bt', 45, 'Room 4');
-    appt('a_zara_ot', 'p_zara', L.addDays(t, 1), '10:00', 'u_ot', 'dep_ot', 45, 'OT gym');
+    appt('a_zara_ot', 'p_zara', L.addDays(t, 1), '10:00', 'u_otstu', 'dep_ot', 45, 'OT gym');
+    appt('a_arjun_avt', 'p_arjun', t, '14:00', 'u_avtstu', 'dep_avt', 60, 'AVT room');
+    appt('a_dev_paed', 'p_dev', t, '12:00', 'u_paed', 'dep_paed', 20, 'Clinic 1');
+    appt('a_ananya_ent', 'p_ananya', t, '16:00', 'u_ent', 'dep_ent', 20, 'Clinic 3');
     appt('a_suresh_neuro', 'p_suresh', L.addDays(t, 2), '09:30', 'u_neuro', 'dep_neuro', 20, 'Clinic 2');
 
     // Goals in their own disciplines.
@@ -1067,6 +1082,35 @@
     goal('g_kavya1', 'p_kavya', 'Auditory skills', 'Identify the Ling six sounds through listening alone', '6 of 6 sounds at 1 m in 3 sessions');
     goal('g_zara1', 'p_zara', 'Replacement skill', 'Use a "two more minutes" card at transitions', '80% of transitions without a meltdown for 2 weeks');
     goal('g_zara2', 'p_zara', 'Handwriting', 'Form lower-case letters on the line', '20 of 26 letters legible');
+
+    // Each department keeps its own materials (the speech ones above are Speech therapy's).
+    const kit = function (deptId, items) { items.forEach(function (x, i) { s.materials.push({ id: 'm_' + deptId.slice(4) + '_' + i, name: x[0], category: x[1], location: x[2], deptId: deptId }); }); };
+    kit('dep_dx', [['CELF-5 test kit', 'Test equipment', 'Assessment cupboard'], ['DEAP articulation & phonology kit', 'Test equipment', 'Assessment cupboard'], ['WAB-R', 'Test equipment', 'Assessment cupboard'], ['Oral motor examination kit', 'Tools', 'Room 5 drawer']]);
+    kit('dep_aud', [['Otoscope and specula', 'Tools', 'Booth 1'], ['Probe tips (assorted)', 'Batteries & spares', 'Booth 1 drawer'], ['Hearing aid batteries 312 and 13', 'Batteries & spares', 'Front cabinet'], ['Stethoclip and dry-aid kit', 'Tools', 'Fitting room'], ['Earmould impression kit', 'Tools', 'Fitting room']]);
+    kit('dep_avt', [['Learning to Listen sound toys', 'Toys', 'AVT room shelf 1'], ['Ling six-sound picture cards', 'Cards', 'AVT room shelf 1'], ['Acoustic hoop', 'Tools', 'AVT room']]);
+    kit('dep_ot', [['Theraputty (graded)', 'Tools', 'OT gym shelf A'], ['Pencil grips and slant board', 'Tools', 'OT gym shelf B'], ['Sensory brushes and weighted lap pad', 'Sensory kit', 'Sensory room'], ['Handwriting without Tears workbooks', 'Worksheets', 'OT office']]);
+    kit('dep_pt', [['Therapy ball 65 cm', 'Tools', 'PT gym'], ['Balance beam and wobble board', 'Tools', 'PT gym'], ['Ankle weights 0.5–2 kg', 'Tools', 'PT gym rack'], ['Paediatric walker', 'Splints & aids', 'PT store']]);
+    kit('dep_bt', [['Visual timer', 'Tools', 'Room 4'], ['First–then boards', 'Cards', 'Room 4 shelf'], ['Token economy boards', 'Reinforcers', 'Room 4 shelf']]);
+    kit('dep_paed', [['Growth charts (WHO 0–5, IAP 5–18)', 'Tools', 'Clinic 1'], ['Infantometer and scales', 'Tools', 'Clinic 1']]);
+    kit('dep_neuro', [['Tendon hammer and tuning fork 128 Hz', 'Tools', 'Clinic 2'], ['Monofilament set', 'Tools', 'Clinic 2']]);
+    kit('dep_ent', [['Otoscope and tuning fork 512 Hz', 'Tools', 'Clinic 3'], ['Nasendoscope', 'Tools', 'Clinic 3 cabinet']]);
+
+    // Leave inside departments: a clinician asks their supervisor; a supervisor asks the director.
+    s.leave.push({ id: 'lv_kiran', userId: 'u_aud', from: L.addDays(t, 3), to: L.addDays(t, 4), reason: 'Training course', note: 'Cochlear mapping workshop', status: 'requested', createdAt: new Date().toISOString(), apptIds: [] });
+    s.leave.push({ id: 'lv_anjali', userId: 'u_audhead', from: L.addDays(t, 10), to: L.addDays(t, 12), reason: 'Conference', note: 'National audiology conference', status: 'requested', createdAt: new Date().toISOString(), apptIds: [] });
+    s.leave.push({ id: 'lv_neha', userId: 'u_ot', from: L.addDays(t, 1), to: L.addDays(t, 1), reason: 'Sick leave', note: '', status: 'requested', createdAt: new Date().toISOString(), apptIds: [] });
+    msg('u_audhead', 'u_aud', 0, 'Leave request – Kiran Das', 'Training course. No sessions need cover yet.', '#/leave', 'leave');
+    msg('u_sup', 'u_audhead', 0, 'Leave request – Dr. Anjali Rao', 'Conference, three days.', '#/leave', 'leave');
+    msg('u_otsup', 'u_ot', 0, 'Leave request – Neha Joshi', 'Sick leave tomorrow.', '#/leave', 'leave');
+
+    // Students' work waiting for their supervisor.
+    const work = function (id, pid, author, reviewer, fields) {
+      s.documents.push({ id: id, type: 'session-report', patientId: pid, authorId: author, reviewerId: reviewer, appointmentId: null, status: 'submitted', fields: fields,
+        createdAt: L.addDays(t, -1), submittedAt: new Date(Date.now() - 864e5).toISOString(), history: [] });
+      msg(reviewer, author, 1, 'Session report submitted – ' + s.patients.find(function (p) { return p.id === pid; }).caseCode, 'Ready for your review.', '#/doc/' + id, 'submitted', { patientId: pid });
+    };
+    work('d_zara_ot', 'p_zara', 'u_otstu', 'u_otsup', { subjective: 'Zara came in calm with her visual schedule.', objective: 'Formed 14 of 26 lower-case letters on the line; used the slant board for 10 minutes.', assessment: 'Better letter sizing with the slant board.', plan: 'Add a pencil grip trial next session.' });
+    work('d_arjun_avt', 'p_arjun', 'u_avtstu', 'u_avtsup', { subjective: 'Arjun wore his processor all day at school.', objective: 'Ling six: detected 6/6, identified 5/6 (missed /s/) at 1 m.', assessment: 'Good detection; /s/ identification is the next target.', plan: 'Listening games with /s/ and /sh/ contrast.' });
 
     msg('u_audhead', 'u_desk', 0, 'New patient from the front desk – ' + s.patients.find(function (p) { return p.id === 'p_ishaan'; }).caseCode, 'Audiology · Routine · Failed school hearing screen', '#/dept?dept=dep_aud&tab=allot', 'referral', { patientId: 'p_ishaan' });
   }

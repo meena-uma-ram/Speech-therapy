@@ -16,12 +16,19 @@ The **Department** page gives a head referrals in, the list to allot, the patien
 
 **Who sees what**
 
-| Role | Sees |
-|---|---|
-| Organisation lead | Everything. Manages accounts, departments and erasure. |
-| Department head | Patients their department holds or has been asked to take. |
-| Clinicians and students | Patients allotted to them, as before. |
-| Front desk | Every patient's registration, departments and consent. No diagnosis, notes, goals, sessions, evaluations or devices. |
+| Role | Home page | Sees |
+|---|---|---|
+| Director (organisation lead) | Overview | Everything. Manages departments, people, supervisors' leave and erasure. |
+| Department supervisor | My department | Their department's patients, sessions, materials, leave and students' work. |
+| Clinician | My day | Patients allotted to them, their department's waiting list, assessments and letters. |
+| Student | My day | Cases their supervisor allots (with the family's consent) and their coursework. |
+| Front desk | Today | Every patient's registration, departments and consent; books sessions and checks patients in. No diagnosis, notes, goals, evaluations or devices. |
+
+Every department works the same way, with the same Department page tabs: Referrals in, Waiting list, To allot, Caseload, Assessed, Students' work, Reschedules, Letters to send, Consent to ask again and Referred out. Audiology adds Devices due; the medical departments add Investigations pending.
+
+- **Leave** goes to the person's own department supervisor; supervisors ask the director. Cover comes only from the same department.
+- **Materials** belong to a department. Nothing is lent between departments; the director sees them all.
+- **Team calendar** shows colleagues in the same department.
 
 The clinic server enforces the same rules, and so does the planned hosted database (`supabase/migrations/0002_departments.sql`).
 
@@ -247,7 +254,7 @@ No install or build step. Either:
 
 The old file name `therapy-planner.html` still works: it forwards to `tjs.html`.
 
-The first screen offers the **demo** (ten departments with their staff, patients at each stage, referrals between departments, coursework waiting for review; password `demo1234`). Try `priya@clinic.example` (organisation lead), `rina@clinic.example` (front desk), `anjali@clinic.example` (head of audiology), `kiran@clinic.example` (audiologist) or `lakshmi@clinic.example` (AVT) or **your clinic** (empty; you create the first supervisor and a passphrase). See [Demo and clinic](#demo-and-clinic-two-separate-workspaces).
+The first screen offers the **demo** (ten departments with their staff, patients at each stage, referrals between departments, coursework waiting for review; password `demo1234`). The sign-in screen groups the accounts by department: the director (`priya@clinic.example`), the front desk (`rina@clinic.example`), and a supervisor, clinician and student for each therapy department (a head and a doctor for paediatrics, neurology and ENT) or **your clinic** (empty; you create the first supervisor and a passphrase). See [Demo and clinic](#demo-and-clinic-two-separate-workspaces).
 
 ## Published on Cloudflare
 

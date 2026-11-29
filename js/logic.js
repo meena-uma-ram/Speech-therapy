@@ -266,6 +266,7 @@
   function jobTitle(user, departments) {
     if (!user) return '';
     if (user.role === 'admin') return ROLES.admin.label;
+    if (isOrgLead(user)) return 'Director';
     const d = deptOf(departments, user.deptId);
     if (!d) return (ROLES[user.role] || {}).label || user.role;
     if (user.role === 'student') return 'Student · ' + (DISCIPLINES[d.discipline] || {}).label;
@@ -700,7 +701,7 @@
   function sameDepartment(viewer, other) {
     if (!viewer || !other) return false;
     if (isOrgLead(viewer)) return true;
-    return (viewer.deptId || '') === (other.deptId || '') || (other.role === 'supervisor' && !other.deptId);
+    return (viewer.deptId || '') === (other.deptId || '');
   }
 
   /* Can this patient be allotted to this clinician? */

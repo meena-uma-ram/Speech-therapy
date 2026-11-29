@@ -319,7 +319,7 @@ function createServer(opts) {
   function info() {
     return { app: 'TJS', version: PKG.version, license: 'AGPL-3.0-or-later', author: 'Meenakshi Ramesh', source: opts.source, clinic: db.state.settings.messaging && db.state.settings.messaging.clinicName || '',
       encryptedAtRest: !!process.env.THERAPY_DATA_PASSPHRASE, https: secure, demo: !!db.state.seeded,
-      demoAccounts: db.state.seeded ? db.state.users.map((u) => ({ login: u.email || u.name, name: u.name, role: u.role })) : null };
+      demoAccounts: db.state.seeded ? db.state.users.map((u) => ({ login: u.email || u.name, name: u.name, role: u.role, deptId: u.deptId || '', dept: ((db.state.departments || []).find((d) => d.id === u.deptId) || {}).name || '', title: L.jobTitle(u, db.state.departments) })) : null };
   }
 
   async function api(req, res, pathname) {

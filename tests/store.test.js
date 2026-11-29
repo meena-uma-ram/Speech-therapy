@@ -90,3 +90,20 @@ test('the demo shows every department: staff, referrals in every state, devices 
   assert.ok(st.episodes.some((e) => e.patientId === 'p_ava' && e.deptId === 'dep_slt'));
   st.patients.forEach((p) => assert.ok(st.consents.some((c) => c.patientId === p.id), p.id + ' consent'));
 });
+
+test('demo: a director, a front desk, and a supervisor, clinician and student per department', () => {
+  const { S } = boot('demo');
+  const st = S.state;
+  assert.strictEqual(st.users.filter((u) => u.role === 'admin').length, 1);
+  assert.strictEqual(st.users.filter((u) => u.role === 'supervisor' && !u.deptId).length, 1);
+  st.departments.forEach((d) => {
+    const people = st.users.filter((u) => u.deptId === d.id);
+    assert.strictEqual(people.filter((u) => u.role === 'supervisor').length, 1, d.name + ' supervisor');
+    assert.ok(people.some((u) => u.role === 'therapist' || u.role === 'diagnostician'), d.name + ' clinician');
+    assert.strictEqual(people.some((u) => u.role === 'student'), d.discipline !== 'medical', d.name + ' students');
+  });
+  // Every department keeps its own materials, and leave goes inside the department.
+  st.departments.forEach((d) => assert.ok(st.materials.some((m) => m.deptId === d.id), d.name + ' materials'));
+  const L = { approvers: (uid) => st.users.filter((u) => u.role === 'supervisor' && u.deptId === st.users.find((x) => x.id === uid).deptId).map((u) => u.id) };
+  assert.strictEqual(L.approvers('u_aud').join(), 'u_audhead');
+});
