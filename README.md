@@ -29,6 +29,8 @@ Every department works the same way, with the same Department page tabs: Referra
 - **New patients** come two ways. Walk-ins are registered at the front desk. Everyone else is a request (from the director, another department, a clinician, or an outside referrer entered by the front desk): the department's supervisor accepts it, the front desk registers the patient, and they join the waiting list labelled with where they came from.
 - **Leave** goes to the person's own department supervisor, who approves or declines it before arranging cover; supervisors ask the director. Cover comes only from the same department.
 - **People:** supervisors add, reset and remove their own department's clinicians and students; the director can add anyone.
+- **Registers:** clinicians and students keep daily, weekly and monthly registers, filled in from their sessions, with their own remarks. Their supervisor checks each one (approve or send back) and sends the department's monthly register to the director.
+- **Fees and income:** each department sets its services and fees; the front desk records payment at check-in (paid, insurance, waived or due). The director's **Reports** page shows income and patients by department and month, which department brings in most, and which monthly registers are in.
 - **Materials** belong to a department. Nothing is lent between departments; the director sees them all.
 - **Team calendar** shows colleagues in the same department.
 

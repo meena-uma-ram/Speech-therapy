@@ -855,3 +855,30 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   .demo-banner { font-size: .82rem; }
 }
 .badge.nocap { text-transform: none; }
+
+/* Registers and reports */
+.reg-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 8px; }
+.reg-counts > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+.reg-counts strong { font-family: var(--font-display); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.bars li { display: grid; grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: .9rem; }
+.bars .bar { height: 10px; }
+.bars-value { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; flex-wrap: wrap; }
+.seg-btn { padding: 5px 12px; font-size: .85rem; color: var(--text); border-right: 1px solid var(--border); }
+.seg-btn:last-child { border-right: 0; }
+.seg-btn.active { background: var(--primary); color: var(--primary-ink); }
+.seg-btn:hover { text-decoration: none; }
+.month-tbl td, .month-tbl th, .reg-grid td, .reg-grid th { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.month-tbl td:first-child, .month-tbl th:first-child, .reg-grid td:first-child, .reg-grid th:first-child { text-align: left; }
+.month-tbl tr.total td { border-top: 2px solid var(--border-strong); font-weight: 600; }
+.reg-grid td { text-align: center; }
+.reg-dot { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: .75rem; font-weight: 700; text-decoration: none; }
+.reg-dot.approved { background: var(--good-soft); color: var(--good); }
+.reg-dot.submitted { background: var(--info-soft); color: var(--info); }
+.reg-dot.returned { background: var(--warn-soft); color: var(--warn); }
+.reg-dot.missing { color: var(--muted); }
+.reg-dot:hover { text-decoration: none; outline: 2px solid var(--border-strong); }
+label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
+label.inline select { width: auto; }
+@media (max-width: 640px) { .bars li { grid-template-columns: minmax(0, 1fr) auto; } .bars .bar { grid-column: 1 / -1; grid-row: 2; } }

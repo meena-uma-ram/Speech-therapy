@@ -63,7 +63,7 @@
    * them (supervisors stay organisation-wide) and open an episode for every patient. Safe to run more than once.
    */
   function migrateDepartments(state) {
-    ['departments', 'episodes', 'devices', 'fittings', 'evaluations'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
+    ['departments', 'episodes', 'devices', 'fittings', 'evaluations', 'services', 'registers'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
     if (!state.departments.length) state.departments = clone(L.DEFAULT_DEPARTMENTS);
     const has = {};
     state.departments.forEach(function (d) { has[d.id] = true; });
@@ -134,7 +134,9 @@
       case 'audit': case 'deletionReceipts': return false;
       // Files not yet filed under a patient: the person who added them (and supervisors).
       case 'attachments': return rec.patientId ? !!vis[rec.patientId] && user.role !== 'admin' : rec.addedBy === user.id;
-      case 'users': case 'departments': return true;
+      case 'users': case 'departments': case 'services': return true;
+      // A person's register: them and their supervisor. A department's monthly register: its supervisor and the director.
+      case 'registers': return rec.scope === 'dept' ? (L.isDeptHead(user) && rec.deptId === user.deptId) : rec.userId === user.id || L.registerReviewers(s, rec).indexOf(user.id) >= 0;
       case 'materials': return L.canSeeMaterial(user, rec);
       default: return LINKED.indexOf(c) >= 0 ? !!vis[rec.patientId] : false;
     }
@@ -214,6 +216,18 @@
       }
       if (lead) return '';
       if (op.c === 'departments') return 'Only the organisation lead can change departments';
+      if (op.c === 'services') {
+        const sv = op.v || old || {};
+        return L.isDeptHead(user) && sv.deptId === user.deptId && (!old || old.deptId === user.deptId) ? '' : 'Each department\u2019s supervisor sets its own fees';
+      }
+      if (op.c === 'registers' && !op.del) {
+        const reviewer = L.registerReviewers(s, op.v).indexOf(user.id) >= 0;
+        const owner = op.v.scope === 'dept' ? L.isDeptHead(user) && op.v.deptId === user.deptId : op.v.userId === user.id;
+        if (!owner && !reviewer) return 'Not your register';
+        const from = (old && old.status) || 'draft', to = op.v.status || 'draft';
+        if (['approved', 'returned'].indexOf(to) >= 0 && to !== from && !reviewer) return 'Only the reviewer approves or returns a register';
+        if (owner && !reviewer && ['draft', 'submitted', 'returned'].indexOf(to) < 0) return 'Only the reviewer approves or returns a register';
+      }
       if (op.c === 'deletionReceipts') return 'Only a supervisor can erase records';
       // Erasing a patient is the director's alone, so every erasure leaves a deletion receipt.
       if (op.c === 'patients' && op.del) return 'Only the director can erase a patient record';
@@ -231,7 +245,7 @@
       }
       if (op.c === 'events' && ((old && old.createdBy !== user.id) || (!op.del && op.v.createdBy !== user.id))) return 'Only the organiser can change this event';
       if (op.c === 'attachments' && !old && !op.del && op.v.addedBy !== user.id) return 'Files must be added by you';
-      if (['patients', 'appointments', 'messages', 'leave', 'events', 'materials', 'attachments'].concat(LINKED).indexOf(op.c) < 0) return 'Unknown record type';
+      if (['patients', 'appointments', 'messages', 'leave', 'events', 'materials', 'attachments', 'registers'].concat(LINKED).indexOf(op.c) < 0) return 'Unknown record type';
       return '';
     }
     if (op.c === 'settings') {

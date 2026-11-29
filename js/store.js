@@ -44,7 +44,7 @@
     },
     users: [], patients: [], goals: [], materials: [], appointments: [], logs: [],
     assessments: [], referrals: [], documents: [], audit: [], messages: [], leave: [], deletionReceipts: [], reminders: [], events: [], consents: [], attachments: [], letters: [],
-    departments: [], episodes: [], devices: [], fittings: [], evaluations: [],
+    departments: [], episodes: [], devices: [], fittings: [], evaluations: [], services: [], registers: [],
     packed: {} // { 'YYYY-MM-DD': { materialId: true } }
   };
 
@@ -1136,6 +1136,70 @@
     s.users = s.users.filter(function (u) { return u.id !== 'u_stu2'; });
     s.leave.forEach(function (l) { if (l.id === 'lv_tom') { l.status = 'approved'; l.answeredBy = 'u_sltsup'; } });
     s.leave.forEach(function (l) { if (l.id === 'lv_tom') l.note = 'Approved by Dr. Anita Desai'; });
+
+    // Fees per department (rupees), and eight months of past sessions so the reports have something to show.
+    const fee = function (deptId, list) { list.forEach(function (x, i) { s.services.push({ id: 'svc_' + deptId.slice(4) + '_' + i, deptId: deptId, name: x[0], minutes: x[1], price: x[2], active: true }); }); };
+    fee('dep_dx', [['Speech & language assessment', 60, 2500], ['Re-assessment', 45, 1800]]);
+    fee('dep_slt', [['Therapy session', 45, 1200], ['Short therapy session', 30, 900]]);
+    fee('dep_aud', [['Hearing test (PTA)', 30, 800], ['Tympanometry', 15, 400], ['OAE screen', 15, 500], ['ABR', 90, 3500], ['Hearing aid fitting', 60, 2500], ['Implant mapping', 60, 3000]]);
+    fee('dep_avt', [['AVT session', 60, 1500]]);
+    fee('dep_ot', [['OT session', 45, 1200], ['Sensory assessment', 60, 2000]]);
+    fee('dep_pt', [['Physio session', 45, 1000], ['Physio assessment', 60, 1500]]);
+    fee('dep_bt', [['Behaviour session', 60, 1400], ['Functional behaviour assessment', 90, 3000]]);
+    fee('dep_paed', [['Consultation', 20, 800]]);
+    fee('dep_neuro', [['Consultation', 20, 1200]]);
+    fee('dep_ent', [['Consultation', 20, 1000]]);
+    let seedN = 7;
+    const rnd = function () { seedN = (seedN * 9301 + 49297) % 233280; return seedN / 233280; };
+    const history = [
+      ['dep_slt', ['p_ava', 'p_isla', 'p_leo', 'p_maya', 'p_rob', 'p_noah'], 'u_ther', 22], ['dep_dx', ['p_grace', 'p_ethan', 'p_rob'], 'u_diag', 6],
+      ['dep_aud', ['p_kavya', 'p_arjun'], 'u_aud', 10], ['dep_avt', ['p_kavya', 'p_arjun'], 'u_avt', 12], ['dep_ot', ['p_zara'], 'u_ot', 6], ['dep_bt', ['p_zara'], 'u_bt', 7],
+      ['dep_pt', ['p_suresh'], 'u_pt', 3], ['dep_paed', ['p_dev'], 'u_paed', 3], ['dep_neuro', ['p_suresh'], 'u_neuro', 3], ['dep_ent', ['p_ananya'], 'u_ent', 2]
+    ];
+    let hn = 0;
+    for (let back = 7; back >= 0; back--) {
+      const monthStart = L.periodRange('month', L.addDays(t.slice(0, 8) + '01', -back * 30 + 3)).start;
+      history.forEach(function (h) {
+        const svcs = s.services.filter(function (x) { return x.deptId === h[0]; });
+        const n = Math.max(1, Math.round(h[3] * (0.7 + rnd() * 0.6) * (back === 0 ? Number(t.slice(8, 10)) / 31 : 1)));
+        for (let i = 0; i < n; i++) {
+          const date = L.addDays(monthStart, Math.floor(rnd() * 27));
+          if (date >= t) continue;
+          const sv = svcs[Math.floor(rnd() * svcs.length)];
+          const r = rnd();
+          const status = r < 0.88 ? 'attended' : r < 0.95 ? 'missed' : 'cancelled';
+          const payR = rnd();
+          s.appointments.push({ id: 'h_' + (hn++), patientId: h[1][Math.floor(rnd() * h[1].length)], date: date, time: ['09:00', '10:00', '11:30', '14:00', '15:30'][Math.floor(rnd() * 5)], duration: sv.minutes || 45,
+            room: '', goalIds: [], extraMaterialIds: [], status: status, notes: '', reschedules: [], observers: [], clinicianId: h[0] === 'dep_slt' ? undefined : h[2], deptId: h[0] === 'dep_slt' ? undefined : h[0],
+            payment: status === 'attended' ? { serviceId: sv.id, service: sv.name, amount: sv.price, status: payR < 0.8 ? 'paid' : payR < 0.92 ? 'insurance' : 'due', method: payR < 0.8 ? ['Cash', 'UPI', 'Card'][Math.floor(rnd() * 3)] : payR < 0.92 ? 'Insurance' : '', at: date + 'T12:00:00.000Z', by: 'u_desk', deptId: h[0] } : undefined });
+        }
+      });
+    }
+
+    // Registers: past ones approved, one weekly waiting for its supervisor, and the departments' monthly registers to the director.
+    const regs = function (scope, who, deptId, period, start, status, remarks, reviewer) {
+      const range = L.periodRange(period, start);
+      const data = L.registerCounts(s, scope === 'dept' ? { deptId: deptId, start: range.start, end: range.end } : { userId: who, start: range.start, end: range.end });
+      const at = L.addDays(range.end, 1) + 'T17:30:00.000Z';
+      const hist = [{ at: at, by: scope === 'dept' ? L.headsOf(s, deptId)[0] : who, action: 'submitted' }];
+      if (status === 'approved') hist.push({ at: L.addDays(range.end, 2) + 'T10:00:00.000Z', by: reviewer, action: scope === 'dept' ? 'acknowledged' : 'approved' });
+      if (status === 'returned') hist.push({ at: L.addDays(range.end, 2) + 'T10:00:00.000Z', by: reviewer, action: 'sent back', note: 'Please add why so many sessions were cancelled.' });
+      s.registers.push({ id: 'reg_' + s.registers.length, scope: scope, userId: scope === 'dept' ? '' : who, deptId: deptId, period: period, start: range.start, end: range.end, status: status,
+        remarks: remarks, counts: data.counts, patients: scope === 'dept' ? [] : data.patients, submittedAt: at, history: hist });
+    };
+    const lastMonth = L.periodRange('month', L.addDays(t.slice(0, 8) + '01', -1)).start;
+    const lastWeek = L.periodRange('week', L.addDays(t, -7)).start;
+    [['u_aud', 'dep_aud', 'u_audhead'], ['u_avt', 'dep_avt', 'u_avtsup'], ['u_ot', 'dep_ot', 'u_otsup'], ['u_ther', 'dep_slt', 'u_sltsup'], ['u_bt', 'dep_bt', 'u_btsup']].forEach(function (x) {
+      regs('person', x[0], x[1], 'month', lastMonth, 'approved', 'All sessions held; no concerns.', x[2]);
+      regs('person', x[0], x[1], 'week', lastWeek, x[0] === 'u_aud' ? 'submitted' : 'approved', x[0] === 'u_aud' ? 'One fitting moved to next week (parts delayed).' : '', x[2]);
+    });
+    history.forEach(function (h, i) {
+      for (let back = 7; back >= 1; back--) {
+        const start = L.periodRange('month', L.addDays(t.slice(0, 8) + '01', -back * 30 + 3)).start;
+        const status = back > 1 ? 'approved' : i === 1 ? 'returned' : i % 3 === 0 ? 'submitted' : 'approved';
+        regs('dept', '', h[0], 'month', start, status, back === 1 ? 'Steady month. Waiting list under control.' : '', 'u_sup');
+      }
+    });
 
     msg('u_audhead', 'u_desk', 0, 'New patient from the front desk – ' + s.patients.find(function (p) { return p.id === 'p_ishaan'; }).caseCode, 'Audiology · Routine · Failed school hearing screen', '#/dept?dept=dep_aud&tab=allot', 'referral', { patientId: 'p_ishaan' });
   }
