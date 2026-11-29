@@ -694,6 +694,16 @@
     return !!viewer && leaveApprovers(state, who).indexOf(viewer.id) >= 0;
   }
 
+  /*
+   * Accounts: the director manages anyone; a department supervisor manages the clinicians and students of their own
+   * department (not supervisors, the front desk or other departments).
+   */
+  function canManageAccount(manager, target) {
+    if (!manager || !target) return false;
+    if (isOrgLead(manager)) return true;
+    return isDeptHead(manager) && target.deptId === manager.deptId && ['therapist', 'student', 'diagnostician'].indexOf(target.role) >= 0;
+  }
+
   /* Materials belong to a department. The director sees them all; nobody lends between departments. */
   function canSeeMaterial(user, m) {
     if (!user || !m) return false;
@@ -1173,7 +1183,7 @@
     EPISODE_SOURCE: EPISODE_SOURCE, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
     admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
-    canSeeMaterial: canSeeMaterial, sameDepartment: sameDepartment,
+    canSeeMaterial: canSeeMaterial, canManageAccount: canManageAccount, sameDepartment: sameDepartment,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
     hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
     deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,

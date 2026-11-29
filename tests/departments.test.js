@@ -94,7 +94,7 @@ test('a department head sees only patients their department holds or was asked t
   s.episodes.find((e) => e.id === 'ep_a').status = 'declined';
   assert.deepStrictEqual(Object.keys(Sync.visiblePatients(head, s)), []);
   // A department head is not the organisation lead: accounts and departments stay with the lead.
-  assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_x', v: { id: 'u_x' } }, s), /supervisor/);
+  assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_x', v: { id: 'u_x' } }, s), /own department|supervisor/);
   assert.strictEqual(Sync.checkWrite(s.users[0], { c: 'departments', id: 'd9', v: { id: 'd9' } }, s), '');
 });
 
@@ -296,4 +296,18 @@ test('leave is approved by the supervisor before cover; nobody approves their ow
   s.leave.push({ id: 'l2', userId: 'u_audhead', from: '2026-12-02', to: '2026-12-02', status: 'approved', apptIds: [] });
   assert.strictEqual(Sync.checkWrite(U('u_audhead'), { c: 'leave', id: 'l2', v: Object.assign({}, s.leave[1], { status: 'covered' }) }, s), '');
   assert.match(Sync.checkWrite(U('u_audhead'), { c: 'leave', id: 'l2', v: Object.assign({}, s.leave[1], { status: 'declined' }) }, s), /supervisor/);
+});
+
+test('supervisors manage their own department\'s clinicians and students; the director manages anyone', () => {
+  const s = clinic();
+  const U = (id) => s.users.find((u) => u.id === id);
+  const head = U('u_audhead');
+  assert.strictEqual(Sync.checkWrite(head, { c: 'users', id: 'u_new', v: { id: 'u_new', name: 'New audiologist', role: 'therapist', deptId: 'dep_aud' } }, s), '');
+  assert.strictEqual(Sync.checkWrite(head, { c: 'users', id: 'u_aud', del: true }, s), '');
+  assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_x', v: { id: 'u_x', role: 'therapist', deptId: 'dep_slt' } }, s), /own department/);
+  assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_y', v: { id: 'u_y', role: 'supervisor', deptId: 'dep_aud' } }, s), /own department/);
+  assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_ther', v: Object.assign({}, U('u_ther'), { name: 'x' }) }, s), /director/);
+  assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_aud', v: Object.assign({}, U('u_aud'), { deptId: 'dep_slt' }) }, s), /own department/, 'cannot move someone out');
+  assert.strictEqual(Sync.checkWrite(U('u_lead'), { c: 'users', id: 'u_z', v: { id: 'u_z', role: 'supervisor', deptId: 'dep_ot' } }, s), '');
+  assert.ok(L.canManageAccount(head, U('u_aud')) && !L.canManageAccount(head, U('u_lead')) && !L.canManageAccount(U('u_aud'), U('u_aud')));
 });

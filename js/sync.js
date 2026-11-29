@@ -200,8 +200,10 @@
       if (op.c === 'consents' && old && !op.del) return 'Consent records cannot be changed; record a new decision instead';
       if (op.c === 'consents' && op.del && !lead) return 'Only a supervisor can erase consent records';
       if (op.c === 'users') {
-        if (!lead) return 'Only a supervisor can change accounts';
         if (op.del && op.id === user.id) return 'You cannot delete your own account';
+        // Department supervisors manage their own clinicians and students; the director manages everyone.
+        if (old && !L.canManageAccount(user, old)) return 'Only the director or this department\u2019s supervisor can change this account';
+        if (!op.del && !L.canManageAccount(user, op.v)) return 'You can add clinicians and students to your own department only';
         return '';
       }
       // The director oversees departments but does not run them: answering referrals, allotting and reviewing are the

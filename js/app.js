@@ -875,7 +875,8 @@
   function navAllowed(key, u) {
     if (!NAV_ROLES[key] || NAV_ROLES[key].indexOf(u.role) < 0) return false;
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
-    if (key === 'people' || key === 'overview') return L.isOrgLead(u);
+    if (key === 'overview') return L.isOrgLead(u);
+    if (key === 'people') return L.isOrgLead(u) || L.isDeptHead(u);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
     if (['diagnostics', 'cases'].indexOf(key) >= 0 && u.role !== 'student' && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
     return true;
@@ -1651,7 +1652,7 @@
       S.mirrorSpeech(p);
       S.save(); render();
     },
-    'remove-user': function (el) { S.remove('users', el.dataset.id); render(); },
+    'remove-user': function (el) { if (!L.canManageAccount(me(), S.user(el.dataset.id))) { toast('Only the director or their supervisor can remove this account.'); return; } S.remove('users', el.dataset.id); render(); },
     'copy-audit': function () {
       if (me().role !== 'supervisor') return;
       copyText(S.state.audit.map(function (e) { return [e.at, e.user, e.action, e.target, e.detail].join('\t'); }).join('\n'));
@@ -2245,18 +2246,26 @@
         '<span class="small muted">Share these in person or through your organisation\'s secure channel. They must choose a new password when they first sign in. This is shown only once.</span></div>';
       lastInvite = null;
     }
-    html += '<ul class="list flat">' + st.users.map(function (x) {
-      const n = st.patients.filter(function (p) { return p.assignedTo === x.id; }).length;
+    const lead = L.isOrgLead(u), d = S.dept(u.deptId);
+    // The director sees everyone; a supervisor sees and manages their own department.
+    const people = st.users.filter(function (x) { return lead || x.deptId === u.deptId; });
+    html += '<ul class="list flat">' + people.map(function (x) {
+      const n = st.patients.filter(function (p) { return p.assignedTo === x.id; }).length + st.episodes.filter(function (e) { return e.assignedTo === x.id && e.status === 'active'; }).length;
+      const may = x.id !== u.id && L.canManageAccount(u, x);
       return '<li><div class="row"><div><strong>' + esc(x.name) + '</strong><div class="muted small">' + esc(title(x)) + ' · ' + esc(x.deptId ? deptName(x.deptId) : x.role === 'supervisor' ? 'Whole organisation' : 'No department') + (x.year ? ' · ' + esc(x.year) : '') + (x.email ? ' · ' + esc(x.email) : '') + ' · ' + n + ' cases' +
         (x.mustChange ? ' · <span class="badge badge-warn">Invited</span>' : '') + '</div></div><div class="head-actions">' +
-        (x.role !== 'admin' ? '<button class="btn btn-sm btn-ghost" data-action="user-dept" data-id="' + x.id + '">Department</button>' : '') +
-        (x.id !== u.id ? '<button class="btn btn-sm btn-ghost" data-action="reset-pw" data-id="' + x.id + '">Reset password</button>' : '') +
-        (x.id !== u.id && !n ? '<button class="btn btn-sm btn-ghost" data-action="remove-user" data-id="' + x.id + '">Remove</button>' : '') + '</div></div></li>';
-    }).join('') + '</ul><form id="user-form" class="add-user"><h3>Invite someone</h3><div class="grid-4"><label>Name<input name="name" required></label>' +
+        (lead && x.role !== 'admin' ? '<button class="btn btn-sm btn-ghost" data-action="user-dept" data-id="' + x.id + '">Department</button>' : '') +
+        (may ? '<button class="btn btn-sm btn-ghost" data-action="reset-pw" data-id="' + x.id + '">Reset password</button>' : '') +
+        (may && !n ? '<button class="btn btn-sm btn-ghost" data-action="remove-user" data-id="' + x.id + '">Remove</button>' : '') + '</div></div></li>';
+    }).join('') + '</ul>';
+    const roles = lead ? Object.keys(L.ROLES) : [d && d.discipline === 'slp-dx' ? 'diagnostician' : 'therapist'].concat(d && d.discipline === 'medical' ? [] : ['student']);
+    const roleLabel = function (k) { return lead ? L.ROLES[k].label : title({ role: k, deptId: u.deptId }); };
+    html += '<form id="user-form" class="add-user"><h3>' + (lead ? 'Add someone' : 'Add someone to ' + esc(d ? d.name : 'your department')) + '</h3><div class="grid-4"><label>Name<input name="name" required></label>' +
       '<label>Email<input type="email" name="email" required></label>' +
-      '<label>Role<select name="role">' + Object.keys(L.ROLES).map(function (k) { return opt(k, L.ROLES[k].label, k === 'student'); }).join('') + '</select></label>' +
+      '<label>Role<select name="role">' + roles.map(function (k) { return opt(k, roleLabel(k), k === roles[0]); }).join('') + '</select></label>' +
       '<label>Year / group<input name="year" placeholder="Students, e.g. Year 3"></label></div>' +
-      '<label>Department<select name="dept">' + opt('', 'None / whole organisation') + S.departments().map(function (d) { return opt(d.id, d.name); }).join('') + '</select></label><div class="actions"><button class="btn" type="submit">Create account</button></div></form></section>';
+      (lead ? '<label>Department<select name="dept">' + opt('', 'None / whole organisation') + S.departments().map(function (x) { return opt(x.id, x.name); }).join('') + '</select></label>' : '<input type="hidden" name="dept" value="' + esc(u.deptId) + '">') +
+      '<div class="actions"><button class="btn" type="submit">Create account</button></div></form></section>';
     return html;
   }
 
@@ -3654,7 +3663,7 @@
   function navFor(u) {
     if (u.role === 'admin') return [['intake', 'Today'], ['appointments', 'Appointments'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
     if (L.isOrgLead(u)) return [['overview', 'Overview'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Intake'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
-    if (u.role === 'supervisor') return [['dept', 'My department'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['materials', 'Materials'], ['reports', 'Reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
+    if (u.role === 'supervisor') return [['dept', 'My department'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
   }
@@ -4071,9 +4080,11 @@
 
   /* Director: departments and the people in them. */
   function viewPeople() {
-    if (!L.isOrgLead(me())) return noAccess();
-    return '<header class="page-head"><div><p class="eyebrow">Organisation</p><h1>People</h1><p class="muted">Departments, their supervisors, clinicians and students, and sign-in</p></div></header>' +
+    const u = me();
+    if (L.isOrgLead(u)) return '<header class="page-head"><div><p class="eyebrow">Organisation</p><h1>People</h1><p class="muted">Departments, their supervisors, clinicians and students, and sign-in</p></div></header>' +
       departmentsSection() + peopleSection();
+    if (!L.isDeptHead(u)) return noAccess();
+    return '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(u.deptId)) + '</p><h1>People</h1><p class="muted">Clinicians and students in your department, and their sign-in</p></div></header>' + peopleSection();
   }
 
   Object.assign(ACTIONS, {

@@ -400,7 +400,7 @@ function createServer(opts) {
       const body = await readBody(req);
       const target = userById(body.userId);
       if (!target) return json(res, 404, { error: 'No such account' });
-      if (target.id !== me.id && me.role !== 'supervisor') return json(res, 403, { error: 'Only a supervisor can reset someone else\'s password' });
+      if (target.id !== me.id && !L.canManageAccount(me, target)) return json(res, 403, { error: 'Only the director or the person\'s department supervisor can reset their password' });
       if (String(body.password || '').length < 8) return json(res, 400, { error: 'Use at least 8 characters.' });
       Object.assign(target, hashPassword(body.password), { mustChange: target.id === me.id ? false : !!body.mustChange });
       if (target.id !== me.id) endSessionsOf(target.id);
