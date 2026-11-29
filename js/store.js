@@ -49,6 +49,7 @@
   };
 
   let locked = false;
+  let demoRefreshed = false; // set when an outdated saved demo was replaced
   let cryptoKey = null, cryptoSalt = null;
   let keyring = {}; // { patientId: base64 AES-256 key }
   let writing = Promise.resolve();
@@ -82,7 +83,12 @@
     try {
       if (localStorage.getItem(ENC_KEY)) { locked = true; return blank(); }
       const raw = localStorage.getItem(KEY);
-      if (raw) return migrate(Object.assign(blank(), JSON.parse(raw)));
+      if (raw) {
+        const saved = JSON.parse(raw);
+        // A demo saved by an older version of TJS is rebuilt, so it shows everything the app can do now.
+        if (WORKSPACE === 'demo' && saved.seeded && (saved.seedVersion || 0) < L.DEMO_VERSION) { demoRefreshed = true; return migrate(seed()); }
+        return migrate(Object.assign(blank(), saved));
+      }
     } catch (e) { /* storage blocked or corrupt */ }
     // The demo starts full; the clinic starts empty and asks for its first supervisor.
     return WORKSPACE === 'demo' ? migrate(seed()) : migrate(blank());
@@ -1138,6 +1144,7 @@
     const t = L.todayISO();
     const s = blank();
     s.seeded = true;
+    s.seedVersion = L.DEMO_VERSION;
     s.settings = Object.assign({}, EMPTY.settings, { therapistName: 'Dr. Priya Nair', currentUserId: '' });
 
     const person = function (id, name, role, email, extra) { s.users.push(Object.assign({ id: id, name: name, role: role, email: email }, DEMO_PW, extra)); };
@@ -1520,6 +1527,7 @@
     importBackup: function (text, password) { return Promise.resolve().then(function () { return importBackup(text, password); }); },
     openBackup: openBackup,
     workspace: function () { return REMOTE ? (serverInfo.demo ? 'demo' : 'clinic') : WORKSPACE; },
+    demoRefreshed: function () { const r = demoRefreshed; demoRefreshed = false; return r; },
     isDemo: function () { return REMOTE ? !!serverInfo.demo : WORKSPACE === 'demo'; },
     chooseWorkspace: function (ws) {
       try { localStorage.setItem(WS_KEY, ws); sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }

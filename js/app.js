@@ -4759,6 +4759,7 @@
     }
     const cur = S.currentUser();
     document.body.classList.toggle('demo-mode', S.isDemo());
+    if (S.demoRefreshed && S.demoRefreshed()) setTimeout(function () { toast('The demo was updated: it now has every department, a front desk and new staff.'); }, 300);
     if (!S.isServer() && !S.workspace()) { document.body.classList.add('locked'); bar.innerHTML = ''; view.innerHTML = welcomeScreen(); return; }
     if (!S.isServer() && !S.state.users.length) { document.body.classList.add('locked'); bar.innerHTML = ''; view.innerHTML = setupScreen(); const f = view.querySelector('input'); if (f) f.focus(); return; }
     if (!cur && S.isServer() && (S.syncStatus() === 'connecting' || S.syncStatus() === 'unreachable')) {

@@ -1286,6 +1286,9 @@
     return lines.join('\n');
   }
 
+  // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
+  const DEMO_VERSION = 4;
+
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
     formatDate: formatDate, formatTime: formatTime, accuracy: accuracy, age: age,
@@ -1306,7 +1309,7 @@
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
-    COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields,
+    COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
     weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink,
     MEETING_APPS: MEETING_APPS, meetingLink: meetingLink, icsCalendar: icsCalendar, calendarLinks: calendarLinks,
