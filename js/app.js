@@ -862,6 +862,8 @@
 
   const NAV_ROLES = {
     overview: ['supervisor'],
+    registers: ['supervisor', 'therapist', 'student', 'diagnostician'],
+    figures: ['supervisor'],
     intake: ['admin', 'supervisor'],
     appointments: ['admin', 'supervisor'],
     people: ['supervisor'],
@@ -884,7 +886,7 @@
   function navAllowed(key, u) {
     if (!NAV_ROLES[key] || NAV_ROLES[key].indexOf(u.role) < 0) return false;
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
-    if (key === 'overview') return L.isOrgLead(u);
+    if (key === 'overview' || key === 'figures') return L.isOrgLead(u);
     if (key === 'people') return L.isOrgLead(u) || L.isDeptHead(u);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
     if (['diagnostics', 'cases'].indexOf(key) >= 0 && u.role !== 'student' && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
@@ -963,6 +965,16 @@
         { label: 'Referrals in', n: inc, href: '#/dept?tab=in', alert: inc > 0 },
         { label: 'To allot', n: wait, href: '#/dept?tab=allot', alert: wait > 0 },
         { label: 'Needs cover', n: st.appointments.filter(function (a) { return a.coverNeeded && a.date >= L.todayISO(); }).length, href: '#/leave' }
+      ];
+    }
+    if (L.isOrgLead(u)) {
+      const regs = st.registers.filter(function (r) { return r.scope === 'dept' && r.status === 'submitted'; }).length;
+      const lv = st.leave.filter(function (l) { return l.status === 'requested' && L.handlesLeaveOf(st, u, l.userId); }).length;
+      const reqs = st.referrals.filter(function (r) { return r.toDeptId && r.status === 'pending'; }).length;
+      return [
+        { label: 'Registers to acknowledge', n: regs, href: '#/figures', alert: regs > 0 },
+        { label: 'Supervisors\u2019 leave', n: lv, href: '#/leave', alert: lv > 0 },
+        { label: 'Requests waiting in departments', n: reqs, href: '#/overview' }
       ];
     }
     if (u.role === 'supervisor') {
@@ -1592,6 +1604,7 @@
       '<button class="btn" data-action="copy-record">Copy full record</button>' +
       (isLead ? '<button class="btn btn-danger" data-action="erase-selected">Erase record</button>' : '') + '</div></section>';
 
+    html += servicesSection();
     if (isLead) html += '<section class="card"><h2>Departments and people</h2><p class="small">Departments, accounts and passwords are on the <a href="#/people">People</a> page.</p></section>';
 
     // The access log is for supervisors only (on the clinic server it is never even sent to anyone else).
@@ -2405,6 +2418,7 @@
       render();
     }
     if (t.id === 'dept-switch') { go(deptHash(t.value, 'in')); return; }
+    if (t.id === 'currency-pick') { S.state.settings.currency = t.value; S.save(); S.audit('Changed currency', null, t.value); render(); return; }
     if (t.id === 'appt-dept') { const r0 = parseHash(); go('#/appointments?date=' + (r0.params.date || L.todayISO()) + (t.value ? '&dept=' + t.value : '')); return; }
     if (t.name === 'region' && t.closest('#settings-form')) document.getElementById('org-duties').innerHTML = orgDuties(t.value);
     if (t.closest('#leave-form') && (t.name === 'from' || t.name === 'to')) {
@@ -3700,10 +3714,10 @@
    */
   function navFor(u) {
     if (u.role === 'admin') return [['intake', 'Today'], ['appointments', 'Appointments'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
-    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Intake'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
-    if (u.role === 'supervisor') return [['dept', 'My department'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
-    if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
-    return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
+    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Intake'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
+    if (u.role === 'supervisor') return [['dept', 'My department'], ['registers', 'Registers'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Family reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
+    if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['registers', 'Registers'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
+    return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['registers', 'Registers'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Family reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
   }
   function epBadge(e) {
     const cls = { referred: 'badge-warn', desk: 'badge-warn', waiting: 'badge-warn', active: 'badge-info', discharged: 'badge-muted', declined: 'badge-muted' }[e.status] || '';
@@ -4079,7 +4093,7 @@
     return '<tr' + (a.checkedInAt ? ' class="done"' : '') + '><td class="nowrap"><strong>' + esc(L.formatTime(a.time)) + '</strong><div class="muted small">' + esc(a.duration) + ' min' + (a.room ? ' · ' + esc(a.room) : '') + '</div></td>' +
       '<td>' + patientCell(a.patientId) + '</td><td>' + esc(deptName(apptDeptId(a))) + '<div class="muted small">' + esc(userName(who)) + '</div></td>' +
       '<td class="nowrap">' + (a.status === 'cancelled' ? '<span class="badge badge-muted">Cancelled</span>'
-        : a.checkedInAt ? '<span class="badge badge-good">Arrived ' + esc(L.formatTime(a.checkedInTime || '')) + '</span> <button class="btn btn-sm btn-ghost" data-action="check-in" data-id="' + a.id + '">Undo</button>'
+        : a.checkedInAt ? '<span class="badge badge-good">Arrived ' + esc(L.formatTime(a.checkedInTime || '')) + '</span> ' + payBadge(a) + ' <button class="btn btn-sm btn-ghost" data-action="pay" data-id="' + a.id + '">Payment</button> <button class="btn btn-sm btn-ghost" data-action="check-in" data-id="' + a.id + '">Undo</button>'
           : '<button class="btn btn-sm btn-primary" data-action="check-in" data-id="' + a.id + '">Check in</button>') + '</td></tr>';
   }
   function arrivalsTable(list) {
@@ -4118,6 +4132,9 @@
       '<section class="card"><h2>Waiting for a department</h2>' + (counts.length ? '<ul class="feed">' + counts.map(function (c) {
         return '<li><strong>' + esc(c.d.name) + '</strong><div class="muted small">' + (c.referred ? c.referred + ' referred, not yet accepted' : '') + (c.referred && c.waiting ? ' · ' : '') + (c.waiting ? c.waiting + ' waiting for a clinician' : '') + '</div></li>';
       }).join('') + '</ul>' : '<p class="muted small">Every patient is with a clinician.</p>') + '</section>' +
+      (paymentsDue().length ? '<section class="card"><h2>Payments due (' + paymentsDue().length + ')</h2><ul class="feed">' + paymentsDue().slice(0, 8).map(function (a) {
+        return '<li><strong>' + esc(pseud(S.patient(a.patientId))) + '</strong> · ' + esc(money(a.payment.amount)) + ' <span class="muted small">' + esc(deptName(apptDeptId(a))) + ' · ' + esc(L.formatDate(a.date, { day: 'numeric', month: 'short' })) + '</span> <button class="btn btn-sm btn-ghost" data-action="pay" data-id="' + a.id + '">Record payment</button></li>';
+      }).join('') + '</ul></section>' : '') +
       '<section class="card"><h2>Consent to record</h2>' + (noConsent.length ? '<ul class="feed">' + noConsent.slice(0, 8).map(function (p) {
         return '<li><a href="#/consent/' + p.id + '?next=' + encodeURIComponent('#/intake') + '">' + esc(nm(p)) + '</a> <span class="muted small">' + esc(p.caseCode) + '</span></li>';
       }).join('') + '</ul>' : '<p class="muted small">Everyone has consent on record.</p>') + '</section></div></div>';
@@ -4187,8 +4204,21 @@
 
   Object.assign(ACTIONS, {
     'book-appt': function (el) { bookForm(el.dataset.date); },
+    'pay': function (el) { paymentForm(S.appointment(el.dataset.id), false); },
+    'edit-service': function (el) {
+      const x = el.dataset.id ? S.state.services.find(function (v) { return v.id === el.dataset.id; }) : { deptId: el.dataset.dept, active: true, minutes: 45, price: '' };
+      openModal((el.dataset.id ? 'Edit service – ' : 'Add service – ') + deptName(x.deptId),
+        '<label>Service<input name="name" required value="' + esc(x.name) + '" placeholder="e.g. Hearing test, Therapy session 45 min"></label>' +
+        '<div class="grid-2"><label>Minutes<input type="number" min="0" step="5" name="minutes" value="' + esc(x.minutes) + '"></label><label>Fee (' + esc(L.currencyFor(S.state.settings)) + ')<input type="number" min="0" step="1" name="price" required value="' + esc(x.price) + '"></label></div>' +
+        '<label class="check"><input type="checkbox" name="active"' + (x.active !== false ? ' checked' : '') + '> Offered</label>',
+        function (fd) {
+          S.upsert('services', Object.assign({}, x, { id: x.id || L.uid('svc'), name: fd.get('name').trim(), minutes: Number(fd.get('minutes')) || 0, price: Number(fd.get('price')) || 0, active: !!fd.get('active') }));
+          S.audit('Set fee', null, deptName(x.deptId) + ': ' + fd.get('name'));
+        });
+    },
     'check-in': function (el) {
       const a = S.appointment(el.dataset.id);
+      if (!a.checkedInAt && !el.dataset.skipPay) { paymentForm(a, true); return; }
       if (a.checkedInAt) { a.checkedInAt = ''; a.checkedInTime = ''; }
       else {
         const now = new Date();
@@ -4745,6 +4775,262 @@
     return html + '</div></div>';
   }
 
+  /* ---------- fees and payments ---------- */
+
+  function money(n) { return L.formatMoney(n, L.currencyFor(S.state.settings)); }
+  function servicesOf(deptId) { return S.state.services.filter(function (x) { return x.deptId === deptId && x.active !== false; }); }
+  function payBadge(a) {
+    const p = a.payment;
+    if (!p) return '<span class="badge badge-muted">No payment yet</span>';
+    const cls = { paid: 'badge-good', insurance: 'badge-info', waived: 'badge-muted', due: 'badge-warn' }[p.status] || '';
+    return '<span class="badge ' + cls + ' nocap">' + esc(L.PAY_STATUS[p.status] || p.status) + ' ' + esc(money(p.amount)) + '</span>';
+  }
+  /* Check in (optionally) and record what was charged and how it was paid. */
+  function paymentForm(a, checkIn) {
+    const dId = apptDeptId(a), svcs = servicesOf(dId), p = a.payment || {};
+    const pick = svcs.find(function (x) { return x.id === p.serviceId; }) || svcs.find(function (x) { return Number(x.minutes) === Number(a.duration); }) || svcs[0] || {};
+    const form = openModal((checkIn ? 'Check in – ' : 'Payment – ') + pseud(S.patient(a.patientId)),
+      '<p class="small muted">' + esc(deptName(dId)) + ' · ' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })) + ' ' + esc(L.formatTime(a.time)) + ' · ' + esc(userName(L.clinicianFor(a, S.patient(a.patientId)))) + '</p>' +
+      '<div class="grid-2"><label>Service<select name="service" id="pay-service">' + opt('', svcs.length ? 'Choose…' : 'No fees set for this department') + svcs.map(function (x) { return '<option value="' + x.id + '" data-price="' + esc(x.price) + '"' + (x.id === (p.serviceId || pick.id) ? ' selected' : '') + '>' + esc(x.name + ' – ' + money(x.price)) + '</option>'; }).join('') + '</select></label>' +
+      '<label>Amount<input type="number" min="0" step="1" name="amount" id="pay-amount" value="' + esc(p.amount != null ? p.amount : pick.price || '') + '"></label></div>' +
+      '<div class="grid-3"><label>Payment<select name="status">' + Object.keys(L.PAY_STATUS).map(function (k) { return opt(k, L.PAY_STATUS[k], k === (p.status || 'paid')); }).join('') + '</select></label>' +
+      '<label>Method<select name="method">' + opt('', '—') + L.PAY_METHODS.map(function (m) { return opt(m, m, m === p.method); }).join('') + '</select></label>' +
+      '<label>Receipt no.<input name="receipt" value="' + esc(p.receipt || '') + '"></label></div>' +
+      '<p class="small muted">Recorded for the department’s income report. Mark it <em>Due</em> to collect later.</p>',
+      function (fd) {
+        const svc = S.state.services.find(function (x) { return x.id === fd.get('service'); }) || {};
+        a.payment = { serviceId: svc.id || '', service: svc.name || '', amount: Number(fd.get('amount')) || 0, status: fd.get('status'), method: fd.get('method'), receipt: fd.get('receipt').trim(),
+          at: new Date().toISOString(), by: me().id, deptId: dId };
+        if (checkIn && !a.checkedInAt) {
+          const now = new Date();
+          a.checkedInAt = now.toISOString(); a.checkedInTime = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'); a.checkedInBy = me().id;
+          const who = L.clinicianFor(a, S.patient(a.patientId));
+          if (who && who !== me().id) S.send(who, { kind: 'note', patientId: a.patientId, link: '#/session/' + a.id, subject: 'Arrived – ' + pseud(S.patient(a.patientId)) + ', ' + L.formatTime(a.time), body: 'Checked in at the front desk.' });
+          S.audit('Checked in', a.patientId);
+        }
+        S.upsert('appointments', a);
+        S.audit('Recorded payment', a.patientId, (L.PAY_STATUS[a.payment.status] || '') + ' ' + money(a.payment.amount));
+        toast(checkIn ? 'Checked in · ' + (L.PAY_STATUS[a.payment.status] || '') + ' ' + money(a.payment.amount) : 'Payment saved');
+      });
+    form.querySelector('[type=submit]').textContent = checkIn ? 'Check in' : 'Save';
+  }
+  document.addEventListener('change', function (ev) {
+    if (ev.target.id !== 'pay-service') return;
+    const o = ev.target.selectedOptions[0];
+    if (o && o.dataset.price) document.getElementById('pay-amount').value = o.dataset.price;
+  });
+  function paymentsDue() {
+    return visibleAppts(S.state.appointments).filter(function (a) { return a.payment && a.payment.status === 'due'; }).sort(function (a, b) { return a.date.localeCompare(b.date); });
+  }
+
+  /* Settings → Services & fees: each department sets its own; the director sees and can set them all. */
+  function servicesSection() {
+    const u = me(), lead = L.isOrgLead(u);
+    if (!lead && !L.isDeptHead(u)) return '';
+    const depts = lead ? S.departments() : [S.dept(u.deptId)].filter(Boolean);
+    return '<section class="card" id="fees"><div class="card-head"><h2>Services &amp; fees</h2>' +
+      (lead ? '<label class="inline">Currency <select id="currency-pick">' + ['INR', 'GBP', 'EUR', 'SEK', 'USD'].map(function (c) { return opt(c, c, c === L.currencyFor(S.state.settings)); }).join('') + '</select></label>' : '') + '</div>' +
+      '<p class="small muted">What each department charges. The front desk picks a service at check-in, and the amounts make up the income reports.</p>' +
+      depts.map(function (d) {
+        const list = S.state.services.filter(function (x) { return x.deptId === d.id; });
+        return '<h3>' + esc(d.name) + '</h3><div class="table-wrap"><table class="tbl"><thead><tr><th>Service</th><th>Minutes</th><th>Fee</th><th></th></tr></thead><tbody>' +
+          (list.length ? list.map(function (x) {
+            return '<tr' + (x.active === false ? ' class="muted"' : '') + '><td>' + esc(x.name) + (x.active === false ? ' <span class="badge badge-muted">Not offered</span>' : '') + '</td><td>' + esc(x.minutes || '') + '</td><td>' + esc(money(x.price)) + '</td>' +
+              '<td><button class="btn btn-sm btn-ghost" data-action="edit-service" data-id="' + x.id + '">Edit</button></td></tr>';
+          }).join('') : '<tr><td colspan="4" class="muted">No services yet.</td></tr>') + '</tbody></table></div>' +
+          '<div class="actions wrap"><button class="btn btn-sm" data-action="edit-service" data-dept="' + d.id + '">+ Add service</button></div>';
+      }).join('') + '</section>';
+  }
+
+  /* ---------- registers: daily, weekly and monthly ---------- */
+
+  const PERIODS = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']];
+  const REG_STATUS = { draft: 'Draft', submitted: 'Submitted', approved: 'Approved', returned: 'Sent back' };
+  function regBadge(r) {
+    if (!r) return '<span class="badge badge-muted">Not started</span>';
+    const cls = { draft: '', submitted: 'badge-info', approved: 'badge-good', returned: 'badge-warn' }[r.status] || '';
+    return '<span class="badge ' + cls + '">' + esc(r.scope === 'dept' && r.status === 'approved' ? 'Acknowledged' : REG_STATUS[r.status] || r.status) + '</span>';
+  }
+  function findRegister(scope, who, period, start) {
+    return S.state.registers.find(function (r) { return r.scope === scope && r.period === period && r.start === start && (scope === 'dept' ? r.deptId === who : r.userId === who); });
+  }
+  function countsTable(c, withMoney) {
+    const cells = [['Sessions booked', c.booked], ['Attended', c.attended], ['Did not attend', c.missed], ['Cancelled', c.cancelled], ['Patients seen', c.patientsSeen], ['New patients', c.newPatients],
+      ['Discharged', c.discharged], ['Assessments', c.assessments], ['Hours', c.hours]];
+    if (withMoney) cells.push(['Collected', money(c.collected)], ['Insurance', money(c.insurance)], ['Due', money(c.due)]);
+    return '<div class="reg-counts">' + cells.map(function (x) { return '<div><span class="kpi-label">' + esc(x[0]) + '</span><strong>' + esc(x[1]) + '</strong></div>'; }).join('') + '</div>';
+  }
+  function patientRows(rows) {
+    if (!rows.length) return '<p class="small muted">No sessions in this period.</p>';
+    return '<div class="table-wrap"><table class="tbl"><thead><tr><th>Patient</th><th>Booked</th><th>Attended</th><th>Did not attend</th></tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr><td>' + esc(r.caseCode) + '</td><td>' + r.booked + '</td><td>' + r.attended + '</td><td>' + r.missed + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+  function regHistory(r) {
+    return (r && (r.history || []).length) ? '<ol class="timeline small">' + r.history.slice().reverse().map(function (h) {
+      return '<li><span class="muted">' + esc(fmtStamp(h.at)) + '</span> <strong>' + esc(userName(h.by)) + '</strong> ' + esc(h.action) + (h.note ? '<div>' + esc(h.note) + '</div>' : '') + '</li>';
+    }).join('') + '</ol>' : '';
+  }
+
+  function viewRegisters(params) {
+    const u = me();
+    if (u.role === 'admin') return noAccess();
+    if (L.isOrgLead(u)) return viewFigures(params);
+    const head = L.isDeptHead(u);
+    const tabsList = (head ? [['check', 'To check'], ['dept', 'Department monthly']] : []).concat(head ? [] : PERIODS).concat([['history', head ? 'Checked' : 'History']]);
+    const tab = tabsList.some(function (t) { return t[0] === params.tab; }) ? params.tab : tabsList[0][0];
+    const reviewers = L.leaveApprovers(S.state, u).map(userName).join(', ') || 'your supervisor';
+    let html = '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(u.deptId)) + '</p><h1>Registers</h1><p class="muted">' +
+      (head ? 'Check your team’s registers, then send the department’s monthly register to the director' : 'Daily, weekly and monthly registers, filled in from your sessions. Add remarks and submit them to ' + esc(reviewers) + '.') + '</p></div></header>' +
+      tabs('#/registers', tab, tabsList);
+    if (tab === 'check') {
+      const list = S.state.registers.filter(function (r) { return r.scope === 'person' && r.status === 'submitted' && L.registerReviewers(S.state, r).indexOf(u.id) >= 0; }).sort(function (a, b) { return a.start.localeCompare(b.start); });
+      if (!list.length) return html + '<div class="empty"><p>No registers waiting to be checked.</p></div>';
+      return html + '<ul class="list">' + list.map(function (r) {
+        return '<li><a class="row" href="#/register/' + r.id + '"><div><strong>' + esc(userName(r.userId)) + '</strong> · ' + esc(PERIODS.find(function (p) { return p[0] === r.period; })[1]) + ' · ' + esc(L.periodLabel(r.period, r.start)) +
+          '<div class="muted small">' + esc((r.counts || {}).attended || 0) + ' attended · ' + esc((r.counts || {}).patientsSeen || 0) + ' patients' + (r.remarks ? ' · “' + esc(r.remarks.slice(0, 60)) + '”' : '') + '</div></div><span class="btn btn-sm btn-primary">Check</span></a></li>';
+      }).join('') + '</ul>';
+    }
+    if (tab === 'history') {
+      const list = S.state.registers.filter(function (r) { return head ? (r.scope === 'dept' ? r.deptId === u.deptId : L.registerReviewers(S.state, r).indexOf(u.id) >= 0 && r.status !== 'draft') : r.userId === u.id; })
+        .sort(function (a, b) { return b.start.localeCompare(a.start); });
+      if (!list.length) return html + '<div class="empty"><p>No registers yet.</p></div>';
+      return html + '<div class="table-wrap"><table class="tbl"><thead><tr><th>Register</th><th>Period</th>' + (head ? '<th>Who</th>' : '') + '<th>Status</th><th></th></tr></thead><tbody>' + list.map(function (r) {
+        return '<tr><td>' + (r.scope === 'dept' ? 'Department monthly' : esc(PERIODS.find(function (p) { return p[0] === r.period; })[1])) + '</td><td>' + esc(L.periodLabel(r.period, r.start)) + '</td>' + (head ? '<td>' + esc(r.scope === 'dept' ? deptName(r.deptId) : userName(r.userId)) + '</td>' : '') +
+          '<td>' + regBadge(r) + '</td><td><a class="btn btn-sm btn-ghost" href="#/register/' + r.id + '">Open</a></td></tr>';
+      }).join('') + '</tbody></table></div>';
+    }
+    // A register to fill in: a person's daily/weekly/monthly, or the department's monthly.
+    const scope = tab === 'dept' ? 'dept' : 'person', period = tab === 'dept' ? 'month' : tab;
+    const range = L.periodRange(period, params.date || (period === 'day' ? L.todayISO() : L.todayISO()));
+    const reg = findRegister(scope, scope === 'dept' ? u.deptId : u.id, period, range.start);
+    const live = L.registerCounts(S.state, scope === 'dept' ? { deptId: u.deptId, start: range.start, end: range.end } : { userId: u.id, start: range.start, end: range.end });
+    const locked = reg && (reg.status === 'submitted' || reg.status === 'approved');
+    const shown = locked && reg.counts ? { counts: reg.counts, patients: reg.patients || [] } : live;
+    const prevDate = L.addDays(range.start, -1), nextDate = L.addDays(range.end, 1);
+    html += '<div class="date-nav"><a class="btn btn-ghost" href="#/registers?tab=' + tab + '&date=' + prevDate + '" aria-label="Previous">‹</a><strong>' + esc(L.periodLabel(period, range.start)) + '</strong>' +
+      (nextDate <= L.addDays(L.todayISO(), 1) ? '<a class="btn btn-ghost" href="#/registers?tab=' + tab + '&date=' + nextDate + '" aria-label="Next">›</a>' : '') + ' ' + regBadge(reg) + '</div>';
+    if (reg && reg.status === 'returned') { const last = (reg.history || []).filter(function (h) { return h.action === 'sent back'; }).slice(-1)[0]; html += '<div class="callout warn"><strong>Sent back by ' + esc(userName(last && last.by)) + '</strong><span>' + esc(last && last.note || '') + '</span></div>'; }
+    html += '<section class="card"><h2>' + (scope === 'dept' ? esc(deptName(u.deptId)) + ' – the month' : 'Your ' + esc(PERIODS.find(function (p) { return p[0] === period; })[1].toLowerCase()) + ' register') + '</h2>' +
+      '<p class="small muted">Filled in from sessions, assessments' + (scope === 'dept' ? ' and payments' : '') + ' in TJS' + (locked ? ', as submitted' : '') + '.</p>' + countsTable(shown.counts, scope === 'dept') + '</section>';
+    if (scope === 'dept') {
+      const team = S.state.users.filter(function (x) { return x.deptId === u.deptId && ['therapist', 'student', 'diagnostician'].indexOf(x.role) >= 0; });
+      html += '<section class="card"><h2>Team registers for the month</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Person</th><th>Monthly register</th></tr></thead><tbody>' + team.map(function (x) {
+        const r = findRegister('person', x.id, 'month', range.start);
+        return '<tr><td>' + esc(x.name) + ' <span class="muted small">' + esc(title(x)) + '</span></td><td>' + regBadge(r) + (r ? ' <a class="small" href="#/register/' + r.id + '">Open</a>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div></section>';
+    } else html += '<section class="card"><h2>Patients</h2>' + patientRows(shown.patients) + '</section>';
+    html += '<form id="register-form" class="card" data-scope="' + scope + '" data-period="' + period + '" data-start="' + range.start + '" data-end="' + range.end + '">' +
+      '<label>Remarks<textarea name="remarks" rows="3" placeholder="' + (scope === 'dept' ? 'Highlights, problems, staffing, equipment' : 'Anything your supervisor should know: cover, cancellations, concerns') + '"' + (locked ? ' disabled' : '') + '>' + esc(reg ? reg.remarks || '' : '') + '</textarea></label>' +
+      (locked ? '' : '<div class="actions wrap end"><button class="btn" name="intent" value="draft">Save draft</button><button class="btn btn-primary" name="intent" value="submit">Submit to ' + esc(scope === 'dept' ? 'the director' : reviewers) + '</button></div>') + '</form>' + regHistory(reg);
+    return html;
+  }
+  function submitRegister(form, intent) {
+    const u = me(), scope = form.dataset.scope, period = form.dataset.period, start = form.dataset.start, end = form.dataset.end;
+    let reg = findRegister(scope, scope === 'dept' ? u.deptId : u.id, period, start);
+    const data = L.registerCounts(S.state, scope === 'dept' ? { deptId: u.deptId, start: start, end: end } : { userId: u.id, start: start, end: end });
+    reg = Object.assign(reg || { id: L.uid('reg'), scope: scope, userId: scope === 'dept' ? '' : u.id, deptId: u.deptId, period: period, start: start, end: end, history: [] },
+      { remarks: form.querySelector('[name=remarks]').value.trim(), counts: data.counts, patients: scope === 'dept' ? [] : data.patients, updatedAt: new Date().toISOString() });
+    if (intent === 'submit') {
+      reg.status = 'submitted'; reg.submittedAt = new Date().toISOString(); reg.submittedBy = u.id;
+      reg.history = (reg.history || []).concat([{ at: reg.submittedAt, by: u.id, action: 'submitted' }]);
+      const to = L.registerReviewers(S.state, reg);
+      S.send(to, { kind: 'register', link: '#/register/' + reg.id, subject: (scope === 'dept' ? deptName(u.deptId) + ' monthly register' : PERIODS.find(function (p) { return p[0] === period; })[1] + ' register – ' + u.name) + ', ' + L.periodLabel(period, start), body: reg.remarks || 'Ready to check.' });
+    } else reg.status = reg.status === 'returned' ? 'returned' : 'draft';
+    S.upsert('registers', reg);
+    S.audit(intent === 'submit' ? 'Submitted register' : 'Saved register draft', null, L.periodLabel(period, start));
+    toast(intent === 'submit' ? 'Submitted' : 'Draft saved');
+    render();
+  }
+
+  /* One register, for the person who checks it (supervisor or director). */
+  function viewRegister(id) {
+    const r = S.state.registers.find(function (x) { return x.id === id; });
+    if (!r) return '<div class="empty"><p>Register not found.</p></div>';
+    const u = me();
+    const reviewer = L.registerReviewers(S.state, r).indexOf(u.id) >= 0, owner = r.scope === 'dept' ? L.isDeptHead(u) && u.deptId === r.deptId : r.userId === u.id;
+    if (!reviewer && !owner) return noAccess();
+    const name = r.scope === 'dept' ? deptName(r.deptId) + ' – department monthly' : userName(r.userId) + ' – ' + PERIODS.find(function (p) { return p[0] === r.period; })[1].toLowerCase();
+    let html = '<a class="back" href="' + (L.isOrgLead(u) ? '#/figures' : '#/registers') + '">‹ ' + (L.isOrgLead(u) ? 'Reports' : 'Registers') + '</a>' +
+      '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(r.deptId)) + '</p><h1>' + esc(L.periodLabel(r.period, r.start)) + '</h1><p class="muted">' + esc(name) + ' ' + regBadge(r) + '</p></div></header>' +
+      '<section class="card"><h2>Counts</h2>' + countsTable(r.counts || {}, r.scope === 'dept') + '</section>' +
+      (r.scope === 'dept' ? '' : '<section class="card"><h2>Patients</h2>' + patientRows(r.patients || []) + '</section>') +
+      '<section class="card"><h2>Remarks</h2><p class="pre">' + esc(r.remarks || '—') + '</p></section>';
+    if (reviewer && r.status === 'submitted') {
+      html += '<form id="register-review" data-id="' + r.id + '" class="card"><h2>Check</h2><label>Note (needed when sending back)<textarea name="note" rows="2"></textarea></label>' +
+        '<div class="actions wrap end"><button class="btn" name="intent" value="return">Send back</button><button class="btn btn-primary" name="intent" value="approve">' + (r.scope === 'dept' ? 'Acknowledge' : 'Approve') + '</button></div></form>';
+    }
+    return html + regHistory(r);
+  }
+  function reviewRegister(form, intent) {
+    const r = S.state.registers.find(function (x) { return x.id === form.dataset.id; });
+    const note = form.querySelector('[name=note]').value.trim();
+    if (intent === 'return' && !note) { toast('Say what needs changing.'); return; }
+    r.status = intent === 'approve' ? 'approved' : 'returned';
+    r.history = (r.history || []).concat([{ at: new Date().toISOString(), by: me().id, action: intent === 'approve' ? (r.scope === 'dept' ? 'acknowledged' : 'approved') : 'sent back', note: note }]);
+    S.upsert('registers', r);
+    S.send(r.scope === 'dept' ? L.headsOf(S.state, r.deptId) : [r.userId], { kind: 'register', link: '#/registers', subject: 'Register ' + (intent === 'approve' ? (r.scope === 'dept' ? 'acknowledged' : 'approved') : 'sent back') + ' – ' + L.periodLabel(r.period, r.start), body: note });
+    S.audit((intent === 'approve' ? 'Approved' : 'Sent back') + ' register', null, L.periodLabel(r.period, r.start));
+    toast(intent === 'approve' ? 'Done' : 'Sent back');
+    go(L.isOrgLead(me()) ? '#/figures' : '#/registers?tab=check');
+  }
+  document.addEventListener('submit', function (ev) {
+    if (ev.target.id === 'register-form') { ev.preventDefault(); submitRegister(ev.target, ev.submitter && ev.submitter.value); }
+    if (ev.target.id === 'register-review') { ev.preventDefault(); reviewRegister(ev.target, ev.submitter && ev.submitter.value); }
+  });
+
+  /* ---------- the director's reports: patients and income by department and month ---------- */
+
+  function viewFigures(params) {
+    const u = me();
+    if (!L.isOrgLead(u)) return noAccess();
+    const year = Number(params.year) || Number(L.todayISO().slice(0, 4));
+    const metric = ['income', 'newPatients', 'patientsSeen', 'attended'].indexOf(params.metric) >= 0 ? params.metric : 'income';
+    const rep = L.yearReport(S.state, year);
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const thisMonth = Number(L.todayISO().slice(5, 7)), current = year === Number(L.todayISO().slice(0, 4));
+    const fmt = function (v) { return metric === 'income' ? money(v) : String(v); };
+    const totIncome = rep.reduce(function (t, r) { return t + r.total.income; }, 0), totDue = rep.reduce(function (t, r) { return t + r.total.due; }, 0);
+    const totNew = rep.reduce(function (t, r) { return t + r.total.newPatients; }, 0), totSessions = rep.reduce(function (t, r) { return t + r.total.attended; }, 0);
+    const monthIncome = current ? rep.reduce(function (t, r) { return t + r.months[thisMonth - 1].income; }, 0) : 0;
+    const href = function (y, m) { return '#/figures?year=' + y + '&metric=' + m; };
+    let html = '<header class="page-head"><div><p class="eyebrow">Organisation</p><h1>Reports</h1><p class="muted">Patients and income by department, month by month</p></div>' +
+      '<div class="head-actions"><a class="btn btn-ghost" href="' + href(year - 1, metric) + '">‹ ' + (year - 1) + '</a><strong>' + year + '</strong>' + (year < Number(L.todayISO().slice(0, 4)) ? '<a class="btn btn-ghost" href="' + href(year + 1, metric) + '">' + (year + 1) + ' ›</a>' : '') + '</div></header>';
+    html += '<section class="kpi-grid">' +
+      '<div class="kpi"><span class="kpi-label">Income ' + year + '</span><span class="kpi-value">' + esc(money(totIncome)) + '</span><span class="kpi-sub">paid and insurance</span></div>' +
+      (current ? '<div class="kpi"><span class="kpi-label">This month</span><span class="kpi-value">' + esc(money(monthIncome)) + '</span><span class="kpi-sub">' + esc(MONTHS[thisMonth - 1]) + ' so far</span></div>' : '') +
+      '<div class="kpi' + (totDue ? ' alert' : '') + '"><span class="kpi-label">Still due</span><span class="kpi-value">' + esc(money(totDue)) + '</span><span class="kpi-sub">to collect</span></div>' +
+      '<div class="kpi"><span class="kpi-label">New patients</span><span class="kpi-value">' + totNew + '</span><span class="kpi-sub">in ' + year + '</span></div>' +
+      '<div class="kpi"><span class="kpi-label">Sessions held</span><span class="kpi-value">' + totSessions + '</span><span class="kpi-sub">attended</span></div></section>';
+    // Which department brings in most
+    const maxInc = Math.max.apply(null, rep.map(function (r) { return r.total.income; }).concat([1]));
+    html += '<section class="card"><h2>Income by department, ' + year + '</h2><ul class="bars">' + rep.map(function (r) {
+      return '<li><span class="bars-label">' + esc(r.dept.name) + '</span><span class="bar"><span style="width:' + Math.round(r.total.income / maxInc * 100) + '%"></span></span><span class="bars-value">' + esc(money(r.total.income)) + '</span></li>';
+    }).join('') + '</ul></section>';
+    // Register status: each department's monthly register
+    html += '<section class="card"><h2>Department monthly registers, ' + year + '</h2><div class="table-wrap"><table class="tbl reg-grid"><thead><tr><th>Department</th>' + MONTHS.map(function (m) { return '<th>' + m + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      rep.map(function (r) {
+        return '<tr><td>' + esc(r.dept.name) + '</td>' + MONTHS.map(function (m, i) {
+          const start = year + '-' + String(i + 1).padStart(2, '0') + '-01';
+          if (current && i + 1 > thisMonth) return '<td></td>';
+          const reg = findRegister('dept', r.dept.id, 'month', start);
+          const mark = !reg ? (current && i + 1 === thisMonth ? '<span class="muted">·</span>' : '<span class="reg-dot missing" title="Not submitted">–</span>')
+            : '<a class="reg-dot ' + reg.status + '" href="#/register/' + reg.id + '" title="' + esc(reg.status === 'approved' ? 'Acknowledged' : REG_STATUS[reg.status]) + '">' + (reg.status === 'approved' ? '✓' : reg.status === 'submitted' ? '●' : reg.status === 'returned' ? '↩' : '○') + '</a>';
+          return '<td>' + mark + '</td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div><p class="small muted">● waiting for you · ✓ acknowledged · ↩ sent back · – not submitted</p></section>';
+    // Month by month table
+    html += '<section class="card"><div class="card-head"><h2>Month by month</h2><nav class="seg">' + [['income', 'Income'], ['newPatients', 'New patients'], ['patientsSeen', 'Patients seen'], ['attended', 'Sessions']].map(function (m) {
+      return '<a class="seg-btn' + (m[0] === metric ? ' active' : '') + '" href="' + href(year, m[0]) + '">' + m[1] + '</a>';
+    }).join('') + '</nav></div><div class="table-wrap"><table class="tbl month-tbl"><thead><tr><th>Department</th>' + MONTHS.map(function (m) { return '<th>' + m + '</th>'; }).join('') + '<th>Year</th></tr></thead><tbody>' +
+      rep.map(function (r) {
+        const yearVal = metric === 'patientsSeen' ? '' : r.total[metric];
+        return '<tr><td>' + esc(r.dept.name) + '</td>' + r.months.map(function (m) { return '<td>' + (m[metric] ? esc(fmt(m[metric])) : '<span class="muted">–</span>') + '</td>'; }).join('') + '<td><strong>' + (yearVal === '' ? '' : esc(fmt(yearVal))) + '</strong></td></tr>';
+      }).join('') +
+      '<tr class="total"><td>All departments</td>' + MONTHS.map(function (m, i) { const v = rep.reduce(function (t, r) { return t + r.months[i][metric]; }, 0); return '<td>' + (v ? esc(fmt(v)) : '<span class="muted">–</span>') + '</td>'; }).join('') +
+      '<td><strong>' + (metric === 'patientsSeen' ? '' : esc(fmt(rep.reduce(function (t, r) { return t + r.total[metric]; }, 0)))) + '</strong></td></tr></tbody></table></div></section>';
+    return html;
+  }
+
   /* ---------- router ---------- */
 
   function render() {
@@ -4810,6 +5096,9 @@
     else if (section === 'intake') html = viewIntake(r.params);
     else if (section === 'overview') html = viewOverview();
     else if (section === 'appointments') html = viewAppointments(r.params);
+    else if (section === 'registers') html = viewRegisters(r.params);
+    else if (section === 'register') html = viewRegister(r.parts[1]);
+    else if (section === 'figures') html = viewFigures(r.params);
     else if (section === 'people') html = viewPeople();
     else if (section === 'dept') html = viewDept(r.params);
     else if (section === 'eval') html = viewEval(r.parts[1]);
@@ -4836,7 +5125,7 @@
     const cf = document.getElementById('consent-form');
     if (cf) consentFormState(cf);
 
-    const navKey = { eval: u.role === 'admin' ? 'patients' : 'patients', session: u.role === 'admin' ? 'appointments' : 'schedule', assessment: 'diagnostics', doc: 'cases', consent: 'patients', 'consent-receipt': 'patients', 'files-to-file': 'inbox' }[section] || section;
+    const navKey = { register: L.isOrgLead(u) ? 'figures' : 'registers', eval: u.role === 'admin' ? 'patients' : 'patients', session: u.role === 'admin' ? 'appointments' : 'schedule', assessment: 'diagnostics', doc: 'cases', consent: 'patients', 'consent-receipt': 'patients', 'files-to-file': 'inbox' }[section] || section;
     collectShared();
     if (S.isServer() && !mailStatus) loadMailStatus().then(function (m) { if (m && (section === 'reports' || section === 'diagnostics' || section === 'patients' || section === 'assessment')) render(); });
     document.querySelectorAll('.nav a').forEach(function (a) {

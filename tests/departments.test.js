@@ -374,3 +374,45 @@ test('coursework: each discipline has its own four documents; speech keeps its f
   }));
   assert.strictEqual(L.caseProgress([], 0, 'bt').next, 'Write functional behaviour assessment');
 });
+
+test('registers count sessions, patients and money for a person or a department', () => {
+  const s = clinic();
+  s.appointments = [
+    { id: 'a1', patientId: 'p2', date: '2026-11-02', time: '09:00', duration: 45, status: 'attended', clinicianId: 'u_aud', deptId: 'dep_aud', payment: { status: 'paid', amount: 800 } },
+    { id: 'a2', patientId: 'p2', date: '2026-11-09', time: '09:00', duration: 45, status: 'missed', clinicianId: 'u_aud', deptId: 'dep_aud' },
+    { id: 'a3', patientId: 'p1', date: '2026-11-10', time: '10:00', duration: 30, status: 'attended', clinicianId: 'u_aud', deptId: 'dep_aud', payment: { status: 'due', amount: 500 } },
+    { id: 'a4', patientId: 'p1', date: '2026-12-01', time: '10:00', duration: 30, status: 'attended', clinicianId: 'u_aud', deptId: 'dep_aud', payment: { status: 'paid', amount: 999 } },
+    { id: 'a5', patientId: 'p1', date: '2026-11-03', time: '10:00', duration: 30, status: 'attended' }
+  ];
+  const m = L.periodRange('month', '2026-11-15');
+  const mine = L.registerCounts(s, { userId: 'u_aud', start: m.start, end: m.end }).counts;
+  assert.deepStrictEqual([mine.booked, mine.attended, mine.missed, mine.patientsSeen, mine.collected, mine.due, mine.hours], [3, 2, 1, 2, 800, 500, 1.3]);
+  const dept = L.registerCounts(s, { deptId: 'dep_aud', start: m.start, end: m.end });
+  assert.strictEqual(dept.counts.income, 800);
+  assert.strictEqual(dept.patients.length, 2);
+  const slt = L.registerCounts(s, { deptId: 'dep_slt', start: m.start, end: m.end }).counts;
+  assert.strictEqual(slt.attended, 1, 'speech sessions count for speech therapy');
+  const yr = L.yearReport(s, 2026);
+  assert.strictEqual(yr[0].dept.id, 'dep_aud', 'the department that brings in most comes first');
+  assert.strictEqual(yr[0].months[10].income, 800);
+  assert.strictEqual(yr[0].months[11].income, 999);
+  assert.deepStrictEqual(L.periodRange('week', '2026-11-29'), { start: '2026-11-23', end: '2026-11-29' });
+});
+
+test('registers go to the right reviewer; fees are set by each department', () => {
+  const s = clinic();
+  const U = (id) => s.users.find((u) => u.id === id);
+  s.registers = [];
+  const reg = { id: 'r1', scope: 'person', userId: 'u_aud', deptId: 'dep_aud', period: 'week', start: '2026-11-23', end: '2026-11-29', status: 'submitted' };
+  assert.strictEqual(Sync.checkWrite(U('u_aud'), { c: 'registers', id: 'r1', v: reg }, s), '');
+  s.registers.push(reg);
+  assert.match(Sync.checkWrite(U('u_aud'), { c: 'registers', id: 'r1', v: Object.assign({}, reg, { status: 'approved' }) }, s), /reviewer/);
+  assert.strictEqual(Sync.checkWrite(U('u_audhead'), { c: 'registers', id: 'r1', v: Object.assign({}, reg, { status: 'approved' }) }, s), '');
+  assert.ok(!Sync.canRead(U('u_ther'), 'registers', reg, s), 'another department cannot read it');
+  const dreg = { id: 'r2', scope: 'dept', deptId: 'dep_aud', period: 'month', start: '2026-11-01', end: '2026-11-30', status: 'submitted' };
+  assert.strictEqual(Sync.checkWrite(U('u_audhead'), { c: 'registers', id: 'r2', v: dreg }, s), '');
+  assert.deepStrictEqual(L.registerReviewers(s, dreg), ['u_lead']);
+  assert.strictEqual(Sync.checkWrite(U('u_audhead'), { c: 'services', id: 'sv1', v: { id: 'sv1', deptId: 'dep_aud', name: 'Hearing test', price: 800 } }, s), '');
+  assert.match(Sync.checkWrite(U('u_audhead'), { c: 'services', id: 'sv2', v: { id: 'sv2', deptId: 'dep_slt', name: 'x', price: 1 } }, s), /own fees/);
+  assert.match(Sync.checkWrite(U('u_aud'), { c: 'services', id: 'sv3', v: { id: 'sv3', deptId: 'dep_aud', name: 'x', price: 1 } }, s), /own fees/);
+});

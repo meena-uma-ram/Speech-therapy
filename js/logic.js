@@ -1286,8 +1286,111 @@
     return lines.join('\n');
   }
 
+  /* ---------- fees, payments, registers and reports ---------- */
+
+  const PAY_STATUS = { paid: 'Paid', insurance: 'Insurance', waived: 'Waived', due: 'Due' };
+  const PAY_METHODS = ['Cash', 'Card', 'UPI', 'Bank transfer', 'Insurance', 'Other'];
+  const CURRENCY_BY_REGION = { IN: 'INR', SE: 'SEK', UK: 'GBP', EU: 'EUR' };
+  function currencyFor(settings) { return (settings && settings.currency) || CURRENCY_BY_REGION[(settings && settings.region) || 'IN'] || 'INR'; }
+  function formatMoney(amount, currency) {
+    const n = Number(amount) || 0;
+    try { return new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : 'en-GB', { style: 'currency', currency: currency || 'INR', maximumFractionDigits: 0 }).format(n); }
+    catch (e) { return (currency || '') + ' ' + Math.round(n); }
+  }
+
+  /* A register period: day, week (Monday to Sunday) or calendar month, containing `date`. */
+  function periodRange(kind, date) {
+    const d = date || todayISO();
+    if (kind === 'day') return { start: d, end: d };
+    if (kind === 'week') { const s = weekStart(d); return { start: s, end: addDays(s, 6) }; }
+    const start = d.slice(0, 7) + '-01';
+    const [y, m] = start.split('-').map(Number);
+    return { start: start, end: toISODate(new Date(y, m, 0)) };
+  }
+  function periodLabel(kind, start) {
+    if (kind === 'day') return formatDate(start, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    if (kind === 'week') return 'Week of ' + formatDate(start, { day: 'numeric', month: 'short', year: 'numeric' });
+    return formatDate(start, { month: 'long', year: 'numeric' });
+  }
+
+  /* A session's department (department sessions record it; speech sessions belong to speech therapy). */
+  function apptDept(state, a) {
+    if (a.deptId) return a.deptId;
+    const slt = (state.departments || []).find(function (d) { return d.discipline === 'slp'; });
+    return slt ? slt.id : '';
+  }
+
+  /*
+   * What a register counts, for one person (userId) or a whole department (deptId), from start to end:
+   * sessions (booked, attended, did not attend, cancelled), patients seen, new patients, discharges, assessments,
+   * hours, and money recorded at the front desk. Built from what TJS already holds, so nothing is typed twice.
+   */
+  function registerCounts(state, scope) {
+    const pm = {};
+    (state.patients || []).forEach(function (p) { pm[p.id] = p; });
+    const inRange = function (d) { return d && d >= scope.start && d <= scope.end; };
+    const mine = function (a) {
+      if (scope.userId) return clinicianFor(a, pm[a.patientId]) === scope.userId;
+      return apptDept(state, a) === scope.deptId;
+    };
+    const appts = (state.appointments || []).filter(function (a) { return !a.busy && inRange(a.date) && mine(a); });
+    const c = { booked: appts.length, attended: 0, missed: 0, cancelled: 0, minutes: 0, collected: 0, due: 0, waived: 0, insurance: 0 };
+    const seen = {}, rows = {};
+    appts.forEach(function (a) {
+      if (a.status === 'attended' || a.status === 'completed') { c.attended++; c.minutes += Number(a.duration) || 0; seen[a.patientId] = true; }
+      else if (a.status === 'missed') c.missed++;
+      else if (a.status === 'cancelled') c.cancelled++;
+      const pay = a.payment;
+      if (pay) {
+        if (pay.status === 'paid') c.collected += Number(pay.amount) || 0;
+        else if (pay.status === 'insurance') c.insurance += Number(pay.amount) || 0;
+        else if (pay.status === 'due') c.due += Number(pay.amount) || 0;
+        else if (pay.status === 'waived') c.waived += Number(pay.amount) || 0;
+      }
+      const r = rows[a.patientId] || (rows[a.patientId] = { patientId: a.patientId, caseCode: (pm[a.patientId] || {}).caseCode || '', booked: 0, attended: 0, missed: 0 });
+      r.booked++;
+      if (a.status === 'attended' || a.status === 'completed') r.attended++;
+      if (a.status === 'missed') r.missed++;
+    });
+    const eps = (state.episodes || []).filter(function (e) {
+      return scope.userId ? e.assignedTo === scope.userId : e.deptId === scope.deptId;
+    });
+    c.newPatients = eps.filter(function (e) { return inRange(String(scope.userId ? e.allottedAt || e.openedAt : e.openedAt || '').slice(0, 10)) && e.status !== 'declined' && e.status !== 'referred' && e.status !== 'desk'; }).length;
+    c.discharged = eps.filter(function (e) { return e.status === 'discharged' && inRange(String(e.closedAt || '').slice(0, 10)); }).length;
+    c.assessments = (state.evaluations || []).filter(function (ev) { return ev.status === 'completed' && inRange(ev.date) && (scope.userId ? ev.assessorId === scope.userId : ev.deptId === scope.deptId); }).length +
+      (state.assessments || []).filter(function (a) { return a.status === 'completed' && inRange(a.date) && (scope.userId ? a.assessorId === scope.userId : (deptOf(state.departments, scope.deptId) || {}).discipline === 'slp-dx'); }).length;
+    c.patientsSeen = Object.keys(seen).length;
+    c.hours = Math.round(c.minutes / 6) / 10;
+    c.income = c.collected + c.insurance;
+    return { counts: c, patients: Object.keys(rows).map(function (k) { return rows[k]; }) };
+  }
+
+  /* The year at a glance for the director: each department, month by month. */
+  function yearReport(state, year, deptIds) {
+    const depts = (state.departments || []).filter(function (d) { return !deptIds || deptIds.indexOf(d.id) >= 0; });
+    const out = depts.map(function (d) {
+      const months = [];
+      for (let m = 1; m <= 12; m++) {
+        const start = year + '-' + String(m).padStart(2, '0') + '-01';
+        const r = periodRange('month', start);
+        const c = registerCounts(state, { deptId: d.id, start: r.start, end: r.end }).counts;
+        months.push({ month: m, newPatients: c.newPatients, patientsSeen: c.patientsSeen, attended: c.attended, income: c.income, due: c.due });
+      }
+      const total = months.reduce(function (t, m) { t.newPatients += m.newPatients; t.attended += m.attended; t.income += m.income; t.due += m.due; return t; }, { newPatients: 0, attended: 0, income: 0, due: 0 });
+      return { dept: d, months: months, total: total };
+    });
+    return out.sort(function (a, b) { return b.total.income - a.total.income; });
+  }
+
+  /* Who checks a register: a person's goes to their department supervisor; a department's goes to the director. */
+  function registerReviewers(state, reg) {
+    if (reg.scope === 'dept') return (state.users || []).filter(isOrgLead).map(function (u) { return u.id; });
+    const owner = (state.users || []).find(function (u) { return u.id === reg.userId; });
+    return leaveApprovers(state, owner);
+  }
+
   // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
-  const DEMO_VERSION = 4;
+  const DEMO_VERSION = 5;
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -1310,6 +1413,8 @@
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
     COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION,
+    PAY_STATUS: PAY_STATUS, PAY_METHODS: PAY_METHODS, currencyFor: currencyFor, formatMoney: formatMoney, periodRange: periodRange, periodLabel: periodLabel,
+    apptDept: apptDept, registerCounts: registerCounts, yearReport: yearReport, registerReviewers: registerReviewers,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
     weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink,
     MEETING_APPS: MEETING_APPS, meetingLink: meetingLink, icsCalendar: icsCalendar, calendarLinks: calendarLinks,
