@@ -925,7 +925,7 @@ label.inline select { width: auto; }
     <div class="main-col">
       <div id="rolebar" class="rolebar"></div>
       <main id="view" tabindex="-1"></main>
-      <footer class="credit no-print">TJS · Created by Meenakshi Ramesh · <a href="NOTICE" target="_blank" rel="noopener">Licence</a></footer>
+      <footer class="credit no-print">TJS · Created by Meenakshi Ramesh · <a href="NOTICE" target="_blank" rel="noopener">Licence</a> · <span id="app-version"></span></footer>
     </div>
   </div>
   <dialog id="modal" aria-label="Form"></dialog>
@@ -2328,6 +2328,8 @@ label.inline select { width: auto; }
 
   // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
   const DEMO_VERSION = 5;
+  // Shown at the foot of every page, so anyone can tell which release they are using.
+  const APP_VERSION = '2026.11.29 · registers & reports';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -2349,7 +2351,7 @@ label.inline select { width: auto; }
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
-    COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION,
+    COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION, APP_VERSION: APP_VERSION,
     PAY_STATUS: PAY_STATUS, PAY_METHODS: PAY_METHODS, currencyFor: currencyFor, formatMoney: formatMoney, periodRange: periodRange, periodLabel: periodLabel,
     apptDept: apptDept, registerCounts: registerCounts, yearReport: yearReport, registerReviewers: registerReviewers,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
@@ -9931,6 +9933,8 @@ label.inline select { width: auto; }
   /* ---------- router ---------- */
 
   function render() {
+    const ver = document.getElementById('app-version');
+    if (ver && !ver.textContent) ver.textContent = 'Version ' + L.APP_VERSION;
     const bar = document.getElementById('rolebar');
     if (S.isLocked()) {
       document.body.classList.add('locked');

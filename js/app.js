@@ -5034,6 +5034,8 @@
   /* ---------- router ---------- */
 
   function render() {
+    const ver = document.getElementById('app-version');
+    if (ver && !ver.textContent) ver.textContent = 'Version ' + L.APP_VERSION;
     const bar = document.getElementById('rolebar');
     if (S.isLocked()) {
       document.body.classList.add('locked');
