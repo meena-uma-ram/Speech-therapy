@@ -1172,6 +1172,36 @@
       ['dep_pt', ['p_suresh'], 'u_pt', 3], ['dep_paed', ['p_dev'], 'u_paed', 3], ['dep_neuro', ['p_suresh'], 'u_neuro', 3], ['dep_ent', ['p_ananya'], 'u_ent', 2]
     ];
     let hn = 0;
+    // When each patient started with a department: sessions before that went to patients already discharged.
+    const startOf = function (pid, deptId) {
+      const ep = s.episodes.find(function (e) { return e.patientId === pid && e.deptId === deptId; });
+      const p = s.patients.find(function (x) { return x.id === pid; }) || {};
+      return String((ep && ep.openedAt) || p.referredAt || p.registeredAt || t).slice(0, 10);
+    };
+    // A course of care is about 16 sessions: older sessions belong to a rotating set of patients already discharged.
+    const PAST = ['Kabir Malhotra', 'Meera Pillai', 'Rajesh Nair', 'Anika Shetty', 'Vihaan Gupta', 'Aarav Joshi', 'Lakshmi Rao', 'Ishita Das', 'Gopal Menon', 'Riya Kapoor',
+      'Siddharth Jain', 'Pooja Reddy', 'Nandini Iyer', 'Rahul Bhat', 'Sneha Kulkarni', 'Arnav Saxena', 'Diya Chatterjee', 'Kunal Verma', 'Tanvi Hegde', 'Yash Agarwal',
+      'Aditi Sen', 'Manav Kohli', 'Shreya Pandey', 'Omkar Patil', 'Nisha Thomas', 'Rohit Dutta', 'Kiara Fernandes', 'Varun Shenoy', 'Ira Mukherjee', 'Dhruv Bansal'];
+    const ADULT = { dep_aud: true, dep_pt: true, dep_neuro: true };
+    const COND = { dep_slt: 'Speech sound disorder', dep_dx: 'Language delay', dep_aud: 'Hearing loss', dep_avt: 'Hearing loss', dep_ot: 'Developmental coordination disorder', dep_bt: 'Autism',
+      dep_pt: 'Knee replacement', dep_paed: 'Developmental delay', dep_neuro: 'Epilepsy', dep_ent: 'Glue ear' };
+    const past = {}, pastUsed = {};
+    let pastN = 0;
+    const pastPatient = function (deptId, who) {
+      let id = past[deptId];
+      if (!id || pastUsed[id] >= 16) {
+        id = 'p_past_' + (pastN + 1);
+        const name = PAST[pastN % PAST.length], adult = !!ADULT[deptId];
+        pastN++;
+        pat(id, name, adult ? 45 + (pastN % 20) : 4 + (pastN % 8), adult ? 'Adult' : 'Child', COND[deptId], COND[deptId] + '; course of care completed', '', 'past' + pastN + '@example.com',
+          { status: ['dep_slt', 'dep_dx'].indexOf(deptId) >= 0 ? 'discharged' : 'registered', assignedTo: deptId === 'dep_slt' ? who : '', assessedBy: deptId === 'dep_dx' ? who : '',
+            registeredAt: L.addDays(t, -250) + 'T09:00:00.000Z', referredAt: L.addDays(t, -250), dischargedAt: L.addDays(t, -1), sessionsAllotted: 16 });
+        s.episodes.push({ id: 'ep_' + id, patientId: id, deptId: deptId, status: 'discharged', assignedTo: who, source: 'direct', openedAt: L.addDays(t, -250), closedAt: L.addDays(t, -1) });
+        past[deptId] = id; pastUsed[id] = 0;
+      }
+      pastUsed[id]++;
+      return id;
+    };
     for (let back = 7; back >= 0; back--) {
       const monthStart = L.periodRange('month', L.addDays(t.slice(0, 8) + '01', -back * 30 + 3)).start;
       history.forEach(function (h) {
@@ -1184,12 +1214,31 @@
           const r = rnd();
           const status = r < 0.88 ? 'attended' : r < 0.95 ? 'missed' : 'cancelled';
           const payR = rnd();
-          s.appointments.push({ id: 'h_' + (hn++), patientId: h[1][Math.floor(rnd() * h[1].length)], date: date, time: ['09:00', '10:00', '11:30', '14:00', '15:30'][Math.floor(rnd() * 5)], duration: sv.minutes || 45,
+          let pid = h[1][Math.floor(rnd() * h[1].length)];
+          if (date < startOf(pid, h[0])) pid = pastPatient(h[0], h[2]);
+          s.appointments.push({ id: 'h_' + (hn++), patientId: pid, date: date, time: ['09:00', '10:00', '11:30', '14:00', '15:30'][Math.floor(rnd() * 5)], duration: sv.minutes || 45,
             room: '', goalIds: [], extraMaterialIds: [], status: status, notes: '', reschedules: [], observers: [], clinicianId: h[0] === 'dep_slt' ? undefined : h[2], deptId: h[0] === 'dep_slt' ? undefined : h[0],
             payment: status === 'attended' ? { serviceId: sv.id, service: sv.name, amount: sv.price, status: payR < 0.8 ? 'paid' : payR < 0.92 ? 'insurance' : 'due', method: payR < 0.8 ? ['Cash', 'UPI', 'Card'][Math.floor(rnd() * 3)] : payR < 0.92 ? 'Insurance' : '', at: date + 'T12:00:00.000Z', by: 'u_desk', deptId: h[0] } : undefined });
         }
       });
     }
+
+    // Past patients were discharged after their last session.
+    s.patients.forEach(function (p) {
+      if (p.id.indexOf('p_past_') !== 0) return;
+      const ds = s.appointments.filter(function (a) { return a.patientId === p.id; }).map(function (a) { return a.date; }).sort();
+      if (!ds.length) return;
+      p.registeredAt = L.addDays(ds[0], -7) + 'T09:00:00.000Z'; p.referredAt = L.addDays(ds[0], -7);
+      p.dischargedAt = L.addDays(ds[ds.length - 1], 1);
+      s.episodes.forEach(function (e) { if (e.patientId === p.id) { e.openedAt = p.referredAt; e.closedAt = p.dischargedAt; } });
+    });
+
+    // Patients still in speech therapy have enough sessions allotted for what they have had and what is booked.
+    s.patients.forEach(function (p) {
+      if (p.status !== 'active') return;
+      const n = s.appointments.filter(function (a) { return a.patientId === p.id && !a.deptId && a.status !== 'cancelled'; }).length;
+      if (n + 4 > (p.sessionsAllotted || 0)) p.sessionsAllotted = Math.ceil((n + 4) / 4) * 4;
+    });
 
     // Registers: past ones approved, one weekly waiting for its supervisor, and the departments' monthly registers to the director.
     const regs = function (scope, who, deptId, period, start, status, remarks, reviewer) {
@@ -1225,6 +1274,8 @@
     s.seeded = true;
     s.seedVersion = L.DEMO_VERSION;
     s.settings = Object.assign({}, EMPTY.settings, { therapistName: 'Dr. Priya Nair', currentUserId: '' });
+    // Connected to the TJS Pay demo: the same clinic and patients, in rupees, PayPal simulated.
+    s.settings.tjsPay = { url: L.PAY_DEMO_URL, key: '' };
 
     const person = function (id, name, role, email, extra) { s.users.push(Object.assign({ id: id, name: name, role: role, email: email }, DEMO_PW, extra)); };
     person('u_sup', 'Dr. Priya Nair', 'supervisor', 'priya@clinic.example');

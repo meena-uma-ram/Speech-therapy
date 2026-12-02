@@ -5,12 +5,19 @@
 // and in the browser review copy (simulated PayPal, standard wording).
 // Rules: the AI writes and reads words only; every amount, split and date is worked out here in plain code.
 
-export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, clinic = false, today: todayFn }) {
+// Money is kept in minor units (pence, paise, öre, cents) and shown in the clinic's currency.
+export const LOCALES = { GBP: 'en-GB', INR: 'en-IN', SEK: 'sv-SE', EUR: 'en-IE', USD: 'en-US' };
+export function formatMoney(p, currency = 'GBP') {
+  const s = new Intl.NumberFormat(LOCALES[currency] || 'en-GB', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(p) / 100);
+  return (p < 0 ? '−' : '') + s;
+}
+
+export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, clinic = false, today: todayFn, currency = 'GBP' }) {
   // ---------- small helpers ----------
-  const gbp = (p) => (p < 0 ? '−' : '') + '£' + (Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const gbp = (p) => formatMoney(p, currency);
   function toPence(v) {
     if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.round(v * 100) : null;
-    const m = String(v || '').replace(/[£,\s]/g, '').match(/^(\d+)(?:\.(\d{1,2}))?$/);
+    const m = String(v || '').replace(/rs\.?|inr|gbp|sek|eur|usd|kr|[£₹€$,\s]/gi, '').match(/^(\d+)(?:\.(\d{1,2}))?$/);
     if (!m) return null;
     const p = parseInt(m[1], 10) * 100 + (m[2] ? parseInt(m[2].padEnd(2, '0'), 10) : 0);
     return p > 0 ? p : null;
@@ -44,6 +51,9 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     return d ? { ...it, service_id, dept_id: d.id, code: d.code, dept_name: d.name, ...partner } : { ...it, service_id, ...partner };
   }
   const inv = (D, id) => D.invoices.find((i) => i.id === id);
+  /** A new patient's usual service: the speech therapy session if there is one, else the first bookable service. */
+  const where = (st) => ({ INR: 'a multi-department therapy and medical clinic in India', GBP: 'a multi-department children’s clinic in the UK', SEK: 'a multi-department clinic in Sweden' })[st.currency || currency] || 'a multi-department clinic';
+  const defaultService = (D) => ((D.services || []).find((s) => s.id === 'svc_slt_0') || (D.services || []).find((s) => s.minutes && !s.plan_only) || {}).id;
   const svc = (D, id) => D.services.find((s) => s.id === id);
   const billTo = (p) => p.payer.type === 'family' ? (p.caregivers.find((c) => c.invoices) || p.caregivers[0]) : { name: p.payer.name, email: p.payer.email, org: true };
   const toName = (t) => t.org ? t.name : firstWord(t.name);
@@ -79,12 +89,12 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     if (!p) p = D.patients.find((x) => x.caregivers.some((c) => words.includes(firstWord(c.name).toLowerCase())) || words.includes(x.name.split(' ').slice(-1)[0].toLowerCase()) || (x.payer.name && lower.includes(x.payer.name.toLowerCase().split(' ')[0])));
     const ref = (text.match(/\bref(?:erence)?\.?\s*:?\s*([A-Za-z0-9-]+)/i) || [])[1] || null;
     const noRef = ref ? text.replace(/\bref(?:erence)?\.?\s*:?\s*[A-Za-z0-9-]+/i, '') : text;
-    const am = noRef.match(/£?\s?(\d[\d,]*(?:\.\d{1,2})?)/);
+    const am = noRef.match(/(?:£|₹|€|\$|rs\.?)?\s?(\d[\d,]*(?:\.\d{1,2})?)/i);
     const method = /cash/.test(lower) ? 'cash' : /cheque|check/.test(lower) ? 'cheque' : /bank|transfer|bacs/.test(lower) ? 'bank' : 'other';
     return { patient_id: p ? p.id : null, amount: am ? parseFloat(am[1].replace(/,/g, '')) : null, method, reference: ref };
   }
   async function parsePayment(D, text) {
-    // The built-in reader first; the AI only when it can't tell who paid (e.g. "Liam's grandad dropped off cash").
+    // The built-in reader first; the AI only when it can't tell who paid (e.g. "Leo's grandad dropped off cash").
     let r = parseByRules(D, text);
     if (!r.patient_id && ai) {
       try {
@@ -97,7 +107,7 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     let pence = r.amount != null ? toPence(r.amount) : null, assumed = false;
     if (p && !pence) { const owed = D.invoices.filter((i) => i.patient_id === p.id && isOpen(i)).reduce((t, i) => t + outstanding(i), 0); if (owed) { pence = owed; assumed = true; } }
     const method = ['cash', 'bank', 'cheque', 'other'].includes(r.method) ? r.method : 'other';
-    const unclear = !p ? 'Which patient is this for? Use their name, for example “Liam paid £135 cash”.' : !pence ? `${p.known_as} doesn’t owe anything right now. How much was paid?` : null;
+    const unclear = !p ? 'Which patient is this for? Use their name, for example “Leo paid ' + gbp(150000).replace(/\.00$/, '') + ' cash”.' : !pence ? `${p.known_as} doesn’t owe anything right now. How much was paid?` : null;
     const a = p && pence ? allocate(pence, D.invoices.filter((i) => i.patient_id === p.id)) : null;
     return { patient_id: p ? p.id : null, who: p ? p.known_as : null, pence, method, reference: r.reference || null, assumed, unclear, lines: a ? a.allocation.map((x) => ({ period: inv(D, x.invoice_id).period, pence: x.pence })) : [], credit: a ? a.credit_pence : 0 };
   }
@@ -250,52 +260,50 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
   function migrate(D) {
     for (const k of ['patients', 'sessions', 'invoices', 'payments', 'claims', 'expenses', 'events', 'spend', 'requests', 'appointments', 'insurers', 'partners', 'insurance_claims', 'partner_payouts', 'payment_plans', 'departments', 'services']) if (!Array.isArray(D[k])) D[k] = [];
     D.settings.deposit_pence = D.settings.deposit_pence || 0; D.settings.deposit_services = D.settings.deposit_services || [];
+    if (!D.settings.currency) D.settings.currency = currency;
   }
   async function seed(D, { empty = false, name } = {}) {
     const d = (k) => addDays(today(), -k);
+    // The demo is the same clinic as the TJS demo: Bright Steps Clinic, its ten departments (same ids and codes),
+    // its services and fees (same ids), and the same patients, billed in rupees. Amounts are in paise.
+    const R = (rupees) => Math.round(rupees * 100);
     Object.assign(D, {
       settings: {
-        practice: 'Northern Voices Children’s Hospital', therapist: 'the billing office', reminder_days: [3, 7, 14], block_size: 10, block_discount: 10, renew_at: 8, renew_action: 'send', fee_percent: 2.9, fee_fixed_pence: 30,
-        deposit_pence: 2000, deposit_services: ['svc_eeg', 'svc_echo', 'svc_aid', 'svc_intensive'],
+        practice: 'Bright Steps Clinic', therapist: 'the billing office', currency: empty ? currency : 'INR', reminder_days: [3, 7, 14], block_size: 10, block_discount: 10, renew_at: 8, renew_action: 'send', fee_percent: 2.9, fee_fixed_pence: empty && currency === 'GBP' ? 30 : 300,
+        deposit_pence: empty && currency === 'GBP' ? 2000 : R(500), deposit_services: ['svc_eeg', 'svc_aud_3', 'svc_aud_4', 'svc_intensive'],
         reminder_texts: [
           'Hi {name}, a quick reminder that the invoice for {child}, {period} ({amount}) is still open. If you have already paid by bank transfer or cash, you can tell us with the link below.',
           'Hi {name}, {amount} for {child}, {period} is still unpaid. If something is wrong with the invoice, or the timing is difficult, please reply and we can sort it out.',
           'Hi {name}, this is the last automatic reminder for {child}, {period} ({amount}). Please pay or get in touch this week. Thank you.',
         ],
       },
-      // Departments and their codes, with the budget the hospital allocates each one for the financial year.
+      // Departments and their codes (as in TJS), with the budget each one is allocated for the financial year.
       departments: [
-        ['ent', 'ENT-01', 'Ear, Nose and Throat (ENT)', 18000], ['paed', 'PAED-01', 'Paediatrics', 15000], ['neuro', 'NEU-01', 'Neurology', 22000],
-        ['cardio', 'CARD-01', 'Cardiology', 25000], ['pt', 'PT-01', 'Physiotherapy', 9000], ['ot', 'OT-01', 'Occupational Therapy', 8000],
-        ['avt', 'AVT-01', 'Auditory-Verbal Therapy', 7000], ['slt', 'SLT-01', 'Speech and Language Therapy', 12000], ['aud', 'AUD-01', 'Audiology', 16000], ['dx', 'DX-01', 'Diagnostics and Assessment', 10000],
-      ].map(([k, code, name, pounds]) => ({ id: 'dep_' + k, code, name, budget_pence: pounds * 100, payout_email: `${code.toLowerCase()}.payouts@example.org` })),
+        ['dx', 'DX', 'Diagnostics', 500000], ['slt', 'SLT', 'Speech therapy', 600000], ['aud', 'AUD', 'Audiology', 900000], ['avt', 'AVT', 'Auditory-verbal therapy', 350000],
+        ['ot', 'OT', 'Occupational therapy', 400000], ['pt', 'PT', 'Physiotherapy', 450000], ['bt', 'BT', 'Behaviour therapy', 300000], ['paed', 'PAED', 'Paediatrics', 700000],
+        ['neuro', 'NEURO', 'Neurology', 350000], ['ent', 'ENT', 'ENT', 900000],
+      ].map(([k, code, nm, rupees]) => ({ id: 'dep_' + k, code, name: nm, budget_pence: R(rupees), payout_email: `${k}.payouts@example.org` })),
       services: [
-        { id: 'svc_assess', name: 'Assessment', minutes: 60, price_pence: 12000, department_id: 'dep_dx' },
-        { id: 'svc_45', name: 'Therapy session', minutes: 45, price_pence: 6000, department_id: 'dep_slt' },
-        { id: 'svc_30', name: 'Short therapy session', minutes: 30, price_pence: 4500, department_id: 'dep_slt' },
-        { id: 'svc_check', name: 'Online check-in', minutes: 20, price_pence: 3000, department_id: 'dep_slt' },
-        { id: 'svc_intensive', name: 'Intensive day', minutes: 180, price_pence: 30000, department_id: 'dep_slt' },
-        { id: 'svc_travel', name: 'Travel to home or school', minutes: 0, price_pence: 2000, department_id: 'dep_slt' },
-        { id: 'svc_ent', name: 'ENT consultation', minutes: 30, price_pence: 15000, department_id: 'dep_ent' },
-        { id: 'svc_paed', name: 'Paediatric consultation', minutes: 30, price_pence: 16000, department_id: 'dep_paed' },
-        { id: 'svc_eeg', name: 'EEG and neurology review', minutes: 60, price_pence: 28000, department_id: 'dep_neuro' },
-        { id: 'svc_echo', name: 'ECG and echocardiogram', minutes: 45, price_pence: 24000, department_id: 'dep_cardio' },
-        { id: 'svc_pt', name: 'Physiotherapy session', minutes: 45, price_pence: 6500, department_id: 'dep_pt' },
-        { id: 'svc_ot', name: 'Occupational therapy session', minutes: 45, price_pence: 6500, department_id: 'dep_ot' },
-        { id: 'svc_avt', name: 'Auditory-verbal therapy session', minutes: 60, price_pence: 7000, department_id: 'dep_avt' },
-        { id: 'svc_hear', name: 'Hearing test', minutes: 45, price_pence: 8500, department_id: 'dep_aud' },
-        { id: 'svc_aid', name: 'Hearing aid fitting', minutes: 60, price_pence: 22000, department_id: 'dep_aud' },
-        // Done by an outside provider: the hospital bills and collects; the partner's fee is paid with PayPal Payouts.
-        { id: 'svc_petct', name: 'PET-CT scan (Lakeside Imaging)', minutes: 90, price_pence: 95000, department_id: 'dep_dx', partner_id: 'pt_lakeside', partner_pence: 80000 },
+        ['svc_dx_0', 'Speech & language assessment', 60, 2500, 'dx'], ['svc_dx_1', 'Re-assessment', 45, 1800, 'dx'],
+        ['svc_slt_0', 'Therapy session', 45, 1200, 'slt'], ['svc_slt_1', 'Short therapy session', 30, 900, 'slt'], ['svc_check', 'Online check-in', 20, 600, 'slt'],
+        ['svc_intensive', 'Intensive day', 180, 6000, 'slt'], ['svc_travel', 'Travel to home or school', 0, 300, 'slt'],
+        ['svc_aud_0', 'Hearing test (PTA)', 30, 800, 'aud'], ['svc_aud_1', 'Tympanometry', 15, 400, 'aud'], ['svc_aud_2', 'OAE screen', 15, 500, 'aud'], ['svc_aud_3', 'ABR', 90, 3500, 'aud'],
+        ['svc_aud_4', 'Hearing aid fitting', 60, 2500, 'aud'], ['svc_aud_5', 'Implant mapping', 60, 3000, 'aud'],
+        ['svc_avt_0', 'AVT session', 60, 1500, 'avt'], ['svc_ot_0', 'OT session', 45, 1200, 'ot'], ['svc_ot_1', 'Sensory assessment', 60, 2000, 'ot'],
+        ['svc_pt_0', 'Physio session', 45, 1000, 'pt'], ['svc_pt_1', 'Physio assessment', 60, 1500, 'pt'], ['svc_bt_0', 'Behaviour session', 60, 1400, 'bt'], ['svc_bt_1', 'Functional behaviour assessment', 90, 3000, 'bt'],
+        ['svc_paed_0', 'Consultation', 20, 800, 'paed'], ['svc_neuro_0', 'Consultation', 20, 1200, 'neuro'], ['svc_eeg', 'EEG', 60, 2500, 'neuro'], ['svc_ent_0', 'Consultation', 20, 1000, 'ent'],
+      ].map(([id, nm, minutes, rupees, k]) => ({ id, name: nm, minutes, price_pence: R(rupees), department_id: 'dep_' + k })).concat([
+        // Done by an outside provider: the clinic bills and collects; the partner's fee is paid with PayPal Payouts.
+        { id: 'svc_mri', name: 'MRI brain (Lakeside Imaging)', minutes: 90, price_pence: R(9000), department_id: 'dep_dx', partner_id: 'pt_lakeside', partner_pence: R(7500) },
         // Surgery: paid with a payment plan, not logged as a session.
-        { id: 'svc_tonsil', name: 'Tonsillectomy (day surgery)', minutes: 0, price_pence: 320000, department_id: 'dep_ent', plan_only: true },
-        { id: 'svc_grommets', name: 'Grommets (day surgery)', minutes: 0, price_pence: 240000, department_id: 'dep_ent', plan_only: true },
-      ],
+        { id: 'svc_tonsil', name: 'Tonsillectomy (day surgery)', minutes: 0, price_pence: R(65000), department_id: 'dep_ent', plan_only: true },
+        { id: 'svc_grommets', name: 'Grommets (day surgery)', minutes: 0, price_pence: R(45000), department_id: 'dep_ent', plan_only: true },
+      ]),
       insurers: [
         { id: 'ins_carewell', name: 'Carewell Health Insurance', email: 'claims@carewell.example', pay_days: 30 },
-        { id: 'ins_northshield', name: 'Northshield Medical', email: 'provider-claims@northshield.example', pay_days: 21 },
+        { id: 'ins_arogya', name: 'Arogya Shield Insurance', email: 'provider-claims@arogyashield.example', pay_days: 21 },
       ],
-      partners: [{ id: 'pt_lakeside', name: 'Lakeside Imaging Centre', payout_email: 'accounts@lakeside-imaging.example', what: 'PET-CT scans' }],
+      partners: [{ id: 'pt_lakeside', name: 'Lakeside Imaging Centre', payout_email: 'accounts@lakeside-imaging.example', what: 'MRI scans' }],
       insurance_claims: [], partner_payouts: [], payment_plans: [],
       patients: [], sessions: [], invoices: [], payments: [], claims: [], expenses: [], events: [], spend: [], requests: [], appointments: [],
     });
@@ -305,22 +313,23 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
       D.departments.forEach((x) => { x.budget_pence = 0; x.payout_email = ''; });
       Object.assign(D, { insurers: [], partners: [] });
       D.services = D.services.filter((v) => !v.partner_id);
-      log(D, 'info', 'TJS Pay is ready. Add your patients, set department budgets and PayPal emails, and check service prices in Settings.');
+      log(D, 'info', 'TJS Pay is ready. Add your patients (or connect TJS), set department budgets and PayPal emails, and check service prices in Settings.');
       return;
     }
-    const P = (o) => D.patients.push({ credit_pence: 0, ...o });
-    P({ id: 'p_arjun', name: 'Arjun Patel', known_as: 'Arjun', caregivers: [{ name: 'Priya Patel', relation: 'Mum', email: 'priya@example.com', invoices: true }], payer: { type: 'family' }, plan: 'session', service_id: 'svc_45' });
-    P({ id: 'p_amara', insurance: { insurer_id: 'ins_carewell', policy: 'CW-4471902', excess_pence: 5000 }, name: 'Amara Okafor', known_as: 'Amara', caregivers: [{ name: 'Chidi Okafor', relation: 'Dad', email: 'chidi@example.com', invoices: true }, { name: 'Ngozi Okafor', relation: 'Mum', email: 'ngozi@example.com', invoices: false }], payer: { type: 'family' }, plan: 'monthly', service_id: 'svc_30' });
-    P({ id: 'p_freya', name: 'Freya Jensen', known_as: 'Freya', caregivers: [{ name: 'Emma Jensen', relation: 'Mum', email: 'emma@example.com', invoices: true }], payer: { type: 'family' }, plan: 'session', service_id: 'svc_45' });
-    P({ id: 'p_liam', name: 'Liam Murphy', known_as: 'Liam', caregivers: [{ name: 'Siobhan Murphy', relation: 'Mum', email: 'siobhan@example.com', invoices: true }, { name: 'Declan Murphy', relation: 'Grandad, does pick-ups', email: '', invoices: false }], payer: { type: 'family' }, plan: 'monthly', service_id: 'svc_30' });
-    P({ id: 'p_zara', name: 'Zara Khan', known_as: 'Zara', caregivers: [{ name: 'Aisha Khan', relation: 'Mum', email: 'aisha@example.com', invoices: true }], payer: { type: 'family' }, plan: 'block', service_id: 'svc_45' });
-    P({ id: 'p_tomas', name: 'Tomás Silva Pereira', known_as: 'Tomás', caregivers: [{ name: 'Jo Hughes', relation: 'Foster carer', email: 'jo@example.com', invoices: false }], payer: { type: 'council', name: 'Northfield Council SEND team', email: 'send.payments@example.gov.uk' }, plan: 'monthly', service_id: 'svc_45' });
+    // The same patients as the TJS demo (tjs_id links them to their TJS record).
+    const P = (o) => D.patients.push({ credit_pence: 0, tjs_id: o.id, ...o });
+    P({ id: 'p_arjun', name: 'Arjun Menon', known_as: 'Arjun', caregivers: [{ name: 'Rahul Menon', relation: 'Dad', email: 'menon.home@example.com', invoices: true }], payer: { type: 'family' }, plan: 'session', service_id: 'svc_slt_0' });
+    P({ id: 'p_kavya', insurance: { insurer_id: 'ins_carewell', policy: 'CW-4471902', excess_pence: R(500) }, name: 'Kavya Rao', known_as: 'Kavya', caregivers: [{ name: 'Deepa Rao', relation: 'Mum', email: 'rao.family@example.com', invoices: true }, { name: 'Sunil Rao', relation: 'Dad', email: 'sunil.rao@example.com', invoices: false }], payer: { type: 'family' }, plan: 'monthly', service_id: 'svc_avt_0' });
+    P({ id: 'p_noah', name: 'Noah Williams', known_as: 'Noah', caregivers: [{ name: 'Grace Williams', relation: 'Mum', email: 'williams.family@example.com', invoices: true }], payer: { type: 'family' }, plan: 'session', service_id: 'svc_slt_0' });
+    P({ id: 'p_leo', name: 'Leo Martinez', known_as: 'Leo', caregivers: [{ name: 'Carlos Martinez', relation: 'Dad', email: 'martinez.family@example.com', invoices: true }, { name: 'Jorge Martinez', relation: 'Grandad, does pick-ups', email: '', invoices: false }], payer: { type: 'family' }, plan: 'monthly', service_id: 'svc_slt_1' });
+    P({ id: 'p_zara', name: 'Zara Ali', known_as: 'Zara', caregivers: [{ name: 'Sana Ali', relation: 'Mum', email: 'ali.family@example.com', invoices: true }], payer: { type: 'family' }, plan: 'block', service_id: 'svc_bt_0' });
+    P({ id: 'p_isla', name: 'Isla Brown', known_as: 'Isla', caregivers: [{ name: 'Helen Brown', relation: 'Mum', email: 'brown.family@example.com', invoices: false }], payer: { type: 'charity', name: 'Cleft Care Trust', email: 'grants@cleftcare.example' }, plan: 'monthly', service_id: 'svc_slt_0' });
 
     const S = (pid, date, service_id, where = 'in person', invoice_id = null) => { const s0 = svc(D, service_id); const s = { id: uid('ses'), patient_id: pid, date, service_id, minutes: s0.minutes, where, price_pence: s0.price_pence, invoice_id }; D.sessions.push(s); return s; };
     const lastMonth = addDays(today().slice(0, 8) + '01', -1).slice(0, 7);
     const twoAgo = addDays(lastMonth + '-01', -1).slice(0, 7);
     const quick = (p, period, total, kind) => ({ ...standardNote(D, p, period, total, kind), by_ai: false });
-    // Paid history lives in TJS Pay only. Unpaid invoices are created for real in PayPal (the sandbox), so they can be paid and reminded.
+    // Paid history lives in TJS Pay only. Unpaid invoices are created in PayPal (simulated in the demo), so they can be paid and reminded.
     const old = async (p, kind, period, ses, sentDaysAgo, paidDaysAgo, method, ref) => {
       const items = ses.map((s) => tagLine(D, { name: svc(D, s.service_id).name + ', ' + fdate(s.date), pence: s.price_pence }, s.service_id));
       const i = await makeInvoice(D, p, { kind, period, items, sessionIds: ses.map((s) => s.id), words: quick(p, period, items.reduce((t, x) => t + x.pence, 0), kind) });
@@ -330,57 +339,57 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     };
     // Paid visits to the other departments, so every department has money to settle.
     const visit = async (pid, list, sentAgo, paidAgo, method, ref) => old(pat(D, pid), 'session', fdate(d(list[0][0])), list.map(([k, sid, where]) => S(pid, d(k), sid, where || 'in person')), sentAgo, paidAgo, method, ref);
-    await visit('p_arjun', [[40, 'svc_ent'], [40, 'svc_hear']], 39, 37, 'paypal');
-    await visit('p_arjun', [[8, 'svc_ent']], 7, 5, 'paypal');
-    await visit('p_amara', [[44, 'svc_aid']], 43, 41, 'paypal');
-    await visit('p_amara', [[19, 'svc_avt', 'online'], [12, 'svc_avt', 'online']], 11, 9, 'paypal');
-    await visit('p_freya', [[36, 'svc_paed'], [33, 'svc_eeg']], 32, 29, 'bank', 'JENSEN-0921');
-    await visit('p_freya', [[6, 'svc_paed']], 5, 2, 'paypal');
-    await visit('p_liam', [[27, 'svc_echo']], 26, 24, 'paypal');
-    // Arjun's mum paid the hospital for a PET-CT scan done by Lakeside Imaging: the hospital owes Lakeside its fee.
-    await visit('p_arjun', [[15, 'svc_petct']], 14, 12, 'paypal');
-    await visit('p_zara', [[22, 'svc_pt'], [15, 'svc_pt']], 14, 12, 'paypal');
-    await visit('p_tomas', [[16, 'svc_ot', 'at school'], [9, 'svc_ot', 'at school']], 8, 4, 'bank', 'NFC-PO-88530');
-    for (const [k, pk] of [[25, 24], [18, 17], [11, 3]]) await old(pat(D, 'p_arjun'), 'session', fdate(d(k)), [S('p_arjun', d(k), 'svc_45')], k, pk, 'paypal');
-    S('p_arjun', d(4), 'svc_45');
-    await old(pat(D, 'p_amara'), 'monthly', fmonth(twoAgo), ['04', '11', '18', '25'].map((x) => S('p_amara', `${twoAgo}-${x}`, 'svc_30', 'online')), 34, 31, 'paypal');
-    ['04', '11', '18', '25'].forEach((x) => S('p_amara', `${lastMonth}-${x}`, 'svc_30', 'online'));
-    await old(pat(D, 'p_freya'), 'session', fdate(d(31)), [S('p_freya', d(31), 'svc_assess')], 30, 27, 'paypal');
-    const fj = await old(pat(D, 'p_freya'), 'session', fdate(d(10)), [S('p_freya', d(10), 'svc_45')], 9, null);
-    Object.assign(fj, { reminder_count: 1, last_reminder_at: d(6) });
-    const lm = await old(pat(D, 'p_liam'), 'monthly', fmonth(twoAgo), ['08', '15', '22'].map((x) => S('p_liam', `${twoAgo}-${x}`, 'svc_30')), 20, null);
+    await visit('p_arjun', [[40, 'svc_ent_0'], [40, 'svc_aud_0']], 39, 37, 'paypal');
+    await visit('p_arjun', [[8, 'svc_aud_5']], 7, 5, 'paypal');
+    await visit('p_kavya', [[44, 'svc_aud_4']], 43, 41, 'paypal');
+    await visit('p_kavya', [[19, 'svc_avt_0', 'online'], [12, 'svc_avt_0', 'online']], 11, 9, 'paypal');
+    await visit('p_noah', [[36, 'svc_paed_0'], [33, 'svc_eeg']], 32, 29, 'bank', 'WILLIAMS-0921');
+    await visit('p_noah', [[6, 'svc_paed_0']], 5, 2, 'paypal');
+    await visit('p_leo', [[27, 'svc_aud_0']], 26, 24, 'paypal');
+    // Arjun's dad paid the clinic for an MRI done by Lakeside Imaging: the clinic owes Lakeside its fee.
+    await visit('p_arjun', [[15, 'svc_mri']], 14, 12, 'paypal');
+    await visit('p_zara', [[22, 'svc_ot_0'], [15, 'svc_ot_0']], 14, 12, 'paypal');
+    await visit('p_isla', [[16, 'svc_dx_1', 'at school'], [9, 'svc_dx_1', 'at school']], 8, 4, 'bank', 'CCT-PO-88530');
+    for (const [k, pk] of [[25, 24], [18, 17], [11, 3]]) await old(pat(D, 'p_arjun'), 'session', fdate(d(k)), [S('p_arjun', d(k), 'svc_slt_0')], k, pk, 'paypal');
+    S('p_arjun', d(4), 'svc_slt_0');
+    await old(pat(D, 'p_kavya'), 'monthly', fmonth(twoAgo), ['04', '11', '18', '25'].map((x) => S('p_kavya', `${twoAgo}-${x}`, 'svc_avt_0', 'online')), 34, 31, 'paypal');
+    ['04', '11', '18', '25'].forEach((x) => S('p_kavya', `${lastMonth}-${x}`, 'svc_avt_0', 'online'));
+    await old(pat(D, 'p_noah'), 'session', fdate(d(31)), [S('p_noah', d(31), 'svc_dx_0')], 30, 27, 'paypal');
+    const nw = await old(pat(D, 'p_noah'), 'session', fdate(d(10)), [S('p_noah', d(10), 'svc_slt_0')], 9, null);
+    Object.assign(nw, { reminder_count: 1, last_reminder_at: d(6) });
+    const lm = await old(pat(D, 'p_leo'), 'monthly', fmonth(twoAgo), ['08', '15', '22'].map((x) => S('p_leo', `${twoAgo}-${x}`, 'svc_slt_1')), 20, null);
     Object.assign(lm, { reminder_count: 1, last_reminder_at: d(17) });
-    const zp = pat(D, 'p_zara');
-    const zb = await makeInvoice(D, zp, { kind: 'block', period: 'Block 1', items: [tagLine(D, { name: '10 × Therapy session (10% block discount)', pence: 54000 }, 'svc_45')], blockSize: 10, words: quick(zp, 'Block 1', 54000, 'block') });
-    Object.assign(zb, { status: 'SENT', sent_at: d(52), due_date: d(38) }); recordLocal(D, zb, 54000, 'bank', 'KHAN BLOCK1', d(50));
-    [49, 42, 35, 28, 21, 14, 7].forEach((k) => S('p_zara', d(k), 'svc_45', 'in person', zb.id));
-    await old(pat(D, 'p_tomas'), 'monthly', fmonth(twoAgo), [S('p_tomas', `${twoAgo}-06`, 'svc_assess', 'at school'), S('p_tomas', `${twoAgo}-06`, 'svc_travel'), ...['13', '20', '27'].map((x) => S('p_tomas', `${twoAgo}-${x}`, 'svc_45', 'at school'))], 33, 20, 'bank', 'NFC-PO-88213');
-    await old(pat(D, 'p_tomas'), 'monthly', fmonth(lastMonth), ['03', '10', '17', '24'].map((x) => S('p_tomas', `${lastMonth}-${x}`, 'svc_45', 'at school')), 5, null);
+    const zp = pat(D, 'p_zara'), blockTotal = R(1400) * 10 * 0.9;
+    const zb = await makeInvoice(D, zp, { kind: 'block', period: 'Block 1', items: [tagLine(D, { name: '10 × Behaviour session (10% block discount)', pence: blockTotal }, 'svc_bt_0')], blockSize: 10, words: quick(zp, 'Block 1', blockTotal, 'block') });
+    Object.assign(zb, { status: 'SENT', sent_at: d(52), due_date: d(38) }); recordLocal(D, zb, blockTotal, 'bank', 'ALI BLOCK1', d(50));
+    [49, 42, 35, 28, 21, 14, 7].forEach((k) => S('p_zara', d(k), 'svc_bt_0', 'in person', zb.id));
+    await old(pat(D, 'p_isla'), 'monthly', fmonth(twoAgo), [S('p_isla', `${twoAgo}-06`, 'svc_dx_0', 'at school'), S('p_isla', `${twoAgo}-06`, 'svc_travel'), ...['13', '20', '27'].map((x) => S('p_isla', `${twoAgo}-${x}`, 'svc_slt_0', 'at school'))], 33, 20, 'bank', 'CCT-PO-88213');
+    await old(pat(D, 'p_isla'), 'monthly', fmonth(lastMonth), ['03', '10', '17', '24'].map((x) => S('p_isla', `${lastMonth}-${x}`, 'svc_slt_0', 'at school')), 5, null);
     // Department spending this financial year, and money requests to the finance department.
     const fyStart = fyOf(today()).start, dd = (k) => { const x = d(k); return x < fyStart ? fyStart : x; };
-    [['ent', 120, 'Otoscope replacement heads', 'Equipment', 1240000], ['ent', 40, 'Disposable specula', 'Supplies', 38000], ['paed', 90, 'Growth charts and scales service', 'Equipment', 620000], ['neuro', 150, 'EEG cap replacements', 'Equipment', 1690000], ['neuro', 30, 'Conference: paediatric epilepsy', 'Training', 245000],
-      ['cardio', 100, 'Holter monitor service contract', 'Equipment', 980000], ['pt', 60, 'Treatment couch', 'Equipment', 410000], ['ot', 75, 'Sensory room equipment', 'Equipment', 350000], ['avt', 50, 'Toys and listening materials', 'Supplies', 120000],
-      ['slt', 80, 'CELF-5 test forms', 'Supplies', 260000], ['slt', 20, 'AAC device loan stock', 'Equipment', 310000], ['aud', 110, 'Audiometer calibration', 'Equipment', 450000], ['dx', 70, 'Assessment software licence', 'Other', 280000]]
-      .forEach(([k, ago, what, category, pence]) => D.spend.push({ id: uid('sp'), dept_id: 'dep_' + k, date: dd(ago), what, category, pence }));
-    const R = (k, ago, pence, purpose, supplier, status, extra = {}) => { const dp = D.departments.find((x) => x.id === 'dep_' + k); D.requests.push({ id: uid('rq'), dept_id: dp.id, created_at: new Date(Date.parse(d(ago) + 'T10:00:00Z')).toISOString(), pence, purpose, pay_to: supplier ? 'supplier' : 'department', payee_name: supplier ? supplier[0] : `${dp.code} ${dp.name}`, payee_email: supplier ? supplier[1] : dp.payout_email, status, reason: null, decided_at: null, payout: null, ...extra }); };
-    R('slt', 25, 9500, 'Replacement assessment forms', null, 'paid', { decided_at: new Date(Date.parse(dd(24) + 'T15:00:00Z')).toISOString(), payout: { batch_id: 'DEMO-HISTORY', item_id: 'SLT-01-demo', status: 'SUCCESS', seeded: true } });
-    R('cardio', 18, 30000, 'ECG paper rolls', ['HeartTrace Supplies', 'orders@hearttrace.example'], 'rejected', { decided_at: new Date(Date.parse(dd(17) + 'T11:00:00Z')).toISOString(), reason: 'Please order through the hospital’s ECG paper contract.' });
-    R('aud', 3, 64000, 'Hearing aid batteries and repair kits', ['SoundCare Supplies', 'sales@soundcare.example'], 'pending');
-    R('pt', 2, 18000, 'Resistance bands and balance boards', null, 'pending');
-    R('neuro', 1, 320000, 'EEG electrodes and conductive gel for the new clinic', ['NeuroSupply UK', 'accounts@neurosupply.example'], 'pending');
-    [[twoAgo, '01', 'Room hire at the community centre', 'Rent', 40000], [twoAgo, '09', 'Assessment forms', 'Materials', 8500], [twoAgo, '30', 'Mileage, school visits', 'Travel', 4200], [lastMonth, '01', 'Room hire at the community centre', 'Rent', 40000], [lastMonth, '12', 'HCPC registration (monthly share)', 'Professional', 1800], [lastMonth, '20', 'Picture cards and toys', 'Materials', 3150], [lastMonth, '28', 'Mileage, school visits', 'Travel', 3800], [today().slice(0, 7), '01', 'Room hire at the community centre', 'Rent', 40000]]
-      .forEach(([mo, dd, what, cat, pence]) => D.expenses.push({ id: uid('exp'), date: `${mo}-${dd}`, what, category: cat, pence }));
-    // An insured visit: Amara's excess was paid through PayPal; the rest is claimed from her insurer, not paid yet.
+    [['ent', 120, 'Otoscope replacement heads', 'Equipment', 45000], ['ent', 40, 'Disposable specula', 'Supplies', 3800], ['paed', 90, 'Growth charts and scales service', 'Equipment', 22000], ['neuro', 150, 'EEG cap replacements', 'Equipment', 68000], ['neuro', 30, 'Conference: paediatric epilepsy', 'Training', 18500],
+      ['bt', 100, 'Visual timers and token boards', 'Supplies', 9500], ['pt', 60, 'Treatment couch', 'Equipment', 38000], ['ot', 75, 'Sensory room equipment', 'Equipment', 52000], ['avt', 50, 'Toys and listening materials', 'Supplies', 12000],
+      ['slt', 80, 'CELF-5 test forms', 'Supplies', 26000], ['slt', 20, 'AAC device loan stock', 'Equipment', 61000], ['aud', 110, 'Audiometer calibration', 'Equipment', 35000], ['dx', 70, 'Assessment software licence', 'Other', 28000]]
+      .forEach(([k, ago, what, category, rupees]) => D.spend.push({ id: uid('sp'), dept_id: 'dep_' + k, date: dd(ago), what, category, pence: R(rupees) }));
+    const Q = (k, ago, rupees, purpose, supplier, status, extra = {}) => { const dp = D.departments.find((x) => x.id === 'dep_' + k); D.requests.push({ id: uid('rq'), dept_id: dp.id, created_at: new Date(Date.parse(d(ago) + 'T10:00:00Z')).toISOString(), pence: R(rupees), purpose, pay_to: supplier ? 'supplier' : 'department', payee_name: supplier ? supplier[0] : `${dp.code} ${dp.name}`, payee_email: supplier ? supplier[1] : dp.payout_email, status, reason: null, decided_at: null, payout: null, ...extra }); };
+    Q('slt', 25, 9500, 'Replacement assessment forms', null, 'paid', { decided_at: new Date(Date.parse(dd(24) + 'T15:00:00Z')).toISOString(), payout: { batch_id: 'DEMO-HISTORY', item_id: 'SLT-demo', status: 'SUCCESS', seeded: true } });
+    Q('bt', 18, 3000, 'Sensory toys for the waiting area', ['PlayWell Supplies', 'orders@playwell.example'], 'rejected', { decided_at: new Date(Date.parse(dd(17) + 'T11:00:00Z')).toISOString(), reason: 'Please order through the clinic’s toy and materials contract.' });
+    Q('aud', 3, 64000, 'Hearing aid batteries and repair kits', ['SoundCare Supplies', 'sales@soundcare.example'], 'pending');
+    Q('pt', 2, 18000, 'Resistance bands and balance boards', null, 'pending');
+    Q('neuro', 1, 320000, 'EEG electrodes and conductive gel for the new clinic', ['NeuroSupply India', 'accounts@neurosupply.example'], 'pending');
+    [[twoAgo, '01', 'Room rent', 'Rent', 40000], [twoAgo, '09', 'Assessment forms', 'Materials', 8500], [twoAgo, '30', 'Travel, school visits', 'Travel', 4200], [lastMonth, '01', 'Room rent', 'Rent', 40000], [lastMonth, '12', 'RCI registration (monthly share)', 'Professional', 1800], [lastMonth, '20', 'Picture cards and toys', 'Materials', 3150], [lastMonth, '28', 'Travel, school visits', 'Travel', 3800], [today().slice(0, 7), '01', 'Room rent', 'Rent', 40000]]
+      .forEach(([mo, day, what, cat, rupees]) => D.expenses.push({ id: uid('exp'), date: `${mo}-${day}`, what, category: cat, pence: R(rupees) }));
+    // An insured visit: Kavya's excess was paid through PayPal; the rest is claimed from her insurer, not paid yet.
     {
-      const am = pat(D, 'p_amara'), ses = S('p_amara', d(18), 'svc_hear');
-      const vi = await makeInvoice(D, am, { kind: 'session', period: fdate(d(18)), items: [tagLine(D, { name: `Hearing test, ${fdate(d(18))}`, pence: 8500 }, 'svc_hear')], sessionIds: [ses.id], words: quick(am, fdate(d(18)), 8500, 'session') });
-      await billInsurance(D, vi.id, { excess: '50' });
-      Object.assign(vi, { status: 'SENT', sent_at: d(17), due_date: d(3) }); recordLocal(D, vi, 5000, 'paypal', null, d(15));
+      const kp = pat(D, 'p_kavya'), ses = S('p_kavya', d(18), 'svc_aud_0');
+      const vi = await makeInvoice(D, kp, { kind: 'session', period: fdate(d(18)), items: [tagLine(D, { name: `Hearing test (PTA), ${fdate(d(18))}`, pence: R(800) }, 'svc_aud_0')], sessionIds: [ses.id], words: quick(kp, fdate(d(18)), R(800), 'session') });
+      await billInsurance(D, vi.id, { excess: '500' });
+      Object.assign(vi, { status: 'SENT', sent_at: d(17), due_date: d(3) }); recordLocal(D, vi, R(500), 'paypal', null, d(15));
       const cl = D.insurance_claims[0]; cl.submitted_at = new Date(Date.parse(d(17) + 'T10:00:00Z')).toISOString(); Object.assign(inv(D, cl.invoice_id), { sent_at: d(17), due_date: d(-13) });
     }
-    // Upcoming appointments for the check-in & pay demo (none checked in yet, so every PayPal hold is real).
+    // Upcoming appointments for the check-in & pay demo (none checked in yet).
     const later = (k) => addDays(today(), k);
-    [['p_freya', 'svc_eeg', later(0), '15:30'], ['p_arjun', 'svc_45', later(0), '16:15'], ['p_amara', 'svc_aid', later(1), '10:00'], ['p_liam', 'svc_intensive', later(2), '09:00'], ['p_tomas', 'svc_ot', later(1), '13:30']]
+    [['p_noah', 'svc_eeg', later(0), '15:30'], ['p_arjun', 'svc_slt_0', later(0), '16:15'], ['p_kavya', 'svc_aud_4', later(1), '10:00'], ['p_leo', 'svc_intensive', later(2), '09:00'], ['p_isla', 'svc_slt_0', later(1), '13:30']]
       .forEach(([pid, sid, date, time]) => book(D, { patient_id: pid, service_id: sid, date, time }));
     D.events = [];
     log(D, 'info', paypal.mode === 'mock' ? 'Demo data loaded (PayPal simulated).' : 'Demo data loaded. Unpaid invoices were created in the PayPal sandbox.');
@@ -418,7 +427,7 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
         const id = uid('p');
         D.patients.push({ id, name: String(b.name).slice(0, 80), known_as: String(b.known_as || firstWord(b.name)).slice(0, 40), caregivers: [{ name: String(b.caregiver_name).slice(0, 80), relation: String(b.relation || '').slice(0, 40), email: String(b.email || '').slice(0, 120), invoices: true }],
           payer: b.payer_type && b.payer_type !== 'family' ? { type: ['school', 'council', 'charity'].includes(b.payer_type) ? b.payer_type : 'charity', name: String(b.payer_name || 'Funder').slice(0, 80), email: String(b.payer_email || '').slice(0, 120) } : { type: 'family' },
-          plan: ['session', 'monthly', 'block'].includes(b.plan) ? b.plan : 'session', service_id: svc(D, b.service_id) ? b.service_id : 'svc_45', credit_pence: 0 });
+          plan: ['session', 'monthly', 'block'].includes(b.plan) ? b.plan : 'session', service_id: svc(D, b.service_id) ? b.service_id : defaultService(D), credit_pence: 0 });
         log(D, 'info', `Patient added: ${b.known_as || firstWord(b.name)}.`, id);
         const st = state(D, mode); st.added = id; return st;
       }
@@ -577,7 +586,7 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     return c;
   }
 
-  // ---------- outside providers: the hospital collects, the partner is paid its fee with PayPal Payouts ----------
+  // ---------- outside providers: the clinic collects, the partner is paid its fee with PayPal Payouts ----------
   const partner = (D, id) => (D.partners || []).find((x) => x.id === id);
   /** What each partner has earned from money actually collected, what has been paid out, and what is left to pay. */
   function partnerSummary(D) {
@@ -642,7 +651,13 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
   // is held on their PayPal (authorised, not taken). On arrival the hold is captured toward the visit's invoice and
   // the rest released; on a no-show it is kept as a fee; on a cancellation it is voided.
   const appt = (D, id) => (D.appointments || []).find((a) => a.id === id);
-  const SCALE = [{ id: 'full', label: 'Full price', percent: 0 }, { id: 's20', label: 'Household income under £40,000 a year', percent: 20 }, { id: 's40', label: 'Under £25,000 a year', percent: 40 }, { id: 's60', label: 'Under £15,000 a year, or on benefits', percent: 60 }];
+  // Sliding-scale bands, worded for the clinic's country (self-reported, no proof asked).
+  const BANDS = {
+    GBP: ['Household income under £40,000 a year', 'Under £25,000 a year', 'Under £15,000 a year, or on benefits'],
+    INR: ['Household income under ₹6 lakh a year', 'Under ₹3 lakh a year', 'Under ₹1.5 lakh a year, or a BPL / Antyodaya card'],
+    SEK: ['Household income under 400 000 kr a year', 'Under 250 000 kr a year', 'Under 150 000 kr a year, or on income support'],
+  }[currency] || ['Lower household income', 'Low household income', 'Very low household income, or on benefits'];
+  const SCALE = [{ id: 'full', label: 'Full price', percent: 0 }, { id: 's20', label: BANDS[0], percent: 20 }, { id: 's40', label: BANDS[1], percent: 40 }, { id: 's60', label: BANDS[2], percent: 60 }];
   const priceOf = (D, a) => { const base = svc(D, a.service_id).price_pence, band = SCALE.find((b) => b.id === a.scale) || SCALE[0]; return Math.round(base * (100 - band.percent) / 100); };
   const HOLD_DAYS = 3; // PayPal honours an authorisation in full for 3 days, so check-in opens 3 days before
   function book(D, b) {
@@ -733,7 +748,7 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
   async function cancelAppt(D, id, byFamily) {
     const a = appt(D, id);
     if (!a || !['booked', 'checked_in'].includes(a.status)) throw new Error('This appointment is already closed.');
-    if (byFamily && daysBetween(today(), a.at.slice(0, 10)) < 1) throw new Error('It’s less than a day before the appointment. Please call the hospital to cancel.');
+    if (byFamily && daysBetween(today(), a.at.slice(0, 10)) < 1) throw new Error('It’s less than a day before the appointment. Please call the clinic to cancel.');
     if (a.hold && a.hold.status === 'held') { await paypal.voidHold(a.hold.auth_id); a.hold.status = 'released'; }
     else if (a.hold) a.hold.status = 'released';
     a.status = 'cancelled';
@@ -741,7 +756,7 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
   }
 
   // ---------- departments: budgets, spending, and money requests paid with PayPal Payouts ----------
-  // The hospital allocates each department a budget for the financial year (1 April to 31 March).
+  // The clinic allocates each department a budget for the financial year (1 April to 31 March).
   // Departments log what they spend, and ask for money when they need it (for their own PayPal account or
   // straight to a supplier). The finance department sees what is used and left, then approves (PayPal Payouts sends
   // the money) or rejects. Income is still tagged by department code, for reporting only.
@@ -801,7 +816,8 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     const d = dept(D, b.dept_id); if (!d) throw new Error('Choose a department.');
     const pence = toPence(b.amount);
     if (!pence || !b.purpose) throw new Error('Say how much and what it is for.');
-    if (pence > 5000000) throw new Error('Requests over £50,000 go through the hospital’s purchasing process.');
+    const cap = currency === 'INR' ? 500000000 : 5000000;
+    if (pence > cap) throw new Error(`Requests over ${gbp(cap)} go through the purchasing process.`);
     const supplier = b.pay_to === 'supplier';
     const email = String(supplier ? b.payee_email || '' : d.payout_email || '').trim().slice(0, 120);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error(supplier ? 'Add the supplier’s PayPal email.' : 'Your department has no PayPal email yet. Ask the finance department to add it.');
@@ -988,16 +1004,16 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     if (ai && ai.assistant && !instant) {
       const s = D.settings;
       const who = team === 'finance'
-        ? `You are the finance assistant inside TJS Pay for ${s.practice}, a UK children's hospital. You work for the finance department, which allocates each department a budget for the financial year (April to March) and approves departments' money requests; approved requests are paid with PayPal Payouts, to the department's PayPal account or a supplier's. You do not invoice patients or chase payments: that is the billing office's job.`
-        : `You are the billing assistant inside TJS Pay for ${s.practice}, a UK children's hospital. You work for the billing office, which invoices patients and funders through PayPal, applies incoming payments to the right invoices, and follows up what is owed. Budgets and department spending belong to the finance department, not you.`;
+        ? `You are the finance assistant inside TJS Pay for ${s.practice}, ${where(s)}. You work for the finance department, which allocates each department a budget for the financial year (April to March) and approves departments' money requests; approved requests are paid with PayPal Payouts, to the department's PayPal account or a supplier's. You do not invoice patients or chase payments: that is the billing office's job.`
+        : `You are the billing assistant inside TJS Pay for ${s.practice}, ${where(s)}. You work for the billing office, which invoices patients and funders through PayPal, applies incoming payments to the right invoices, and follows up what is owed. Budgets and department spending belong to the finance department, not you.`;
       const how = team === 'finance'
         ? `- Propose pay_request only for requests that fit the department's budget; name any that would go over and leave them to the finance team to decide on screen.
 - You may look at unpaid invoices and monthly income to answer questions, but you cannot act on them.`
         : `- Only propose reminders for invoices that are still unpaid after the PayPal check.
 - If someone says they paid another way, don't propose a reminder for that invoice; mention it instead.
-- Reminders follow the hospital's own wording and schedule (days ${s.reminder_days.join(', ')} after sending). The "reason" is for staff, not the family.`;
+- Reminders follow the clinic's own wording and schedule (days ${s.reminder_days.join(', ')} after sending). The "reason" is for staff, not the family.`;
       const system = `${who} Today is ${today()}.
-Departments, each with a code: ${(D.departments || []).map((d) => `${d.code} ${d.name}`).join('; ')}. One hospital PayPal account receives every patient payment; each invoice line carries its department's code.
+Departments, each with a code: ${(D.departments || []).map((d) => `${d.code} ${d.name}`).join('; ')}. One clinic PayPal account receives every patient payment; each invoice line carries its department's code.
 You never see or discuss clinical information.
 How you work:
 - The current figures are in the request${team === 'billing' ? ', and PayPal was checked for payments just now' : ''}. Use the look-up tools only if you need something that isn't there.
@@ -1097,5 +1113,90 @@ Then reply in plain UK English: what you found and what you proposed, referring 
     return changed;
   }
 
-  return { handle, migrate, family, familyClaim, checkoutStart, checkoutFinish, sendDueInstalments, checkinView, checkinStart, checkinHold, cancelAppt, syncAll, refreshPayouts, reminders, seed, state, _test: { allocate, toPence, parseByRules, split, deptSplit, budgets, fyOf, partnerSummary } };
+  // ---------- connection with TJS: sessions in, billing status out ----------
+  const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  /** Where a session from TJS stands in billing, for TJS to show on the session. */
+  function tjsStatus(D, s) {
+    if (!s) return { state: 'unknown' };
+    const i = s.invoice_id && inv(D, s.invoice_id);
+    if (!i) return { state: 'to_invoice', amount: s.price_pence };
+    const st = i.status === 'DRAFT' ? 'draft' : ['PAID', 'MARKED_AS_PAID'].includes(i.status) ? 'paid' : i.status === 'CANCELLED' ? 'cancelled'
+      : i.due_date && i.due_date < today() && isOpen(i) ? 'overdue' : i.paid_pence > 0 ? 'part_paid' : 'invoiced';
+    return { state: st, amount: s.price_pence, invoice: i.period, invoice_total: i.total_pence, invoice_paid: i.paid_pence, paid_at: i.paid_at || null, sent_at: i.sent_at || null };
+  }
+  /*
+   * TJS sends its departments, services and fees, the patients with sessions to bill, and those sessions.
+   * New sessions wait in "to invoice" like any other; a session TJS no longer wants billed is withdrawn if it is not on
+   * an invoice yet. Returns each session's billing status. Amounts from TJS are in major units (rupees, pounds).
+   */
+  async function tjsSync(D, b) {
+    const cur = String((b.clinic && b.clinic.currency) || '').toUpperCase();
+    const fresh = !D.patients.length && !D.invoices.length;
+    if (cur && cur !== D.settings.currency) {
+      if (!fresh) throw new Error(`TJS bills in ${cur}, but TJS Pay is set to ${D.settings.currency}. Use the same currency in both.`);
+      D.settings.currency = cur;
+    }
+    const minor = (v) => Math.max(0, Math.round((Number(v) || 0) * 100));
+    const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+    let newPatients = 0, newSessions = 0, withdrawn = 0;
+    const warnings = [];
+    for (const d of (b.departments || []).slice(0, 100)) {
+      if (!d || !d.id) continue;
+      if (!dept(D, d.id)) {
+        let code = str(d.code || d.id.replace(/^dep_/, ''), 12).toUpperCase();
+        if (D.departments.some((x) => x.code === code)) code = code + '-' + (D.departments.length + 1);
+        D.departments.push({ id: str(d.id, 40), code, name: str(d.name, 60), budget_pence: 0, payout_email: '' });
+      }
+    }
+    for (const v of (b.services || []).slice(0, 500)) {
+      if (!v || !v.id || !dept(D, v.dept_id)) continue;
+      const x = svc(D, v.id);
+      // TJS sets each department's fees; TJS Pay follows them.
+      if (x) Object.assign(x, { name: str(v.name, 80) || x.name, minutes: Number(v.minutes) || x.minutes, price_pence: minor(v.price) || x.price_pence, department_id: v.dept_id });
+      else D.services.push({ id: str(v.id, 40), name: str(v.name, 80) || 'Service', minutes: Number(v.minutes) || 30, price_pence: minor(v.price), department_id: v.dept_id });
+    }
+    const byTjs = (id) => D.patients.find((p) => p.tjs_id === id);
+    for (const x of (b.patients || []).slice(0, 2000)) {
+      if (!x || !x.tjs_id || !x.name) continue;
+      const email = EMAIL.test(String(x.email || '').trim()) ? String(x.email).trim().slice(0, 120) : '';
+      let p = byTjs(x.tjs_id);
+      if (!p) {
+        const payer = str(x.guardian, 80) || str(x.name, 80);
+        p = { id: uid('p'), tjs_id: str(x.tjs_id, 40), case_code: str(x.case_code, 20), name: str(x.name, 80), known_as: firstWord(x.name), credit_pence: 0,
+          caregivers: [{ name: payer, relation: x.guardian ? 'Parent or guardian' : 'Self', email, invoices: true }], payer: { type: 'family' }, plan: 'session', service_id: defaultService(D) };
+        D.patients.push(p); newPatients++;
+      } else {
+        if (x.case_code) p.case_code = str(x.case_code, 20);
+        const c = billTo(p);
+        if (p.payer.type === 'family' && email && c && !c.email) c.email = email;
+      }
+    }
+    const status = {};
+    for (const x of (b.sessions || []).slice(0, 5000)) {
+      if (!x || !x.tjs_id) continue;
+      let s = D.sessions.find((y) => y.tjs_id === x.tjs_id);
+      const p = byTjs(x.patient_tjs_id);
+      if (!s && x.bill !== false && p) {
+        const sv = svc(D, x.service_id) || D.services.find((v) => v.department_id === x.dept_id && v.minutes && !v.plan_only);
+        if (!sv) { warnings.push(`No service for a session on ${x.date}: set fees in TJS.`); continue; }
+        await logSession(D, p.id, { date: /^\d{4}-\d{2}-\d{2}$/.test(x.date || '') ? x.date : today(), service_id: sv.id, where: ['in person', 'online', 'at school', 'at home'].includes(x.where) ? x.where : 'in person' });
+        s = D.sessions[0]; // logSession puts the new session first
+        s.tjs_id = str(x.tjs_id, 60);
+        if (x.price != null && !s.invoice_id) s.price_pence = minor(x.price);
+        newSessions++;
+      } else if (s && x.bill === false && !s.invoice_id) {
+        // Paid at the desk after all, or cancelled: nothing to invoice.
+        D.sessions = D.sessions.filter((y) => y !== s); withdrawn++; status[x.tjs_id] = { state: 'withdrawn' }; continue;
+      } else if (s && x.bill === false && s.invoice_id) {
+        warnings.push(`${pat(D, s.patient_id).known_as}, ${fdate(s.date)}: marked paid in TJS but already on an invoice here. Check it in TJS Pay.`);
+      } else if (s && !s.invoice_id && x.price != null) s.price_pence = minor(x.price);
+      if (s) status[x.tjs_id] = tjsStatus(D, s);
+    }
+    for (const id of (b.ask || []).slice(0, 5000)) if (!status[id]) { const s = D.sessions.find((y) => y.tjs_id === id); status[id] = s ? tjsStatus(D, s) : { state: 'unknown' }; }
+    D.tjs = { last_sync: now(), from: str(b.clinic && b.clinic.name, 80) };
+    if (newPatients || newSessions || withdrawn) log(D, 'info', `From TJS: ${newSessions} session${newSessions === 1 ? '' : 's'} to bill${newPatients ? `, ${newPatients} new patient${newPatients === 1 ? '' : 's'}` : ''}${withdrawn ? `, ${withdrawn} withdrawn` : ''}.`);
+    return { ok: true, currency: D.settings.currency, practice: D.settings.practice, sessions: status, added: { patients: newPatients, sessions: newSessions, withdrawn }, warnings };
+  }
+
+  return { tjsSync, tjsStatus, handle, migrate, family, familyClaim, checkoutStart, checkoutFinish, sendDueInstalments, checkinView, checkinStart, checkinHold, cancelAppt, syncAll, refreshPayouts, reminders, seed, state, _test: { allocate, toPence, parseByRules, split, deptSplit, budgets, fyOf, partnerSummary } };
 }

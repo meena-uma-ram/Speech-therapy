@@ -18,7 +18,7 @@ async function ensureTable(env) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS practice (id TEXT PRIMARY KEY, version INTEGER NOT NULL, doc TEXT NOT NULL, updated_at TEXT NOT NULL)').run();
   tableReady = true;
 }
-// "demo": the public demo (made-up hospital, open to all, sandbox emails redirected to the demo account).
+// "demo": the public demo (the TJS demo clinic, open to all, PayPal simulated).
 // Anything else (the default): a clinic's own copy (starts empty, needs ADMIN_PASSCODE, never loads demo data).
 const isClinic = (env) => env.CLINIC_MODE !== 'demo';
 
@@ -66,9 +66,15 @@ function aiGuard(env, D) {
   };
 }
 
+// The clinic's currency: what its data says, else CURRENCY for a clinic's copy. The demo is the TJS demo clinic, in rupees.
+const currencyOf = (env, D) => (D.settings && D.settings.currency) || (isClinic(env) ? env.CURRENCY || 'GBP' : 'INR');
+// Bump when the demo's made-up clinic changes, so the public demo reloads it.
+const DEMO_VERSION = 2;
+
 function practiceFor(env, D) {
   const origin = env.PUBLIC_URL || D.origin || '';
   return makePractice({
+    currency: currencyOf(env, D),
     paypal: paypal(env, D),
     ai: claude(env, aiGuard(env, D)),
     aiLimit: parseInt(env.AI_DAILY_LIMIT || '150', 10),
@@ -84,15 +90,20 @@ async function withPractice(env, fn, origin) {
   const { D, version } = await load(env);
   if (origin && D.origin !== origin) D.origin = origin;
   const before = version ? JSON.stringify(D) : '';
-  const P = practiceFor(env, D);
-  if (!D.settings) await P.seed(D, { empty: isClinic(env), name: env.PRACTICE_NAME });
-  // The demo reloads its made-up hospital when it was saved by an older version; a clinic's data is only extended.
+  let P = practiceFor(env, D);
+  if (!D.settings) { await P.seed(D, { empty: isClinic(env), name: env.PRACTICE_NAME }); if (!isClinic(env)) D.demo_version = DEMO_VERSION; }
+  // The demo reloads its made-up clinic when it was saved by an older version; a clinic's data is only extended.
   else if (isClinic(env)) P.migrate(D);
-  else if (!D.departments || !D.requests || !D.appointments || !D.partners) await P.seed(D);
+  else if (D.demo_version !== DEMO_VERSION) { for (const k of Object.keys(D)) if (k !== 'origin') delete D[k]; P = practiceFor(env, D); await P.seed(D); D.demo_version = DEMO_VERSION; }
+  P = practiceFor(env, D);
   const out = await fn(P, D);
   if (JSON.stringify(D) !== before) await save(env, D, version);
   return out;
 }
+
+// TJS calls from the browser (the single-device app) or from the clinic server. No cookies are used: the key is the credential.
+const cors = (res) => { res.headers.set('Access-Control-Allow-Origin', '*'); res.headers.set('Access-Control-Allow-Headers', 'content-type, x-tjs-key'); res.headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS'); res.headers.set('Access-Control-Max-Age', '86400'); return res; };
+function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let k = 0; k < a.length; k++) d |= a.charCodeAt(k) ^ b.charCodeAt(k); return d === 0; }
 
 async function body(req) { try { return await req.json(); } catch { return {}; } }
 
@@ -157,6 +168,16 @@ async function handleApi(req, env, url) {
     return json({ ok: true });
   }
 
+  // TJS sends sessions to bill and asks how they stand. Clinic copies need the shared TJS_KEY; the public demo is open.
+  if (path === '/api/tjs/sync' && method === 'POST') {
+    if (isClinic(env)) {
+      if (!env.TJS_KEY) return cors(fail('Set a TJS_KEY secret in TJS Pay, and the same key in TJS, to connect them.', 403));
+      if (!same(req.headers.get('x-tjs-key') || '', env.TJS_KEY)) return cors(fail('The TJS connection key is not right.', 401));
+    }
+    const b = await body(req);
+    return cors(json(await withPractice(env, (P, D) => P.tjsSync(D, b), url.origin)));
+  }
+
   // Everything else is the therapist's screen.
   if (!path.startsWith('/api/pay/')) return fail('Not found', 404);
   if (isClinic(env) && !env.ADMIN_PASSCODE) return fail('Set an ADMIN_PASSCODE secret before using TJS Pay with real patients (see “Use it in your clinic”).', 403);
@@ -169,12 +190,23 @@ async function handleApi(req, env, url) {
   return json(out);
 }
 
+// The public demo bills in rupees, which PayPal does not take inside India, so the demo simulates PayPal.
+const effective = (env) => (isClinic(env) ? env : { ...env, PAYPAL_MODE: 'mock' });
+
 export default {
   async fetch(req, env) {
+    env = effective(env);
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/')) {
+      if (url.pathname === '/api/tjs/sync' && req.method === 'OPTIONS') return cors(new Response(null, { status: 204 }));
       try { return await handleApi(req, env, url); }
-      catch (e) { console.error(e); return fail(e.message || 'Something went wrong.', 500); }
+      catch (e) {
+        // A message for the person (a missing amount, an invoice already paid) is a 400; a fault in the code is a 500.
+        const bug = e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError || e instanceof RangeError;
+        if (bug) console.error(e);
+        const r = fail(bug ? 'Something went wrong. Please try again.' : e.message || 'Something went wrong.', bug ? 500 : 400);
+        return url.pathname === '/api/tjs/sync' ? cors(r) : r;
+      }
     }
     const res = await env.ASSETS.fetch(req);
     // The family pages load PayPal's buttons, so it allows PayPal's domains. Every other page stays 'self' only.
@@ -187,6 +219,7 @@ export default {
   },
   // Every hour: check PayPal for payments (so the webhook is optional). At 09:00 UTC: send reminders that are due.
   async scheduled(event, env, ctx) {
+    env = effective(env);
     ctx.waitUntil(withPractice(env, async (P, D) => {
       await P.syncAll(D);
       await P.refreshPayouts(D);

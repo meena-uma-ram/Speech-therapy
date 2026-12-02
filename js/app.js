@@ -283,7 +283,8 @@
     if (!goals.length) goals = S.goalsForPatient(a.patientId).filter(function (g) { return g.status === 'active'; });
 
     if (tab === 'prep') {
-      const matIds = L.appointmentMaterialIds(a, m.goals);
+      // Another department's materials are not shared: list only the ones this person can see.
+      const matIds = L.appointmentMaterialIds(a, m.goals).filter(function (id) { return m.materials[id]; });
       const packed = S.state.packed[a.date] || {};
       html += courseworkPanel(a, p);
       html += '<section><h2>Goals for this session</h2>';
@@ -602,7 +603,7 @@
     html += '<section><h2>All materials for the day</h2><ul class="checklist">' + all.map(function (x) { return item(x, true); }).join('') + '</ul></section>';
     html += '<section><h2>By session</h2>' + appts.map(function (a) {
       const p = m.patients[a.patientId] || {};
-      const ids = L.appointmentMaterialIds(a, m.goals);
+      const ids = L.appointmentMaterialIds(a, m.goals).filter(function (id) { return m.materials[id]; });
       return '<article class="card"><div class="card-head"><strong>' + esc(L.formatTime(a.time)) + ' · ' + esc(nm(p)) + '</strong><a class="small" href="#/session/' + a.id + '">Open</a></div>' +
         (ids.length ? '<ul class="checklist">' + ids.map(function (id) {
           const x = m.materials[id];
@@ -997,7 +998,7 @@
   function visibleAppts(list) {
     const u = me(), pm = S.byId(S.state.patients);
     if (L.isOrgLead(u) || u.role === 'admin') return list;
-    if (u.role === 'supervisor') return list.filter(function (a) { return apptDeptId(a) === u.deptId || observing(a, u.id) || a.coverBy === u.id; });
+    if (u.role === 'supervisor') return list.filter(function (a) { return !a.busy && (apptDeptId(a) === u.deptId || observing(a, u.id) || a.coverBy === u.id); });
     return list.filter(function (a) {
       const p = pm[a.patientId];
       return p && (L.clinicianFor(a, p) === u.id || p.assignedTo === u.id || observing(a, u.id));
@@ -1353,7 +1354,9 @@
   }
 
   function sessionsCell(p) {
-    const c = L.sessionCounts(S.appointmentsFor(p.id), p.sessionsAllotted);
+    // Sessions allotted are speech therapy's: other departments' sessions don't count against them.
+    const slt = L.deptByDiscipline(S.state, 'slp');
+    const c = L.sessionCounts(S.appointmentsFor(p.id).filter(function (a) { return !slt || L.apptDept(S.state, a) === slt; }), p.sessionsAllotted);
     return '<td class="nowrap"><strong>' + c.attended + '/' + c.allotted + '</strong> attended' + (c.missed ? '<div class="small bad">' + c.missed + ' did not attend</div>' : '') +
       (c.rescheduled ? '<div class="small muted">' + c.rescheduled + ' rescheduled</div>' : '') + '</td>';
   }
@@ -1625,7 +1628,7 @@
     let html = '<header class="page-head"><div><h1>Privacy &amp; settings</h1><p class="muted">Privacy by design for patient data ' + (srv ? 'on your clinic\u2019s server' : 'on this device') + ' · ' + esc(region().name) + ': ' + esc(region().law) + '</p></div></header>';
 
     html += storageSection();
-    if (isLead) html += messagingSection() + mailSection();
+    if (isLead) html += messagingSection() + mailSection() + paySection();
     html += '<section class="card"><h2>How patient data is protected</h2><ul class="safeguards">' +
       (srv ? '<li>' + tick(true) + '<div><strong>Stays on your clinic\u2019s server.</strong> Records go only between this browser and the clinic computer, never to the app\u2019s makers or other websites. This device keeps nothing once you sign out.</div></li>' +
         '<li>' + tick(info.encryptedAtRest) + '<div><strong>Encrypted at rest on the server</strong> ' + (info.encryptedAtRest ? '(AES-256-GCM).' : '– not yet. Start the server with THERAPY_DATA_PASSPHRASE set, and turn on full-disk encryption.') + '</div></li>' +
@@ -2096,7 +2099,9 @@
   }
 
   function countsLine(p) {
-    const c = L.sessionCounts(S.appointmentsFor(p.id), p.sessionsAllotted);
+    // Sessions allotted are speech therapy's: other departments' sessions don't count against them.
+    const slt = L.deptByDiscipline(S.state, 'slp');
+    const c = L.sessionCounts(S.appointmentsFor(p.id).filter(function (a) { return !slt || L.apptDept(S.state, a) === slt; }), p.sessionsAllotted);
     return '<span class="counts"><strong>' + c.attended + '</strong> of ' + c.allotted + ' sessions attended' +
       (c.missed ? ' · <span class="bad">' + c.missed + ' did not attend</span>' : '') +
       (c.cancelled ? ' · ' + c.cancelled + ' cancelled' : '') +
@@ -2558,7 +2563,7 @@
   function viewReminders(params) {
     const date = params.date || L.addDays(L.todayISO(), 1);
     const ms = msgSettings();
-    const appts = visibleAppts(S.appointmentsOn(date)).filter(function (a) { return a.status === 'scheduled'; });
+    const appts = visibleAppts(S.appointmentsOn(date)).filter(function (a) { return a.status === 'scheduled' && S.patient(a.patientId); });
     const rows = appts.map(function (a) {
       const p = S.patient(a.patientId);
       const pick = L.reminderChannel(p, ms);
@@ -3937,11 +3942,8 @@
   }
 
   /* A session's department: recorded on department sessions; speech sessions belong to Speech therapy. */
-  function apptDeptId(a) {
-    if (a.deptId) return a.deptId;
-    const p = S.patient(a.patientId);
-    return p && p.status === 'active' ? ((S.departments().find(function (d) { return d.discipline === 'slp'; }) || {}).id || '') : '';
-  }
+  /* A session's department: department sessions record it; the rest are speech therapy's, whatever the patient's status now. */
+  function apptDeptId(a) { return a.busy && !a.deptId ? '' : L.apptDept(S.state, a); }
   function deptPatientIds(deptId) {
     const ids = {};
     S.state.episodes.forEach(function (e) { if (e.deptId === deptId && e.status !== 'declined') ids[e.patientId] = true; });
@@ -4189,6 +4191,7 @@
 
   /* The front desk's home: today's arrivals, who is waiting for a department, consent to record, recent registrations. */
   function viewIntake(params) {
+    payAutoSync();
     const st = S.state, today = L.todayISO();
     const arrivals = visibleAppts(S.appointmentsOn(today)).filter(function (a) { return a.status !== 'cancelled'; });
     const arrived = arrivals.filter(function (a) { return a.checkedInAt; }).length;
@@ -4219,9 +4222,9 @@
       '<section class="card"><h2>Waiting for a department</h2>' + (counts.length ? '<ul class="feed">' + counts.map(function (c) {
         return '<li><strong>' + esc(c.d.name) + '</strong><div class="muted small">' + (c.referred ? c.referred + ' referred, not yet accepted' : '') + (c.referred && c.waiting ? ' · ' : '') + (c.waiting ? c.waiting + ' waiting for a clinician' : '') + '</div></li>';
       }).join('') + '</ul>' : '<p class="muted small">Every patient is with a clinician.</p>') + '</section>' +
-      (paymentsDue().length ? '<section class="card"><h2>Payments due (' + paymentsDue().length + ')</h2><ul class="feed">' + paymentsDue().slice(0, 8).map(function (a) {
-        return '<li><strong>' + esc(pseud(S.patient(a.patientId))) + '</strong> · ' + esc(money(a.payment.amount)) + ' <span class="muted small">' + esc(deptName(apptDeptId(a))) + ' · ' + esc(L.formatDate(a.date, { day: 'numeric', month: 'short' })) + '</span> <button class="btn btn-sm btn-ghost" data-action="pay" data-id="' + a.id + '">Record payment</button></li>';
-      }).join('') + '</ul></section>' : '') +
+      (paymentsDue().length ? '<section class="card"><div class="card-head"><h2>Payments due (' + paymentsDue().length + ')</h2>' + (payConnected() ? '<button class="btn btn-sm" data-action="pay-sync">Send to TJS Pay</button>' : '') + '</div><ul class="feed">' + paymentsDue().slice(0, 8).map(function (a) {
+        return '<li><strong>' + esc(pseud(S.patient(a.patientId))) + '</strong> · ' + esc(money(a.payment.amount)) + ' <span class="muted small">' + esc(deptName(apptDeptId(a))) + ' · ' + esc(L.formatDate(a.date, { day: 'numeric', month: 'short' })) + '</span> ' + payState(a) + ' <button class="btn btn-sm btn-ghost" data-action="pay" data-id="' + a.id + '">Record payment</button></li>';
+      }).join('') + '</ul>' + (payConnected() ? '<p>' + payLastLine() + '</p>' : '') + '</section>' : '') +
       '<section class="card"><h2>Consent to record</h2>' + (noConsent.length ? '<ul class="feed">' + noConsent.slice(0, 8).map(function (p) {
         return '<li><a href="#/consent/' + p.id + '?next=' + encodeURIComponent('#/intake') + '">' + esc(nm(p)) + '</a> <span class="muted small">' + esc(p.caseCode) + '</span></li>';
       }).join('') + '</ul>' : '<p class="muted small">Everyone has consent on record.</p>') + '</section></div></div>';
@@ -4237,6 +4240,7 @@
 
   /* Every department's appointments for a day, with check-in, and booking for any clinician. */
   function viewAppointments(params) {
+    payAutoSync();
     const date = params.date || L.todayISO();
     const fDept = params.dept || '';
     const list = visibleAppts(S.appointmentsOn(date)).filter(function (a) { return !fDept || apptDeptId(a) === fDept; });
@@ -4810,7 +4814,7 @@
     const waiting = eps.filter(function (e) { return e.status === 'waiting'; });
     const refsIn = st.referrals.filter(function (r) { return r.status === 'pending' && (r.toDeptId ? ids.indexOf(r.toDeptId) >= 0 : lead || ids.indexOf('dep_slt') >= 0); });
     const pm = S.byId(st.patients);
-    const apptDept = function (a) { if (a.deptId) return a.deptId; const p = pm[a.patientId]; return p && p.status === 'active' ? (S.departments().find(function (d) { return d.discipline === 'slp'; }) || {}).id : ''; };
+    const apptDept = function (a) { return L.apptDept(st, a); };
     const appts = st.appointments.filter(function (a) { return a.status !== 'cancelled' && !a.busy && (lead || ids.indexOf(apptDept(a)) >= 0); });
     const todays = appts.filter(function (a) { return a.date === today; });
     const devices = st.devices.filter(function (d) { return lead || ids.indexOf(d.deptId) >= 0 || eps.some(function (e) { return e.patientId === d.patientId; }); });
@@ -4862,6 +4866,114 @@
     return html + '</div></div>';
   }
 
+  /* ---------- TJS Pay: sessions marked "Due" are invoiced there; their billing status comes back ---------- */
+
+  let payLast = null, paySyncing = false;
+  function payConfig() { return S.isServer() ? (S.serverInfo().tjsPay || {}) : (S.state.settings.tjsPay || {}); }
+  function payConnected() { const c = payConfig(); return S.isServer() ? !!c.connected : !!c.url; }
+  function canPaySync() { const u = me(); return u.role === 'admin' || L.isOrgLead(u); }
+  /* Send what is due and fetch statuses. Browser on its own: straight to TJS Pay. Clinic server: the server does it (it holds the key). */
+  function paySync(quiet) {
+    if (paySyncing || !payConnected() || !canPaySync()) return Promise.resolve(null);
+    paySyncing = true;
+    const c = payConfig();
+    let run;
+    if (S.isServer()) run = S.call('POST', 'api/tjs-pay/sync', {});
+    else {
+      const payload = L.paySyncPayload(S.state);
+      run = fetch(String(c.url).replace(/\/+$/, '') + '/api/tjs/sync', { method: 'POST', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, c.key ? { 'X-TJS-Key': c.key } : {}), body: JSON.stringify(payload) })
+        .then(function (res) { return res.json().catch(function () { return {}; }).then(function (j) { if (!res.ok) throw new Error(j.error || 'TJS Pay refused this (' + res.status + ').'); return j; }); },
+          function () { throw new Error('Can’t reach TJS Pay at ' + c.url + '.'); })
+        .then(function (res) {
+          const changed = L.applyPayResult(S.state, res);
+          changed.forEach(function (a) { S.upsert('appointments', a); });
+          if (changed.length) S.audit('Billing status from TJS Pay', null, changed.length + ' sessions updated');
+          res.changed = changed.length;
+          return res;
+        });
+    }
+    return run.then(function (res) {
+      paySyncing = false;
+      payLast = { at: Date.now(), ok: true, added: (res && res.added) || {}, warnings: (res && res.warnings) || [], changed: (res && res.changed) || 0, practice: res && res.practice };
+      if (!quiet) toast('TJS Pay: ' + ((payLast.added.sessions || 0) ? payLast.added.sessions + ' sent to invoice' : 'nothing new to send') + (payLast.changed ? ' · ' + payLast.changed + ' updated' : ''));
+      return payLast;
+    }, function (e) {
+      paySyncing = false;
+      payLast = { at: Date.now(), ok: false, error: e.message };
+      if (!quiet) toast(e.message);
+      return payLast;
+    });
+  }
+  /* Keep statuses fresh on the billing screens: at most every five minutes, in the background. */
+  function payAutoSync() {
+    if (!payConnected() || !canPaySync() || paySyncing || (payLast && Date.now() - payLast.at < 5 * 60 * 1000)) return;
+    const here = route;
+    paySync(true).then(function (r) { if (r && route === here) render(); });
+  }
+  function payState(a) {
+    const t = a.payment && a.payment.tjsPay;
+    if (!t) return a.payment && a.payment.status === 'due' && payConnected() ? '<span class="badge badge-muted nocap">Not sent to TJS Pay yet</span>' : '';
+    const cls = { paid: 'badge-good', overdue: 'badge-warn', part_paid: 'badge-info', invoiced: 'badge-info', draft: 'badge-muted', to_invoice: 'badge-muted', withdrawn: 'badge-muted', cancelled: 'badge-muted' }[t.state] || 'badge-muted';
+    return '<span class="badge ' + cls + ' nocap" title="TJS Pay' + (t.invoice ? ': invoice ' + esc(t.invoice) : '') + '">TJS Pay: ' + esc(L.PAY_STATES[t.state] || t.state) + '</span>';
+  }
+  function payLastLine() {
+    if (!payLast) return '<span class="muted small">Not checked yet on this device.</span>';
+    const when = new Date(payLast.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return payLast.ok ? '<span class="small">Last checked ' + esc(when) + (payLast.practice ? ' · ' + esc(payLast.practice) : '') + '.</span>' + (payLast.warnings || []).map(function (w) { return '<div class="small bad">' + esc(w) + '</div>'; }).join('')
+      : '<span class="small bad">' + esc(payLast.error) + ' (' + esc(when) + ')</span>';
+  }
+  /* Privacy & settings: connect TJS Pay (director). */
+  function paySection() {
+    const c = payConfig(), srv = S.isServer();
+    let h = '<section class="card" id="tjs-pay"><div class="card-head"><h2>TJS Pay: billing</h2>' + (payConnected() ? '<span class="badge badge-good">Connected</span>' : '<span class="badge badge-muted">Not connected</span>') + '</div>' +
+      '<p class="small">Sessions the front desk marks <strong>Due</strong> go to TJS Pay, which invoices the family (PayPal, or cash, UPI or bank transfer recorded there) and follows up. Each session here then shows <em>To invoice</em>, <em>Invoiced</em>, <em>Overdue</em> or <em>Paid</em>. ' +
+      'Only billing facts are sent: the patient’s name, case code, parent or guardian and email, the department, service, fee and date. Never diagnoses, notes or goals. Departments and fees set here are used there.</p>';
+    if (srv) {
+      h += '<p class="small">On the clinic server, the connection is set on the server so its key never reaches a browser: start it with <code>TJS_PAY_URL</code> and <code>TJS_PAY_KEY</code> (the same key as <code>TJS_KEY</code> in TJS Pay).' + (c.url ? ' Connected to <strong>' + esc(c.url) + '</strong>.' : '') + '</p>';
+    } else {
+      h += '<form id="tjs-pay-form"><div class="grid-2"><label>TJS Pay address<input name="url" type="url" value="' + esc(c.url || '') + '" placeholder="https://tjs-pay.yourclinic.in"></label>' +
+        '<label>Connection key<input name="key" type="password" autocomplete="off" value="' + esc(c.key || '') + '" placeholder="' + (S.isDemo() ? 'Not needed for the demo' : 'The TJS_KEY set in TJS Pay') + '"></label></div>' +
+        (S.isDemo() ? '<p class="small muted">The demo is connected to the TJS Pay demo: the same clinic, departments and patients, in rupees, with PayPal simulated.</p>' : '<p class="small muted">The key is kept on this device only. Anyone who has it can send sessions to TJS Pay and read their billing status.</p>') +
+        '<div class="actions"><button class="btn btn-primary" type="submit">Save</button>' + (c.url ? '<button class="btn" type="button" data-action="pay-disconnect">Disconnect</button>' : '') + '</div></form>';
+    }
+    if (payConnected()) h += '<div class="actions wrap"><button class="btn" data-action="pay-sync">Send due sessions and check now</button> ' + payLastLine() + (c.url && !srv ? ' <a class="small" href="' + esc(String(c.url).replace(/\/+$/, '')) + '" target="_blank" rel="noopener noreferrer">Open TJS Pay ↗</a>' : '') + '</div>';
+    return h + '</section>';
+  }
+  /* Reports: where the money marked due stands in TJS Pay. */
+  function payReportCard() {
+    if (!payConnected()) return '';
+    const by = {};
+    S.state.appointments.forEach(function (a) {
+      if (!a.payment || (!a.payment.tjsPay && !L.payBillable(a))) return;
+      const k = a.payment.tjsPay ? a.payment.tjsPay.state : 'not_sent';
+      by[k] = by[k] || { n: 0, amount: 0 }; by[k].n++; by[k].amount += Number(a.payment.amount) || 0;
+    });
+    const order = ['not_sent', 'to_invoice', 'draft', 'invoiced', 'part_paid', 'overdue', 'paid', 'cancelled', 'withdrawn'];
+    const rows = order.filter(function (k) { return by[k]; });
+    return '<section class="card"><div class="card-head"><h2>Billing in TJS Pay</h2><button class="btn btn-sm" data-action="pay-sync">Check now</button></div>' +
+      (rows.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Stage</th><th class="num">Sessions</th><th class="num">Amount</th></tr></thead><tbody>' + rows.map(function (k) {
+        return '<tr><td>' + esc(k === 'not_sent' ? 'Due, not sent yet' : L.PAY_STATES[k]) + '</td><td class="num">' + by[k].n + '</td><td class="num">' + esc(money(by[k].amount)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="muted small">Nothing has been marked due.</p>') + '<p>' + payLastLine() + '</p></section>';
+  }
+  Object.assign(ACTIONS, {
+    'pay-sync': function () { paySync(false).then(function () { render(); }); },
+    'pay-disconnect': function () {
+      if (!confirm('Disconnect TJS Pay on this device? Sessions already sent stay in TJS Pay.')) return;
+      delete S.state.settings.tjsPay; S.save(); payLast = null; S.audit('Disconnected TJS Pay'); render();
+    }
+  });
+  Object.assign(SUBMITS, {
+    'tjs-pay-form': function (form) {
+      const url = form.querySelector('[name=url]').value.trim(), key = form.querySelector('[name=key]').value.trim();
+      if (url && !/^https:\/\/[^\s/]+/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(url)) { toast('Use the https:// address of your TJS Pay.'); return; }
+      S.state.settings.tjsPay = url ? { url: url.replace(/\/+$/, ''), key: key } : undefined;
+      if (!url) delete S.state.settings.tjsPay;
+      S.save(); payLast = null; S.audit(url ? 'Connected TJS Pay' : 'Disconnected TJS Pay', null, url);
+      if (url) paySync(false).then(function () { render(); }); else render();
+    }
+  });
+
   /* ---------- fees and payments ---------- */
 
   function money(n) { return L.formatMoney(n, L.currencyFor(S.state.settings)); }
@@ -4870,7 +4982,7 @@
     const p = a.payment;
     if (!p) return '<span class="badge badge-muted">No payment yet</span>';
     const cls = { paid: 'badge-good', insurance: 'badge-info', waived: 'badge-muted', due: 'badge-warn' }[p.status] || '';
-    return '<span class="badge ' + cls + ' nocap">' + esc(L.PAY_STATUS[p.status] || p.status) + ' ' + esc(money(p.amount)) + '</span>';
+    return '<span class="badge ' + cls + ' nocap">' + esc(L.PAY_STATUS[p.status] || p.status) + ' ' + esc(money(p.amount)) + '</span>' + (p.tjsPay || p.status === 'due' ? ' ' + payState(a) : '');
   }
   /* Check in (optionally) and record what was charged and how it was paid. */
   function paymentForm(a, checkIn) {
@@ -4883,7 +4995,7 @@
       '<div class="grid-3"><label>Payment<select name="status">' + Object.keys(L.PAY_STATUS).map(function (k) { return opt(k, L.PAY_STATUS[k], k === (p.status || 'paid')); }).join('') + '</select></label>' +
       '<label>Method<select name="method">' + opt('', '—') + L.PAY_METHODS.map(function (m) { return opt(m, m, m === p.method); }).join('') + '</select></label>' +
       '<label>Receipt no.<input name="receipt" value="' + esc(p.receipt || '') + '"></label></div>' +
-      '<p class="small muted">Recorded for the department’s income report. Mark it <em>Due</em> to collect later.</p>',
+      '<p class="small muted">Recorded for the department’s income report. Mark it <em>Due</em> to collect later' + (payConnected() ? ': TJS Pay then invoices the family.' : '.') + '</p>',
       function (fd) {
         const svc = S.state.services.find(function (x) { return x.id === fd.get('service'); }) || {};
         a.payment = { serviceId: svc.id || '', service: svc.name || '', amount: Number(fd.get('amount')) || 0, status: fd.get('status'), method: fd.get('method'), receipt: fd.get('receipt').trim(),
@@ -5070,6 +5182,7 @@
   function viewFigures(params) {
     const u = me();
     if (!L.isOrgLead(u)) return noAccess();
+    payAutoSync();
     const year = Number(params.year) || Number(L.todayISO().slice(0, 4));
     const metric = ['income', 'newPatients', 'patientsSeen', 'attended'].indexOf(params.metric) >= 0 ? params.metric : 'income';
     const rep = L.yearReport(S.state, year);
@@ -5093,6 +5206,7 @@
     html += '<section class="card"><h2>Income by department, ' + year + '</h2><ul class="bars">' + rep.map(function (r) {
       return '<li><span class="bars-label">' + esc(r.dept.name) + '</span><span class="bar"><span style="width:' + Math.round(r.total.income / maxInc * 100) + '%"></span></span><span class="bars-value">' + esc(money(r.total.income)) + '</span></li>';
     }).join('') + '</ul></section>';
+    html += payReportCard();
     // Register status: each department's monthly register
     html += '<section class="card"><h2>Department monthly registers, ' + year + '</h2><div class="table-wrap"><table class="tbl reg-grid"><thead><tr><th>Department</th>' + MONTHS.map(function (m) { return '<th>' + m + '</th>'; }).join('') + '</tr></thead><tbody>' +
       rep.map(function (r) {

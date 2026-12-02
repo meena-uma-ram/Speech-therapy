@@ -15,7 +15,11 @@
   const V = { dmonth: null, tab: 'week', filter: 'all', patient: null, month: null, ask: '', plan: null, busy: false, results: null };
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const gbp = (p) => (p < 0 ? '−' : '') + '£' + (Math.abs(p) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Amounts are in minor units, shown in the clinic's currency.
+  const LOCALES = { GBP: 'en-GB', INR: 'en-IN', SEK: 'sv-SE', EUR: 'en-IE', USD: 'en-US' };
+  const cur = () => (S && S.settings && S.settings.currency) || 'GBP';
+  const sym = () => new Intl.NumberFormat(LOCALES[cur()] || 'en-GB', { style: 'currency', currency: cur() }).formatToParts(0).find((x) => x.type === 'currency').value;
+  const gbp = (p) => (p < 0 ? '−' : '') + new Intl.NumberFormat(LOCALES[cur()] || 'en-GB', { style: 'currency', currency: cur(), minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(p) / 100);
   const m = (p) => `<span class="m">${gbp(p)}</span>`;
   const words = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
   const count = (n, one, many) => n + ' ' + (n === 1 ? one : many);
@@ -133,7 +137,7 @@
     });
     $('demo-note').innerHTML = S.clinic
       ? (S.mode === 'live' ? '' : 'PayPal sandbox: test money only. Switch PAYPAL_MODE to live when you are ready.')
-      : `${S.mode === 'mock' ? 'Test mode: PayPal is simulated.' : 'Public demo: made-up hospital and patients, PayPal sandbox, no real money.'} <a href="/own">Use TJS Pay in your clinic</a> with your own PayPal account.`;
+      : `${'Public demo: Bright Steps Clinic, the same made-up clinic as the TJS demo, in rupees. PayPal is simulated (it takes no rupee payments inside India).'} <a href="/own">Use TJS Pay in your clinic</a> with your own PayPal account.`;
     const view = $('view');
     if (V.tab === 'week') view.innerHTML = weekView();
     if (V.tab === 'patients') view.innerHTML = V.patient ? patientView(pat(V.patient)) : patientsView();
@@ -199,7 +203,7 @@
       <section class="panel record" aria-labelledby="pw-h"><div class="panel-h"><h2 id="pw-h">Record a payment</h2></div><div class="panel-b">
         <p class="muted">For money that came outside PayPal. Type it as you’d say it.</p>
         <label class="sr" for="pw">Payment</label>
-        <textarea id="pw" maxlength="600" placeholder="Liam paid 135 cash"></textarea>
+        <textarea id="pw" maxlength="600" placeholder="Leo paid 2700 cash"></textarea>
         <div class="actions" data-mt8><button class="btn small" data-act="parse">Check</button></div>
         <div id="pw-out" aria-live="polite"></div></div></section>
       <section class="panel"><div class="panel-b"><p class="muted fs-85">Reminders go out automatically each morning. To send any that are due right now:</p><div class="actions" data-mt8><button class="btn small line" data-act="reminders">Send due reminders</button></div></div></section>
@@ -272,7 +276,7 @@
     const B = DEP, T = B.totals, waiting = B.requests.filter((r) => ['pending', 'failed'].includes(r.status)), done = B.requests.filter((r) => !['pending', 'failed'].includes(r.status));
     return `<div class="page-h"><h1>Budgets and requests</h1><span class="muted">Finance department · financial year ${esc(B.fy)}</span></div>
     ${assistantView()}
-    <p class="muted dep-intro">Finance allocates each department a budget for the year, within the overall budget set by the hospital’s leadership. Departments log what they spend and ask for money when they need it. You see what is used and left, then approve (the money is sent with <b>PayPal Payouts</b>, to the department’s PayPal account or straight to a supplier) or reject.</p>
+    <p class="muted dep-intro">Finance allocates each department a budget for the year, within the overall budget set by the clinic’s leadership. Departments log what they spend and ask for money when they need it. You see what is used and left, then approve (the money is sent with <b>PayPal Payouts</b>, to the department’s PayPal account or straight to a supplier) or reject.</p>
     <section class="panel"><div class="panel-h"><h2>Money requests</h2><div class="actions">${done.some((r) => ['sending', 'unclaimed'].includes(r.status)) ? '<button class="btn small line" data-act="payout-refresh">Check status with PayPal</button>' : ''}<span class="muted">${waiting.length} waiting</span></div></div>
       ${waiting.length ? `<ul class="rows">${waiting.map((r) => requestRow(r, true)).join('')}</ul>` : '<p class="empty">No requests waiting.</p>'}
       ${done.length ? `<details class="done"><summary>Decided (${done.length})</summary><ul class="rows">${done.map((r) => requestRow(r, true)).join('')}</ul></details>` : ''}</section>
@@ -285,10 +289,10 @@
       ${(B.partners || []).length ? `<ul class="rows">${B.partners.map((x) => `<li class="rq"><div><p><b>${esc(x.name)}</b> <span class="muted">${esc(x.what || '')}</span></p>
         <p class="muted">Earned from payments collected: ${m(x.earned)} · paid: ${m(x.paid)} · <b>to pay: ${m(x.to_pay)}</b>${x.payouts.length ? ` · last payout ${rqTag(x.payouts[0].status)}` : ''}</p></div>
         <div class="actions">${x.to_pay ? `<button class="btn small" data-act="pt-pay" data-id="${esc(x.id)}">Pay ${esc(gbp(x.to_pay))} with PayPal</button>` : ''}</div></li>`).join('')}</ul>
-        <p class="note">The patient pays the hospital; the partner who did the work (for example the PET-CT scan) is paid its agreed fee from money actually collected.</p>` : '<p class="empty">No outside providers.</p>'}</section>
+        <p class="note">The patient pays the hospital; the partner who did the work (for example the MRI scan) is paid its agreed fee from money actually collected.</p>` : '<p class="empty">No outside providers.</p>'}</section>
     <section class="panel"><div class="panel-h"><h2>Spending logged by departments</h2></div>${B.spend.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Code</th><th>What</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>${B.spend.slice(0, 20).map((x) => `<tr><td>${esc(day(x.date))}</td><td><span class="code">${esc(x.code)}</span></td><td>${esc(x.what)}</td><td>${esc(x.category)}</td><td class="num">${m(x.pence)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nothing logged yet.</p>'}</section>
     <section class="panel"><div class="panel-h"><h2>Budgets and PayPal accounts</h2><button class="btn small" data-act="save-depts">Save</button></div>
-      <div class="tbl"><table><thead><tr><th>Code</th><th>Department</th><th>Budget ${esc(B.fy)} (£)</th><th>Department’s PayPal email</th></tr></thead><tbody>
+      <div class="tbl"><table><thead><tr><th>Code</th><th>Department</th><th>Budget ${esc(B.fy)} (${esc(sym())})</th><th>Department’s PayPal email</th></tr></thead><tbody>
       ${S.departments.map((d) => `<tr data-dep="${esc(d.id)}"><td><input class="cd" value="${esc(d.code)}" maxlength="12" aria-label="Code"></td><td><input class="nm" value="${esc(d.name)}" maxlength="60" aria-label="Department name"></td><td><input class="bd" inputmode="decimal" value="${((d.budget_pence || 0) / 100).toFixed(0)}" aria-label="Budget for ${esc(d.code)}"></td><td><input class="em" type="email" value="${esc(d.payout_email || '')}" aria-label="PayPal email for ${esc(d.code)}"></td></tr>`).join('')}</tbody></table></div>
       <p class="note">Departments need only a PayPal account that can receive money at this email; no PayPal app or keys. In the sandbox demo, every payout goes to the demo account so you can see it arrive.</p></section>`;
   }
@@ -303,7 +307,7 @@
     <div class="figs dep-figs"><div class="fig"><span>Budget</span><b class="m">${gbp(r.budget)}</b></div><div class="fig"><span>Used</span><b class="m">${gbp(r.used)}</b>${bar(r.used, r.budget)}</div><div class="fig${r.left < 0 ? ' late' : ''}"><span>Left</span><b class="m">${gbp(r.left)}</b></div><div class="fig"><span>Waiting for Finance</span><b class="m">${gbp(r.waiting_pence)}</b></div></div>
     <div class="two-col"><div>
       <section class="panel"><div class="panel-h"><h2>Ask for money</h2></div><div class="form">
-        <div class="two"><label>How much (£)<input id="rq-amt" inputmode="decimal"></label><label>Pay to<select id="rq-to"><option value="department">Our PayPal account${d.payout_email ? ` (${esc(d.payout_email)})` : ''}</option><option value="supplier">A supplier</option></select></label></div>
+        <div class="two"><label>How much (${esc(sym())})<input id="rq-amt" inputmode="decimal"></label><label>Pay to<select id="rq-to"><option value="department">Our PayPal account${d.payout_email ? ` (${esc(d.payout_email)})` : ''}</option><option value="supplier">A supplier</option></select></label></div>
         <label>What it’s for<input id="rq-purpose" maxlength="200" placeholder="e.g. Hearing aid batteries and repair kits"></label>
         <div class="two" id="rq-sup" hidden><label>Supplier<input id="rq-sname" maxlength="80"></label><label>Supplier’s PayPal email<input id="rq-semail" type="email" maxlength="120"></label></div>
         <div class="actions"><button class="btn" data-act="rq-ask">Send to Finance</button><span class="muted fs-82">The finance department checks it against your budget and pays it with PayPal.</span></div></div></section>
@@ -312,9 +316,9 @@
         <label>Date<input type="date" id="sp-date" value="${esc(S.today)}" max="${esc(S.today)}"></label>
         <label>What<input id="sp-what" maxlength="100" placeholder="e.g. Disposable specula"></label>
         <label>Category<select id="sp-cat"><option>Supplies</option><option>Equipment</option><option>Staff</option><option>Training</option><option>Travel</option><option>Other</option></select></label>
-        <label>Amount (£)<input id="sp-amt" inputmode="decimal" size="8"></label>
+        <label>Amount (${esc(sym())})<input id="sp-amt" inputmode="decimal" size="8"></label>
         <button class="btn" data-act="sp-log">Log</button></div>
-        <p class="note">For money spent another way, e.g. on the hospital card. It counts against your budget.</p>
+        <p class="note">For money spent another way, e.g. on the clinic card. It counts against your budget.</p>
         ${spend.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>What</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>${spend.slice(0, 10).map((x) => `<tr><td>${esc(day(x.date))}</td><td>${esc(x.what)}</td><td>${esc(x.category)}</td><td class="num">${m(x.pence)}</td></tr>`).join('')}</tbody></table></div>` : ''}</section>
     </div><aside>
       <section class="panel"><div class="panel-h"><h2>Log a session</h2></div><div class="form">
@@ -462,7 +466,7 @@
     const sessions = L.ses.slice().sort((a, b) => b.date.localeCompare(a.date));
     const invs = L.invs.slice().sort((a, b) => (b.sent_at || b.created_at).localeCompare(a.sent_at || a.created_at));
     return `<button class="btn text back" data-act="all-patients">‹ Patients</button>
-    <div class="p-head"><div><h1>${esc(p.name)}</h1>${p.known_as !== p.name ? `<p class="muted">Known as ${esc(p.known_as)}</p>` : ''}<div class="tags">${tagsFor(p, L)}</div></div>
+    <div class="p-head"><div><h1>${esc(p.name)}</h1>${p.known_as !== p.name ? `<p class="muted">Known as ${esc(p.known_as)}</p>` : ''}${p.tjs_id ? `<p class="muted">From TJS${p.case_code ? ` · case ${esc(p.case_code)}` : ''}</p>` : ''}<div class="tags">${tagsFor(p, L)}</div></div>
       <div class="figs"><div class="fig"><span>Paid</span><b class="m">${gbp(paidTotal)}</b></div><div class="fig ${L.late.length ? 'late' : ''}"><span>Owed</span><b class="m">${gbp(L.owed)}</b></div>${p.credit_pence ? `<div class="fig"><span>Credit</span><b class="m">${gbp(p.credit_pence)}</b></div>` : ''}</div></div>
     <div class="p-grid">
       <section class="panel"><div class="panel-h"><h2>Details</h2></div><dl class="facts">
@@ -522,7 +526,7 @@
           <label>Date<input type="date" id="ex-date" value="${esc(mo.month === thisMonth ? S.today : mo.month + '-01')}"></label>
           <label>Item<input id="ex-what" maxlength="80" placeholder="Room hire"></label>
           <label>Category<select id="ex-cat"><option>Rent</option><option>Materials</option><option>Travel</option><option>Professional</option><option>Software</option><option>Other</option></select></label>
-          <label>Amount (£)<input id="ex-amt" inputmode="decimal"></label>
+          <label>Amount (${esc(sym())})<input id="ex-amt" inputmode="decimal"></label>
           <button class="btn" data-act="add-exp">Add</button>
         </div></section>
     </div><div>
@@ -534,7 +538,7 @@
   }
   async function loadMoney() { M = await window.TJSPayAPI('money', { month: V.month }); render(); }
   function csv() {
-    const rows = [['Type', 'Date', 'Patient or item', 'Method or category', 'Reference', 'Amount (GBP)']];
+    const rows = [['Type', 'Date', 'Patient or item', 'Method or category', 'Reference', 'Amount (' + cur() + ')']];
     S.payments.filter((p) => p.date.slice(0, 7) === V.month).forEach((p) => rows.push(['Payment in', p.date, pat(p.patient_id).name, howShort(p.method), p.reference || '', (p.pence / 100).toFixed(2)]));
     M.expenses.forEach((e) => rows.push(['Expense', e.date, e.what, e.category, '', (-e.pence / 100).toFixed(2)]));
     rows.push(['PayPal fees (estimate)', '', '', '', '', (-M.fees / 100).toFixed(2)]);
@@ -550,6 +554,10 @@
     const texts = s.reminder_days.map((d, k) => s.reminder_texts[Math.min(k, s.reminder_texts.length - 1)]);
     return `<div class="page-h"><h1>Settings</h1><div class="actions"><button class="btn" data-act="save-settings">Save</button></div></div>
     <div class="settings-grid">
+      <section class="panel"><div class="panel-h"><h2>TJS</h2></div><div class="panel-b">
+        ${S.tjs ? `<p>Connected to <b>${esc(S.tjs.from || 'TJS')}</b>. Last sync ${esc(day(S.tjs.last_sync))} at ${esc(S.tjs.last_sync.slice(11, 16))} UTC.</p>` : '<p class="muted">Not connected yet.</p>'}
+        <p class="muted">Sessions the TJS front desk marks <b>Due</b> arrive here to invoice, with their department, service and fee; TJS shows each one’s status (to invoice, invoiced, overdue, paid). TJS sets the departments and fees. ${S.clinic ? 'A clinic’s copy needs a <span class="mono">TJS_KEY</span> secret here and the same key in TJS.' : 'The demo is open to the TJS demo.'}</p>
+        <p class="muted">Amounts are in ${esc(cur())}.</p></div></section>
       <section class="panel"><div class="panel-h"><h2>Practice</h2></div><div class="form">
         <label>Practice name<input id="st-practice" value="${esc(s.practice)}" maxlength="80"></label>
         <label>Your name<input id="st-therapist" value="${esc(s.therapist)}" maxlength="40"></label></div></section>
@@ -562,12 +570,12 @@
         <label>Invoice the next block at session<input id="st-renew" value="${s.renew_at}" inputmode="numeric"></label>
         <label>Then<select id="st-action"><option value="send"${s.renew_action === 'send' ? ' selected' : ''}>Send it automatically</option><option value="draft"${s.renew_action === 'draft' ? ' selected' : ''}>Save as a draft for me to review</option></select></label></div></section>
       <section class="panel"><div class="panel-h"><h2>Deposits for high-demand appointments</h2></div><div class="form">
-        <label>Deposit held with PayPal (£)<input id="st-deposit" value="${((s.deposit_pence || 0) / 100).toFixed(2)}" inputmode="decimal"></label>
+        <label>Deposit held with PayPal (${esc(sym())})<input id="st-deposit" value="${((s.deposit_pence || 0) / 100).toFixed(2)}" inputmode="decimal"></label>
         <fieldset class="dep-svcs"><legend>Services that need a deposit</legend>${S.services.filter((v) => v.minutes).map((v) => `<label class="chk"><input type="checkbox" data-depsvc="${esc(v.id)}"${(s.deposit_services || []).includes(v.id) ? ' checked' : ''}> ${depOfSvc(v.id) ? `<span class="code">${esc(depOfSvc(v.id).code)}</span> ` : ''}${esc(v.name)}</label>`).join('')}</fieldset>
         <p class="muted">Held on the family’s PayPal at check-in, not taken. On arrival it goes toward the bill; on a no-show it’s kept; on a cancellation it’s released.</p></div></section>
       <section class="panel"><div class="panel-h"><h2>PayPal fees</h2></div><div class="form">
         <label>Percentage per payment<input id="st-fee" value="${s.fee_percent}" inputmode="decimal"></label>
-        <label>Fixed fee per payment (£)<input id="st-fixed" value="${(s.fee_fixed_pence / 100).toFixed(2)}" inputmode="decimal"></label>
+        <label>Fixed fee per payment (${esc(sym())})<input id="st-fixed" value="${(s.fee_fixed_pence / 100).toFixed(2)}" inputmode="decimal"></label>
         <p class="muted">Used for the profit estimate only. Check your PayPal account for your rate.</p></div></section>
       <section class="panel" data-wide><div class="panel-h"><h2>Reminders</h2></div><div class="form">
         <label>Send reminders this many days after the invoice<input id="st-days" value="${esc(s.reminder_days.join(', '))}"></label>
@@ -631,7 +639,7 @@
       : d.reported ? `<h2>Thanks, ${esc(d.to)}</h2><p>You’ve already told us. ${esc(d.practice)} will check and confirm.</p>`
       : `<h2>Paid another way?</h2><p>Tell ${esc(d.practice)} and they’ll mark ${esc(d.child)}’s invoice for <b>${esc(d.period)}</b> (${esc(d.outstanding)}) as paid once they’ve checked.</p>
         <fieldset><legend>How did you pay?</legend>${[['bank', 'Bank transfer'], ['cash', 'Cash'], ['cheque', 'Cheque'], ['other', 'Something else']].map(([v, l], k) => `<label class="choice"><input type="radio" name="fm" value="${v}"${k ? '' : ' checked'}> ${l}</label>`).join('')}</fieldset>
-        <label>How much<input id="f-amt" inputmode="decimal" value="${esc(d.outstanding.replace('£', ''))}"></label>
+        <label>How much<input id="f-amt" inputmode="decimal" value="${esc(d.outstanding.replace(/[^\d.]/g, ''))}"></label>
         <label>Reference, if you used one<input id="f-ref" maxlength="80"></label>
         <button class="btn" id="f-send" type="button">Let them know</button>`;
     dlg().innerHTML = `<div class="dlg"><div class="head"><p class="muted">Family view (what ${esc(d.to)} sees)</p><button class="btn text" id="f-close" type="button">Close</button></div>
@@ -643,14 +651,14 @@
   }
   function openAddPatient() {
     dlg().innerHTML = `<form class="dlg" method="dialog"><div class="head"><h2>Add patient</h2><button class="btn text" value="close">Close</button></div>
-      <label>Full name<input id="a-name" maxlength="80" placeholder="e.g. Tomás Silva Pereira"></label>
-      <label>Known as<input id="a-known" maxlength="40" placeholder="e.g. Tomás"></label>
+      <label>Full name<input id="a-name" maxlength="80" placeholder="e.g. Isla Brown"></label>
+      <label>Known as<input id="a-known" maxlength="40" placeholder="e.g. Isla"></label>
       <div class="two"><label>Caregiver’s name<input id="a-cg" maxlength="80"></label><label>Relationship<input id="a-rel" maxlength="40" placeholder="Mum, grandad, foster carer…"></label></div>
       <label>Caregiver’s email<input id="a-email" type="email" maxlength="120"></label>
       <label>Paid by<select id="a-payer"><option value="family">The family</option><option value="school">A school</option><option value="council">A local authority</option><option value="charity">A charity or other funder</option></select></label>
       <div class="two" id="a-org" hidden><label>Organisation<input id="a-orgname" maxlength="80"></label><label>Their invoice email<input id="a-orgemail" type="email" maxlength="120"></label></div>
       <div class="two"><label>Billing<select id="a-plan"><option value="session">After each session</option><option value="monthly">Monthly statement</option><option value="block">Pay ahead in blocks</option></select></label>
-      <label>Usual service<select id="a-svc">${S.services.filter((s) => s.minutes).map((s) => `<option value="${esc(s.id)}"${s.id === 'svc_45' ? ' selected' : ''}>${esc(s.name)} (${m(s.price_pence)})</option>`).join('')}</select></label></div>
+      <label>Usual service<select id="a-svc">${S.services.filter((s) => s.minutes).map((s) => `<option value="${esc(s.id)}"${s.id === 'svc_slt_0' ? ' selected' : ''}>${esc(s.name)} (${m(s.price_pence)})</option>`).join('')}</select></label></div>
       <div class="actions"><button class="btn" id="a-save" type="button">Add patient</button></div></form>`;
     dlg().showModal();
     $('a-payer').onchange = (e) => { $('a-org').hidden = e.target.value === 'family'; };
@@ -698,7 +706,7 @@
       case 'reminders': act(b, 'reminders', {}, (d) => toast(d.sent ? `${count(d.sent, 'reminder', 'reminders')} sent.` : 'No reminders due.')); break;
       case 'parse': parse(b); break;
       case 'ins-split': act(b, 'insurance/split', { invoice_id: id }, () => toast('Split: the family’s excess stays on the invoice, and the rest is claimed from the insurer.')); break;
-      case 'ic-paid': { const amt = window.prompt('How much did the insurer pay (£)?'); if (amt === null) break; const ref = window.prompt('Payment reference (optional)') || ''; act(b, `insurance/${id}/paid`, { amount: amt, reference: ref }, () => toast('Recorded.')); break; }
+      case 'ic-paid': { const amt = window.prompt('How much did the insurer pay (' + sym() + ')?'); if (amt === null) break; const ref = window.prompt('Payment reference (optional)') || ''; act(b, `insurance/${id}/paid`, { amount: amt, reference: ref }, () => toast('Recorded.')); break; }
       case 'ic-rej': { const why = window.prompt('Why was it rejected?'); if (why === null) break; act(b, `insurance/${id}/rejected`, { reason: why }, () => toast('The full amount is now a draft invoice to the family.')); break; }
       case 'pt-pay': if (window.confirm('Pay this provider with PayPal Payouts?')) act(b, `partners/${id}/pay`, {}, () => toast('Sent with PayPal Payouts.')); break;
       case 'pl-make': act(b, 'plans', { patient_id: id, service_id: $('pl-svc').value, date: $('pl-date').value, deposit_percent: $('pl-dep').value, instalments: $('pl-n').value }, () => toast('Plan created. The deposit invoice was sent through PayPal.')); break;

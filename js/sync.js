@@ -128,7 +128,8 @@
     if (user.role === 'admin' && LINKED.indexOf(c) >= 0 && FRONT_DESK.indexOf(c) < 0) return false;
     switch (c) {
       case 'patients': return !!vis[rec.id];
-      case 'appointments': return !!vis[rec.patientId] || rec.coverBy === user.id || (rec.observers || []).some(function (o) { return o.userId === user.id; });
+      // An invitation that was declined no longer opens the session (nor the patient): the person sees it as busy.
+      case 'appointments': return !!vis[rec.patientId] || rec.coverBy === user.id || (rec.observers || []).some(function (o) { return o.userId === user.id && o.status !== 'declined'; });
       case 'messages': return rec.to === user.id || rec.from === user.id;
       case 'leave': return rec.userId === user.id || L.handlesLeaveOf(s, user, rec.userId);
       case 'events': return isAttendee(rec, user.id);
@@ -146,7 +147,7 @@
   /* Enough for a team calendar, nothing about the patient or the reason for leave. */
   function stub(c, rec, s, pm) {
     if (c === 'appointments') {
-      return { id: rec.id, date: rec.date, time: rec.time, duration: rec.duration, status: rec.status, room: rec.room || '', busy: true,
+      return { id: rec.id, date: rec.date, time: rec.time, duration: rec.duration, status: rec.status, room: rec.room || '', busy: true, deptId: L.apptDept(s, rec),
         clinicianId: clinicianOf(rec, pm), coverBy: rec.coverBy || '', coverNeeded: !!rec.coverNeeded,
         observers: (rec.observers || []).map(function (o) { return { userId: o.userId, role: o.role, status: o.status }; }) };
     }

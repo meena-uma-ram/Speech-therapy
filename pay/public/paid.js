@@ -24,7 +24,7 @@
         <fieldset><legend>How did you pay?</legend>
           ${[['bank', 'Bank transfer'], ['cash', 'Cash'], ['cheque', 'Cheque'], ['other', 'Something else']].map(([v, l], k) => `<label class="choice"><input type="radio" name="m" value="${v}"${k ? '' : ' checked'}> ${l}</label>`).join('')}
         </fieldset>
-        <div class="dlg" style="padding:0"><label>How much<input id="amount" inputmode="decimal" value="${esc(d.outstanding.replace('£', ''))}"></label>
+        <div class="dlg" style="padding:0"><label>How much<input id="amount" inputmode="decimal" value="${esc(d.outstanding.replace(/[^\d.]/g, ''))}"></label>
         <label>Reference, if you used one<input id="ref" maxlength="80" autocomplete="off"></label></div>
         <button class="btn" type="submit">Let them know</button>
         <p class="muted" id="err" role="alert" style="margin-top:8px"></p>

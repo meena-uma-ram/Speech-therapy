@@ -11,6 +11,7 @@ TJS is one code base (`index.html`, `js/`, `css/`). The same app runs in a brows
 | Phone layout | Done. Bottom navigation, one-column cards, large touch targets |
 | Clinic server (`server/`) | Done, tested. One clinic's shared records, role rules and the shared care record enforced on the server, encrypted at rest, HTTPS built in (`--tls-cert`, `--tls-key`) |
 | Hosted database (Supabase) | Schema and row-level security done and tested (`supabase/migrations/0001`–`0003`). The app does not talk to it yet (task 4.14 in [BACKEND-PLAN.md](BACKEND-PLAN.md)) |
+| TJS Pay (billing) | Separate Cloudflare Worker (`pay/`), deployed by hand with `wrangler deploy`. Connected to TJS: sessions marked *Due* are invoiced there and their status comes back. In India PayPal takes no rupee payments, so Indian clinics record cash, UPI and card there until an Indian provider (e.g. Razorpay) is added |
 | App store apps | Not started |
 
 ## The recommendation in one paragraph
