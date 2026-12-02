@@ -112,7 +112,8 @@
 
   function visiblePatients(user, s) {
     const g = grantsFor(user, s), out = {};
-    (s.patients || []).forEach(function (p) { if (L.canSeePatient(user, p, g, s.episodes)) out[p.id] = true; });
+    const sharing = (s.settings || {}).recordSharing;
+    (s.patients || []).forEach(function (p) { if (L.canSeePatient(user, p, g, s.episodes, sharing)) out[p.id] = true; });
     return out;
   }
 
@@ -190,6 +191,25 @@
 
   function find(s, c, id) { return (s[c] || []).find(function (x) { return x.id === id; }); }
 
+  function ownerReason(s, c, rec) {
+    const d = L.deptOf(s.departments, L.recordDept(s, c, rec));
+    return 'Read only: ' + (d ? d.name : 'another department') + ' keeps this record';
+  }
+  /* Keys that differ between two versions of a record. */
+  function changedKeys(a, b) {
+    return Object.keys(Object.assign({}, a, b)).filter(function (k) { return !same(a[k], b[k]); });
+  }
+  /*
+   * Changes to another department's session that anyone involved may make: cancelling an upcoming session when
+   * consent to treatment is withdrawn, and answering an invitation to observe or co-treat.
+   */
+  function sharedCareException(user, op, old) {
+    if (op.c !== 'appointments' || !old || op.del || !op.v) return false;
+    const keys = changedKeys(old, op.v);
+    if (old.status === 'scheduled' && op.v.status === 'cancelled' && keys.every(function (k) { return k === 'status' || k === 'cancelReason'; })) return true;
+    return keys.length === 1 && keys[0] === 'observers' && (old.observers || []).some(function (o) { return o.userId === user.id; });
+  }
+
   /* Returns '' if allowed, otherwise the reason. Checked against the server's full state before each change is applied. */
   function checkWrite(user, op, s) {
     const lead = L.isOrgLead(user);
@@ -236,6 +256,11 @@
       // Changing a record needs access to it as it stands (so it can be handed on, e.g. referred); adding one needs access to the new record.
       if (old && !canRead(user, op.c, old, s)) return 'No access to this record';
       if (!old && !op.del && !canRead(user, op.c, op.v, s)) return 'You would not have access to this record';
+      // Shared care record: other departments read this record, but only its own department changes it.
+      if (L.DEPT_OWNED.indexOf(op.c) >= 0 && !sharedCareException(user, op, old)) {
+        if (old && !L.canEditRecord(user, s, op.c, old)) return ownerReason(s, op.c, old);
+        if (!op.del && !L.canEditRecord(user, s, op.c, op.v)) return ownerReason(s, op.c, op.v);
+      }
       if (op.c === 'messages' && !old && op.v.from !== user.id) return 'Messages must come from you';
       if (op.c === 'leave' && !op.del && op.v.userId !== user.id && !L.handlesLeaveOf(s, user, op.v.userId)) return 'You can only enter your own leave';
       // Nobody approves their own leave: only the person's supervisor (or the director for supervisors) answers it.

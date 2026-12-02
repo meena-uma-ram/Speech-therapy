@@ -12,6 +12,8 @@ A patient can be with several departments at once. The **Departments** strip on 
 - **By referral.** Anyone caring for the patient chooses **Refer to department**. The head of the receiving department sees the patient and **accepts** or **declines** with a reason, and the person who referred is told either way.
 - **Directly.** Staff in a department register the patient themselves. A clinician gets the patient allotted to them; a department head puts the patient on the list to allot.
 
+**Shared care record.** Every department caring for a patient sees the others' work, read only. Open Noah as his speech therapist and the **All departments** tab shows the paediatrician's consultation and developmental screen, their plan (supplements, sleep routine), their goals and the next paediatric review, next to speech therapy's own goals and sessions. Each card says *Your department* or *Read only*. Only the department that owns a report, goal, session, session log, device or letter can change it (the director can change anything; the front desk still books and checks in every department's sessions). Two shared actions cross departments: withdrawing consent to treatment cancels every department's upcoming sessions, and anyone invited to observe or co-treat can answer the invitation. Under **Privacy → Settings** the director chooses who can open a record: the **care team** (departments caring for the patient or asked to; the default, and what the privacy notice describes) or the **whole clinic** (every department's clinicians and heads; students still only their own cases). The browser, the clinic server and the hosted database (`supabase/migrations/0003_shared_care.sql`) apply the same rule.
+
 The **Department** page gives a head referrals in, the list to allot, the patients in care and referrals sent out. A clinician sees their own patients there. Diagnostics and Speech therapy keep their own workflow (**Diagnostics**, **Cases**): referrals they accept join those queues, and their screens keep the department records up to date.
 
 **Who sees what**
@@ -34,7 +36,7 @@ Every department works the same way, with the same Department page tabs: Referra
 - **Materials** belong to a department. Nothing is lent between departments; the director sees them all.
 - **Team calendar** shows colleagues in the same department.
 
-The clinic server enforces the same rules, and so does the planned hosted database (`supabase/migrations/0002_departments.sql`).
+The clinic server enforces the same rules, and so does the planned hosted database (`supabase/migrations/0002_departments.sql` and `0003_shared_care.sql`).
 
 **Overview** is the home page for supervisors and department heads. It shows patients in care, today's sessions, referrals waiting, patients to allot, devices to review and sessions needing cover, with a table of every department and a "Needs attention" list.
 
@@ -280,6 +282,8 @@ It then opens in its own window with its own icon, and **works offline**. The of
 
 To try it locally: `npm start` (it opens the browser for you).
 
+**Store apps** (Google Play and the App Store) wrap this same app once it is hosted for the whole clinic: see [docs/HOSTING-PLAN.md](docs/HOSTING-PLAN.md), phase 2.
+
 ## Where the data lives
 
 - **Single file / static website:** only in the browser on this device (`localStorage`, encrypted if you set a passphrase). It does not sync between devices, and clearing browser data deletes it. If the passphrase is lost, the data cannot be recovered.
@@ -289,6 +293,7 @@ To try it locally: `npm start` (it opens the browser for you).
 
 | | |
 |---|---|
+| [docs/HOSTING-PLAN.md](docs/HOSTING-PLAN.md) | **Hosting plan**: web and mobile apps, the clinic server on a cloud server in India, then the app stores, costs and decisions |
 | [docs/SERVER-SETUP.md](docs/SERVER-SETUP.md) | Running the clinic server on one computer, with Tailscale |
 | [docs/SYNC-OPTIONS.md](docs/SYNC-OPTIONS.md) | Nine ways to connect the computers, and the choice |
 | [docs/BACKEND-PLAN.md](docs/BACKEND-PLAN.md) | Hosted version: Supabase (Mumbai) + Cloudflare Pages, the conditions, and the status of each task |
@@ -306,7 +311,7 @@ js/sync.js    record-level changes, who sees what, who may change what (shared b
 js/store.js   localStorage persistence, clinic-server sync, demo data
 server/       clinic server (Node.js, no dependencies), tested end to end
 bridge/       TJS Device Bridge for the fitting PC (Node.js, no dependencies), tested end to end
-supabase/     hosted backend schema with row-level security  →  npm run test:db (needs PostgreSQL)
+supabase/     hosted backend schema with row-level security (0003: shared care record)  →  npm run test:db (needs PostgreSQL)
 js/app.js     hash router, views, forms
 css/styles.css
 tests/        node --test unit and server tests  →  npm test

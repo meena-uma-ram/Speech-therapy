@@ -1007,6 +1007,8 @@
     open('p_suresh', 'dep_neuro', 'intake', 'u_neuro', 'u_desk', 'Stroke follow-up', 20);
     open('p_ananya', 'dep_ent', 'intake', 'u_ent', 'u_desk', 'Snoring and glue ear', 3);
     open('p_ishaan', 'dep_aud', 'intake', '', 'u_desk', 'Failed school hearing screen', 0);
+    // Noah (speech therapy, autism) is also followed by Paediatrics: speech therapy sees the paediatrician's report and plan, read only.
+    open('p_noah', 'dep_paed', 'referral', 'u_paed', 'u_paedhead', 'Developmental paediatric review: autism, sleep and restricted diet', 45);
 
     // Referrals between departments, in every state.
     const refer = function (pid, to, from, reason, priority, daysAgo) {
@@ -1051,6 +1053,15 @@
       replacement: 'Ask for "two more minutes" with a card; use a first–then board.', strategies: 'Visual schedule; 2-minute warnings with timer; offer choices; reinforce calm transitions.', measure: 'Daily frequency chart from school and home' });
     ev('ev_dev_paeds', 'p_dev', 'dep_paed', 'med-paeds', 'u_paed', 10, { milestones: [['Gross motor', '12', 'Yes'], ['Fine motor', '16', 'Yes'], ['Language', '14', 'Yes'], ['Social', '18', ''], ['Self-care', '15', '']],
       screen: 'ASQ-3: below cut-off in gross motor and communication', impression: 'Global developmental delay with hypotonia. Bloods and hearing test ordered; refer to physiotherapy.' }, 'draft');
+    ev('ev_noah_consult', 'p_noah', 'dep_paed', 'med-consult', 'u_paed', 42, { complaint: 'Autism diagnosed at 4. Poor sleep (wakes 2–3 times a night) and eats only six foods.',
+      history: 'Sleep onset after 23:00 most nights; screen use until bedtime. Diet: rice, curd, biscuits, banana, plain dosa, milk.', past: 'Term birth. First words at 2 years. No seizures.',
+      meds: 'None', allergies: 'None known', family: 'Cousin with autism', weight: 21.5, height: 120, hc: 52, exam: 'Well child. Growth on the 25th centile. No dysmorphic features. Neurological examination normal.',
+      impression: 'Autism spectrum disorder with behavioural insomnia of childhood and selective eating.',
+      investigations: [['Iron studies and ferritin', 'Restricted diet; restless sleep', 'Ferritin 14 ng/mL (low)'], ['Vitamin D', 'Restricted diet', '18 ng/mL (insufficient)'], ['', '', '']],
+      plan: 'Iron and vitamin D supplements for 3 months. Sleep routine: no screens after 19:30, bedtime 21:00, visual bedtime schedule. Refer to OT for feeding if no change in 3 months. Speech therapy to continue social communication goals.',
+      review: L.addDays(t, 21) });
+    ev('ev_noah_dev', 'p_noah', 'dep_paed', 'med-paeds', 'u_paed', 42, { milestones: [['Gross motor', '84', ''], ['Fine motor', '72', 'Yes'], ['Language', '54', 'Yes'], ['Social', '42', 'Yes'], ['Self-care', '66', '']],
+      screen: 'Vineland-3: adaptive behaviour composite 72', impression: 'Social and language skills well below age; motor skills near age level.' });
     ev('ev_suresh_neuro', 'p_suresh', 'dep_neuro', 'med-neuro', 'u_neuro', 18, { cranial: 'Right lower facial weakness', motor: 'Right arm 3/5, leg 4/5; tone increased; brisk reflexes on the right', sensory: 'Intact',
       coordination: 'Unable to walk unaided', seizures: 'None', eeg: 'MRI: left MCA territory infarct', impression: 'Left MCA stroke with right hemiparesis and expressive aphasia. Secondary prevention; PT and speech therapy.' });
 
@@ -1085,6 +1096,7 @@
     appt('a_arjun_avt', 'p_arjun', t, '14:00', 'u_avtstu', 'dep_avt', 60, 'AVT room');
     appt('a_dev_paed', 'p_dev', t, '12:00', 'u_paed', 'dep_paed', 20, 'Clinic 1');
     appt('a_ananya_ent', 'p_ananya', t, '16:00', 'u_ent', 'dep_ent', 20, 'Clinic 3');
+    appt('a_noah_paed', 'p_noah', L.addDays(t, 21), '11:00', 'u_paed', 'dep_paed', 20, 'Clinic 1');
     appt('a_suresh_neuro', 'p_suresh', L.addDays(t, 2), '09:30', 'u_neuro', 'dep_neuro', 20, 'Clinic 2');
 
     // Goals in their own disciplines.
@@ -1095,6 +1107,9 @@
     goal('g_kavya1', 'p_kavya', 'Auditory skills', 'Identify the Ling six sounds through listening alone', '6 of 6 sounds at 1 m in 3 sessions');
     goal('g_zara1', 'p_zara', 'Replacement skill', 'Use a "two more minutes" card at transitions', '80% of transitions without a meltdown for 2 weeks');
     goal('g_zara2', 'p_zara', 'Handwriting', 'Form lower-case letters on the line', '20 of 26 letters legible');
+    goal('g_noah_sleep', 'p_noah', 'Monitoring', 'Asleep by 21:30 on most nights', '5 of 7 nights on the family\u2019s sleep diary for 4 weeks');
+    goal('g_noah_iron', 'p_noah', 'Medication', 'Take iron and vitamin D supplements daily', 'Ferritin above 30 ng/mL at the 3-month blood test');
+    s.goals.filter(function (g) { return g.patientId === 'p_noah' && g.area !== 'Pragmatics'; }).forEach(function (g) { g.deptId = 'dep_paed'; });
     s.appointments.find(function (x) { return x.id === 'a_kavya_avt'; }).goalIds = ['g_kavya1'];
     s.appointments.find(function (x) { return x.id === 'a_zara_bt'; }).goalIds = ['g_zara1'];
     s.appointments.find(function (x) { return x.id === 'a_zara_ot'; }).goalIds = ['g_zara2'];
