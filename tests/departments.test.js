@@ -479,3 +479,51 @@ test('record sharing: "whole clinic" lets every department open any patient; stu
   // Still read only for audiology.
   assert.strictEqual(L.canEditRecord(u('u_aud'), s, 'goals', s.goals[0]), false);
 });
+
+test('the director oversees the front desk but does not do its work', () => {
+  const s = clinic();
+  const lead = s.users.find((u) => u.id === 'u_lead'), desk = s.users.find((u) => u.id === 'u_desk');
+  s.appointments = [{ id: 'a1', patientId: 'p1', date: '2026-12-10', time: '09:00', status: 'attended', observers: [] }];
+  const register = { c: 'patients', id: 'p9', v: { id: 'p9', name: 'New', status: 'registered' } };
+  const ask = { c: 'patients', id: 'p8', v: { id: 'p8', name: 'Asked for', status: 'requested' } };
+  const book = { c: 'appointments', id: 'a2', v: { id: 'a2', patientId: 'p1', date: '2026-12-11', time: '10:00', status: 'scheduled', observers: [] } };
+  const pay = { c: 'appointments', id: 'a1', v: Object.assign({}, s.appointments[0], { payment: { amount: 1200, status: 'paid' }, checkedInAt: '2026-12-10T09:01:00Z' }) };
+  const consent = { c: 'consents', id: 'c9', v: { id: 'c9', patientId: 'p1', purpose: 'treatment', action: 'grant' } };
+  assert.match(Sync.checkWrite(lead, register, s), /front desk registers/);
+  assert.match(Sync.checkWrite(lead, book, s), /front desk books/);
+  assert.match(Sync.checkWrite(lead, pay, s), /checks patients in/);
+  assert.match(Sync.checkWrite(lead, consent, s), /front desk or the clinician/);
+  assert.strictEqual(Sync.checkWrite(lead, ask, s), '', 'the director can ask for a patient');
+  for (const op of [register, book, pay, consent]) assert.strictEqual(Sync.checkWrite(desk, op, s), '', 'the front desk does it: ' + op.c);
+  // The deletion test's made-up patient is the director's to create and erase.
+  assert.strictEqual(Sync.checkWrite(lead, { c: 'patients', id: 'pt', v: { id: 'pt', name: 'Test', status: 'discharged', deletionTest: true } }, s), '');
+});
+
+test('case codes: letters of the department the patient first came to, one number across the clinic', () => {
+  const s = clinic();
+  assert.strictEqual(L.caseCode(2026, 7, L.deptCodeOf(s.departments, 'dep_aud')), 'AUD-26-007');
+  assert.strictEqual(L.deptCodeOf(s.departments, 'dep_slt'), 'SLT');
+  assert.strictEqual(L.deptCodeOf(s.departments, 'dep_dx'), 'SLT', 'speech diagnostics is lettered as speech');
+  assert.strictEqual(L.deptCodeOf(s.departments, 'nope'), 'TJS');
+  // Older patients: where they came first is worked out from their earliest department.
+  s.episodes.push({ id: 'e_aud', patientId: 'p2', deptId: 'dep_aud', status: 'active', openedAt: '2026-01-01' });
+  const p2 = s.patients.find((p) => p.id === 'p2'); delete p2.firstDeptId;
+  assert.strictEqual(L.firstDeptOf(s, p2), 'dep_aud');
+  assert.strictEqual(L.firstDeptOf(s, { id: 'px', firstDeptId: 'dep_ot' }), 'dep_ot');
+  const r = L.requestNewPatient(s, { name: 'Asked', toDeptId: 'dep_aud', reason: 'x' }, s.users.find((u) => u.id === 'u_lead'));
+  assert.strictEqual(r.patient.firstDeptId, 'dep_aud'); assert.strictEqual(r.patient.caseCode, '', 'a code only when registered');
+});
+
+test('on the clinic server the front desk, clinicians and department heads can register new patients', () => {
+  const s = clinic();
+  const U = (id) => s.users.find((u) => u.id === id);
+  const reg = (user, pid, extra, deptId) => Sync.applyFrom(U(user), s, [
+    { c: 'patients', id: pid, v: Object.assign({ id: pid, name: 'New ' + pid, status: 'registered' }, extra) },
+    { c: 'episodes', id: 'e_' + pid, v: { id: 'e_' + pid, patientId: pid, deptId: deptId, status: 'waiting' } },
+    { c: 'consents', id: 'c_' + pid, v: { id: 'c_' + pid, patientId: pid, purpose: 'treatment', action: 'grant' } }]);
+  assert.deepStrictEqual(reg('u_desk', 'n1', {}, 'dep_aud').rejected, []);
+  assert.deepStrictEqual(reg('u_audhead', 'n2', {}, 'dep_aud').rejected, []);
+  assert.strictEqual(reg('u_audhead', 'n3', {}, 'dep_slt').rejected.length, 2, 'not into another department');
+  assert.deepStrictEqual(reg('u_ther', 'n4', { status: 'active', assignedTo: 'u_ther' }, 'dep_slt').rejected, []);
+  assert.strictEqual(reg('u_ther', 'n5', { status: 'active', assignedTo: 'u_aud' }, 'dep_slt').rejected[0].i, 0, 'a therapist registers for themselves');
+});

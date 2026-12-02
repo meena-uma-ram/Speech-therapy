@@ -6,6 +6,8 @@ A workspace for a multi-department clinic. It started with speech **diagnostics*
 
 The organisation lead manages departments under **Privacy → Departments**. The organisation lead is a supervisor with no department. Each department has a discipline, which gives it the right forms and job titles. For example, a therapist in Audiology is an "Audiologist", and a supervisor in Physiotherapy is "Head of physiotherapy". People are put in a department when they are invited, or later with **Department** next to their name.
 
+**Case codes** show where a patient first came: the letters are that department's code (`AUD-26-047` came to Audiology first; speech patients, diagnostics included, are `SLT`), and the number runs across the whole clinic, so every code is unique. The code never changes when the patient is referred on. The patient page says *First came to …*, the patient list filters by it, and the director's **Reports** shows where new patients came first. Patients registered before this change keep their codes.
+
 A patient can be with several departments at once. The **Departments** strip on the patient page shows each one, its status (*Referred*, *To allot*, *In care*, *Discharged*) and the clinician. A patient reaches a department in one of three ways:
 
 - **From the front desk (Intake).** The front desk registers the patient with no clinical fields, records consent, and sends them to a department with a priority and reason. The patient then waits on that department's **To allot** list.
@@ -20,7 +22,7 @@ The **Department** page gives a head referrals in, the list to allot, the patien
 
 | Role | Home page | Sees |
 |---|---|---|
-| Director (organisation lead) | Overview | Every department, read only. Manages departments, people, supervisors' leave and erasure, but does not answer referrals, allot, assess, review students' work or arrange cover: each department's supervisor does that. |
+| Director (organisation lead) | Overview | Every department, read only. Manages departments, people, supervisors' leave and erasure, but does not answer referrals, allot, assess, review students' work or arrange cover: each department's supervisor does that. Oversees the front desk (its **Front desk** page, read only) but does not register patients, book, check in, take payments or record consent: the front desk does that. Can ask for a new patient. |
 | Department supervisor | My department | Their department's patients, sessions, materials, leave and students' work. |
 | Clinician | My day | Patients allotted to them, their department's waiting list, assessments and letters. |
 | Student | My day | Cases their supervisor allots (with the family's consent) and their coursework. |
