@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
 // PayPal Invoicing v2. Credentials stay in Worker secrets and never reach the browser.
 // PAYPAL_MODE=mock simulates PayPal for local testing; the submitted demo uses the real sandbox.
 const BASE = { sandbox: 'https://api-m.sandbox.paypal.com', live: 'https://api-m.paypal.com' };
@@ -9,7 +9,7 @@ export function paypal(env, D) {
   const mode = env.PAYPAL_MODE || 'sandbox';
   if (mode === 'mock') return mockPaypal(D);
   if (!env.PAYPAL_CLIENT_ID || !env.PAYPAL_CLIENT_SECRET) throw new Error('PayPal keys are missing. Set PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET as Worker secrets.');
-  const base = BASE[mode] || BASE.sandbox, currency = env.CURRENCY || 'GBP';
+  const base = BASE[mode] || BASE.sandbox, currency = (D && D.settings && D.settings.currency) || env.CURRENCY || 'GBP';
   // Only the public demo sends every invoice and payout to the demo sandbox account. A clinic's own copy never does.
   const demo = env.CLINIC_MODE === 'demo';
   const demoTo = demo ? env.DEMO_RECIPIENT_EMAIL : null, demoPayee = demo ? env.DEMO_PAYOUT_EMAIL || env.DEMO_RECIPIENT_EMAIL : null;
@@ -98,11 +98,11 @@ export function paypal(env, D) {
       return { status: c.status, capture_id: c.id };
     },
     async voidHold(authId) { await call('POST', `/v2/payments/authorizations/${encodeURIComponent(authId)}/void`, null, { 'PayPal-Request-Id': 'void-' + authId }); },
-    // PayPal Payouts: the hospital pays each department its share for a month, in one batch.
+    // PayPal Payouts: the clinic pays each department its share for a month, in one batch.
     // In the public demo every payout goes to DEMO_PAYOUT_EMAIL (or the demo family account), so it can be seen.
     async createPayout({ batchId, subject, items }) {
       const r = await call('POST', '/v1/payments/payouts', {
-        sender_batch_header: { sender_batch_id: batchId, email_subject: subject.slice(0, 255), email_message: 'Your department’s share for the month, from the hospital billing office.' },
+        sender_batch_header: { sender_batch_id: batchId, email_subject: subject.slice(0, 255), email_message: 'Your department’s share for the month, from the clinic billing office.' },
         items: items.map((x) => ({ recipient_type: 'EMAIL', receiver: demoPayee || x.email, amount: { currency, value: pounds(x.pence) }, note: x.note.slice(0, 4000), sender_item_id: x.itemId })),
       });
       return { batch_id: r.batch_header?.payout_batch_id, status: r.batch_header?.batch_status || 'PENDING' };

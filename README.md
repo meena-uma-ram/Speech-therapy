@@ -12,6 +12,8 @@ A patient can be with several departments at once. The **Departments** strip on 
 - **By referral.** Anyone caring for the patient chooses **Refer to department**. The head of the receiving department sees the patient and **accepts** or **declines** with a reason, and the person who referred is told either way.
 - **Directly.** Staff in a department register the patient themselves. A clinician gets the patient allotted to them; a department head puts the patient on the list to allot.
 
+**Shared care record.** Every department caring for a patient sees the others' work, read only. Open Noah as his speech therapist and the **All departments** tab shows the paediatrician's consultation and developmental screen, their plan (supplements, sleep routine), their goals and the next paediatric review, next to speech therapy's own goals and sessions. Each card says *Your department* or *Read only*. Only the department that owns a report, goal, session, session log, device or letter can change it (the director can change anything; the front desk still books and checks in every department's sessions). Two shared actions cross departments: withdrawing consent to treatment cancels every department's upcoming sessions, and anyone invited to observe or co-treat can answer the invitation. Under **Privacy → Settings** the director chooses who can open a record: the **care team** (departments caring for the patient or asked to; the default, and what the privacy notice describes) or the **whole clinic** (every department's clinicians and heads; students still only their own cases). The browser, the clinic server and the hosted database (`supabase/migrations/0003_shared_care.sql`) apply the same rule.
+
 The **Department** page gives a head referrals in, the list to allot, the patients in care and referrals sent out. A clinician sees their own patients there. Diagnostics and Speech therapy keep their own workflow (**Diagnostics**, **Cases**): referrals they accept join those queues, and their screens keep the department records up to date.
 
 **Who sees what**
@@ -31,10 +33,11 @@ Every department works the same way, with the same Department page tabs: Referra
 - **People:** supervisors add, reset and remove their own department's clinicians and students; the director can add anyone.
 - **Registers:** clinicians and students keep daily, weekly and monthly registers, filled in from their sessions, with their own remarks. Their supervisor checks each one (approve or send back) and sends the department's monthly register to the director.
 - **Fees and income:** each department sets its services and fees; the front desk records payment at check-in (paid, insurance, waived or due). The director's **Reports** page shows income and patients by department and month, which department brings in most, and which monthly registers are in.
+- **Billing with TJS Pay:** a visit marked **Due** goes to [TJS Pay](pay/README.md), which invoices the family (PayPal, or cash, UPI and bank transfers recorded there) and chases it. Each session then shows *TJS Pay: To invoice*, *Invoiced*, *Overdue* or *Paid*, and becomes *Paid* here when TJS Pay has the money. The front desk presses **Send to TJS Pay** on **Today**; the director sees **Billing in TJS Pay** on **Reports** and connects it under **Privacy → Settings → TJS Pay** (on the clinic server: `TJS_PAY_URL` and `TJS_PAY_KEY`, see [docs/SERVER-SETUP.md](docs/SERVER-SETUP.md)). Only billing facts are sent, never diagnoses, notes or goals. The two demos are one clinic: the TJS demo is connected to the TJS Pay demo (same departments, fees and patients, in rupees, PayPal simulated).
 - **Materials** belong to a department. Nothing is lent between departments; the director sees them all.
 - **Team calendar** shows colleagues in the same department.
 
-The clinic server enforces the same rules, and so does the planned hosted database (`supabase/migrations/0002_departments.sql`).
+The clinic server enforces the same rules, and so does the planned hosted database (`supabase/migrations/0002_departments.sql` and `0003_shared_care.sql`).
 
 **Overview** is the home page for supervisors and department heads. It shows patients in care, today's sessions, referrals waiting, patients to allot, devices to review and sessions needing cover, with a table of every department and a "Needs attention" list.
 
@@ -233,11 +236,13 @@ Try it with demo data: `npm run server:demo`, then open http://localhost:8080.
 
 ## Licence
 
-Copyright (C) 2026 Meenakshi Ramesh. **TJS was created by Meenakshi Ramesh.**
+Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. **TJS was created by Meenakshi Ramesh.**
 
-**GNU Affero General Public License v3.0 or later** ([LICENSE](LICENSE)), a strong copyleft licence, **with additional terms under section 7** ([NOTICE](NOTICE)). Anyone may use, study, change and share TJS, but changed versions must stay under the same licence with their source code, **including when they are only offered over a network** (section 13), so nobody can turn it into a closed product or a closed hosted service.
+**TJS is proprietary software** under the **TJS Proprietary Licence** ([LICENSE](LICENSE)). It is not open source. Without a paid licence, anyone may only read the source and try the demo, with fake data, for up to 30 days. Using it with real patients or in a clinic, changing it, copying it, hosting it for others, reselling it, building a competing product from it, or using it to train AI all need a licence signed by Meenakshi Ramesh. Contributions are assigned to her, so she keeps full ownership and can sell it.
 
-**The author's name must stay on it.** Every copy and changed version must keep the copyright notices and show the credit "Created by Meenakshi Ramesh" on screen, as TJS does in its footer and on the Privacy page. A changed version must say that it is changed and by whom, and may not call itself TJS or claim her approval without her written agreement. The licence covers the software, not your clinic's records. What this means for clinics, contributors and anyone who hosts or sells it, plus the data protection law for this setup (DPDP Act 2023 and Rules 2025, IT Act, CERT-In, GDPR), is in [docs/LEGAL.md](docs/LEGAL.md).
+Versions published before 2 December 2026 were under the GNU AGPL; that licence stays with those earlier copies only. Third-party components and their licences are listed in [NOTICE](NOTICE).
+
+**The author's name must stay on it.** Every copy must keep the copyright notices and show the credit "Created by Meenakshi Ramesh" on screen, as TJS does in its footer and on the Privacy page. The names TJS and TJS Pay are not licensed to anyone else. The licence covers the software, not your clinic's records. What this means for clinics, contributors and anyone who hosts or sells it, plus the data protection law for this setup (DPDP Act 2023 and Rules 2025, IT Act, CERT-In, GDPR), is in [docs/LEGAL.md](docs/LEGAL.md).
 
 ## Daily work
 
@@ -280,6 +285,8 @@ It then opens in its own window with its own icon, and **works offline**. The of
 
 To try it locally: `npm start` (it opens the browser for you).
 
+**Store apps** (Google Play and the App Store) wrap this same app once it is hosted for the whole clinic: see [docs/HOSTING-PLAN.md](docs/HOSTING-PLAN.md), phase 2.
+
 ## Where the data lives
 
 - **Single file / static website:** only in the browser on this device (`localStorage`, encrypted if you set a passphrase). It does not sync between devices, and clearing browser data deletes it. If the passphrase is lost, the data cannot be recovered.
@@ -289,6 +296,7 @@ To try it locally: `npm start` (it opens the browser for you).
 
 | | |
 |---|---|
+| [docs/HOSTING-PLAN.md](docs/HOSTING-PLAN.md) | **Hosting plan**: web and mobile apps, the clinic server on a cloud server in India, then the app stores, costs and decisions |
 | [docs/SERVER-SETUP.md](docs/SERVER-SETUP.md) | Running the clinic server on one computer, with Tailscale |
 | [docs/SYNC-OPTIONS.md](docs/SYNC-OPTIONS.md) | Nine ways to connect the computers, and the choice |
 | [docs/BACKEND-PLAN.md](docs/BACKEND-PLAN.md) | Hosted version: Supabase (Mumbai) + Cloudflare Pages, the conditions, and the status of each task |
@@ -306,7 +314,7 @@ js/sync.js    record-level changes, who sees what, who may change what (shared b
 js/store.js   localStorage persistence, clinic-server sync, demo data
 server/       clinic server (Node.js, no dependencies), tested end to end
 bridge/       TJS Device Bridge for the fitting PC (Node.js, no dependencies), tested end to end
-supabase/     hosted backend schema with row-level security  →  npm run test:db (needs PostgreSQL)
+supabase/     hosted backend schema with row-level security (0003: shared care record)  →  npm run test:db (needs PostgreSQL)
 js/app.js     hash router, views, forms
 css/styles.css
 tests/        node --test unit and server tests  →  npm test

@@ -1,42 +1,33 @@
 TJS
-Copyright (C) 2026 Meenakshi Ramesh
+Copyright (C) 2026 Meenakshi Ramesh. All rights reserved.
+Created by Meenakshi Ramesh.
 
-TJS is free software: you can redistribute it and/or modify it under the
-terms of the GNU Affero General Public License as published by the Free
-Software Foundation, either version 3 of the License, or (at your option)
-any later version (see LICENSE), with the additional terms below.
+TJS is proprietary software licensed under the TJS Proprietary Licence (see
+LICENSE). It is not open source. Reading the source and a 30-day evaluation
+with the demo workspace are allowed; any other use needs a paid licence from
+Meenakshi Ramesh.
 
-ADDITIONAL TERMS UNDER SECTION 7 OF THE GNU AGPL
+The credit "Created by Meenakshi Ramesh" and these copyright notices must stay
+on every copy, on screen (the footer and the Licence card on the Privacy page)
+and in the source files.
 
-These terms apply to TJS and to every copy, modified version and work based
-on it. They are permitted by section 7 of the licence and may not be removed.
+"TJS" and "TJS Pay", and their logos, are names used by Meenakshi Ramesh for
+the Software. The licence gives no right to use them.
 
-1. Author attribution (section 7(b)).
-   a. Keep, unchanged, the copyright notice "Copyright (C) 2026 Meenakshi
-      Ramesh" in every source file that carries it, in this NOTICE file and
-      in the README.
-   b. Keep the credit "Created by Meenakshi Ramesh" visible in the user
-      interface, as part of its Appropriate Legal Notices: on every screen
-      where the original shows it (the footer, including the sign-in and
-      welcome screens) and in the "Licence & source code" section, at least
-      as legible as in the original.
-   c. You may add your own names and credits next to it, but not in place of
-      it, and not in a way that hides or makes it less visible.
+Earlier versions: versions published before 2 December 2026 were released
+under the GNU Affero General Public License v3 or later. That licence still
+applies to those earlier copies only (see LICENSE, section 5).
 
-2. Origin of modified versions (section 7(c)).
-   A modified version must say that it is modified and by whom, for example
-   "Based on TJS, created by Meenakshi Ramesh; modified by <name>". It must
-   not present itself, or be presented, as the original or as approved by
-   Meenakshi Ramesh unless she has agreed in writing.
+THIRD-PARTY COMPONENTS
 
-3. Names and trademarks (section 7(e)).
-   The licence gives no right to use the name "TJS", its logo, or the name
-   Meenakshi Ramesh to promote a product or service, except to give the
-   credit required above. A modified version offered to others under its own
-   name must use a different product name, unless she has agreed in writing.
+The TJS app (index.html, tjs.html, js/, css/), the clinic server (server/) and
+the Device Bridge (bridge/) contain no third-party code: they run on Node.js
+and the browser only.
 
-Under section 7, anyone who receives TJS may not remove these terms, and
-breaking them ends the licence under section 8, like any other breach.
+TJS Pay (pay/) uses packages installed from npm, each under its own licence,
+mainly MIT and Apache-2.0. The image library sharp loads libvips, which is
+under the GNU LGPL v3 or later; it is used unmodified as a separate library,
+and its licence and source are available from https://github.com/libvips/libvips.
+The full list of packages and licences is in pay/package-lock.json.
 
-Contact for permission or questions: Meenakshi Ramesh,
-https://github.com/meena-uma-ram
+Licences and permissions: Meenakshi Ramesh, https://github.com/meena-uma-ram

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Meenakshi Ramesh. Additional terms under AGPL section 7 (author credit): see NOTICE.
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
+// Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 /* UI: hash router, views and forms. */
 (function () {
   'use strict';
@@ -283,7 +283,8 @@
     if (!goals.length) goals = S.goalsForPatient(a.patientId).filter(function (g) { return g.status === 'active'; });
 
     if (tab === 'prep') {
-      const matIds = L.appointmentMaterialIds(a, m.goals);
+      // Another department's materials are not shared: list only the ones this person can see.
+      const matIds = L.appointmentMaterialIds(a, m.goals).filter(function (id) { return m.materials[id]; });
       const packed = S.state.packed[a.date] || {};
       html += courseworkPanel(a, p);
       html += '<section><h2>Goals for this session</h2>';
@@ -303,7 +304,7 @@
       html += '</section><div class="actions"><a class="btn btn-primary" href="' + base + '?tab=log">Start session log →</a></div>';
     }
 
-    if (tab === 'log') html += sessionLogForm(a, goals, log);
+    if (tab === 'log') html += canRunSession(a, p) || (!log && observing(a, me().id)) ? sessionLogForm(a, goals, log) : sessionLogReadOnly(a, log);
 
     if (tab === 'progress') {
       const logs = S.logsForPatient(p.id);
@@ -327,6 +328,14 @@
     return '<dl class="smart">' + rows.map(function (r) {
       return '<div><dt title="' + r[1] + '">' + r[0] + '</dt><dd><span class="muted small">' + r[1] + '</span> ' + esc(r[2] || '—') + '</dd></div>';
     }).join('') + '</dl>';
+  }
+
+  /* Another department's session: what was logged, without the form. */
+  function sessionLogReadOnly(a, log) {
+    const m = maps();
+    let h = '<p class="small muted">' + readOnlyTag('appointments', a) + ' ' + esc(ownerName('appointments', a)) + ' keeps this session. You can read it; only they can change it.</p>';
+    if (!log) return h + '<p class="muted">Not logged yet.</p>';
+    return h + journalEntry(log, m);
   }
 
   function sessionLogForm(a, goals, log) {
@@ -401,7 +410,8 @@
     if (lastViewed !== p.id) { lastViewed = p.id; S.audit('Opened patient record', p.id); }
     const desk = me().role === 'admin';
     const deptCare = S.episodesFor(p.id).some(function (e) { return ['waiting', 'active'].indexOf(e.status) >= 0 && !isSpeechDept(S.dept(e.deptId)); }) || S.evaluationsFor(p.id).length > 0;
-    const tab = desk ? 'record' : params.tab || (p.status === 'active' ? 'goals' : deptCare ? 'evals' : 'record');
+    const team = careTeam(p);
+    const tab = desk ? 'record' : params.tab || (team.length > 1 ? 'team' : p.status === 'active' ? 'goals' : deptCare ? 'evals' : 'record');
     const base = '#/patients/' + p.id;
     const goals = S.goalsForPatient(p.id);
     const logs = S.logsForPatient(p.id);
@@ -416,9 +426,10 @@
       ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && L.isDeptHead(me())) ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
       (isStudentCase(p) ? '<a class="btn btn-ghost" href="#/cases/' + p.id + '">Coursework</a>' : '') + '</div></header>' +
       departmentsStrip(p) +
-      (desk ? '' : tabs(base, tab, [['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
+      (desk ? '' : tabs(base, tab, [['team', 'All departments (' + team.length + ')'], ['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
     if (desk) return html + deskRecord(p);
     if (tab === 'record') return html + recordTab(p);
+    if (tab === 'team') return html + careTeamTab(p, team);
     if (tab === 'files') return html + filesTab(p);
     if (tab === 'evals') return html + evalList(p);
     if (tab === 'devices') return html + devicesTab(p);
@@ -433,20 +444,88 @@
     }
     if (tab === 'history') {
       const sorted = logs.slice().sort(function (a, b) { return b.date.localeCompare(a.date); });
-      html += sorted.length ? sorted.map(function (log) {
-        return '<article class="card"><div class="card-head"><strong>' + esc(L.formatDate(log.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })) + '</strong>' +
-          (log.appointmentId ? '<a class="small" href="#/session/' + log.appointmentId + '?tab=log">Open</a>' : '') + '</div>' +
-          '<div class="table-wrap"><table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
-          log.entries.map(function (e) {
-            const g = m.goals[e.goalId];
-            return '<tr><td>' + esc(g ? g.title : '(deleted goal)') + (e.note ? '<div class="muted small">' + esc(e.note) + '</div>' : '') + '</td><td>' + esc(e.trials != null ? e.correct + '/' + e.trials : '') + '</td><td>' +
-              esc(e.accuracy != null ? e.accuracy + '%' : '') + '</td><td>' + esc(e.cueing || '') + '</td><td>' + esc(L.PROGRESS_LABELS[e.progress] || '') + '</td></tr>';
-          }).join('') + '</tbody></table></div>' +
-          (log.notes ? '<p class="small"><strong>Notes:</strong> ' + esc(log.notes) + '</p>' : '') +
-          (log.homework ? '<p class="small"><strong>Home practice:</strong> ' + esc(log.homework) + '</p>' : '') + '</article>';
-      }).join('') : '<p class="muted">No sessions logged yet.</p>';
+      html += sorted.length ? sorted.map(function (log) { return journalEntry(log, m); }).join('') : '<p class="muted">No sessions logged yet.</p>';
     }
     return html;
+  }
+
+  function journalEntry(log, m) {
+    return '<article class="card"><div class="card-head"><div>' + deptChip('logs', log) + '<strong>' + esc(L.formatDate(log.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })) + '</strong></div>' +
+      (log.appointmentId ? '<a class="small" href="#/session/' + log.appointmentId + '?tab=log">Open</a>' : '') + '</div>' +
+      '<div class="table-wrap"><table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
+      (log.entries || []).map(function (e) {
+        const g = m.goals[e.goalId];
+        return '<tr><td>' + esc(g ? g.title : '(deleted goal)') + (e.note ? '<div class="muted small">' + esc(e.note) + '</div>' : '') + '</td><td>' + esc(e.trials != null ? e.correct + '/' + e.trials : '') + '</td><td>' +
+          esc(e.accuracy != null ? e.accuracy + '%' : '') + '</td><td>' + esc(e.cueing || '') + '</td><td>' + esc(L.PROGRESS_LABELS[e.progress] || '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      (log.notes ? '<p class="small"><strong>Notes:</strong> ' + esc(log.notes) + '</p>' : '') +
+      (log.homework ? '<p class="small"><strong>Home practice:</strong> ' + esc(log.homework) + '</p>' : '') + '</article>';
+  }
+
+  /*
+   * The departments involved with a patient: open or past episodes, plus any department whose records they have
+   * (e.g. Diagnostics assessments from before departments). Each entry: { dept, episode }.
+   */
+  function careTeam(p) {
+    const out = [], seen = {};
+    const add = function (deptId, ep) { if (!deptId || seen[deptId]) return; const d = S.dept(deptId); if (!d) return; seen[deptId] = true; out.push({ dept: d, episode: ep || null }); };
+    S.episodesFor(p.id).filter(function (e) { return e.status !== 'declined'; })
+      .sort(function (a, b) { return (a.status === 'discharged') - (b.status === 'discharged') || String(b.openedAt).localeCompare(String(a.openedAt)); })
+      .forEach(function (e) { add(e.deptId, e); });
+    const st = S.state;
+    st.evaluations.forEach(function (x) { if (x.patientId === p.id) add(x.deptId); });
+    st.assessments.forEach(function (x) { if (x.patientId === p.id) add(L.recordDept(st, 'assessments', x)); });
+    st.goals.forEach(function (x) { if (x.patientId === p.id) add(L.recordDept(st, 'goals', x)); });
+    st.devices.forEach(function (x) { if (x.patientId === p.id) add(L.recordDept(st, 'devices', x)); });
+    // Your own department first, then the others.
+    const mine = me().deptId;
+    return out.filter(function (t) { return t.dept.id === mine; }).concat(out.filter(function (t) { return t.dept.id !== mine; }));
+  }
+
+  /* One card per department: its reports, its plan and what it is doing next. Read only unless it is your department. */
+  function careTeamTab(p, team) {
+    const st = S.state, u = me(), today = L.todayISO(), m = maps();
+    const fmt = function (d) { return L.formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' }); };
+    let html = '<p class="small muted">Every department caring for ' + esc(nm(p)) + ' can read this record. Each department changes only its own reports, goals and sessions' +
+      (u.deptId ? '; yours is <strong>' + esc(deptName(u.deptId)) + '</strong>.' : '.') + '</p>';
+    if (!team.length) return html + '<p class="muted">Not with any department yet.</p>';
+    return html + team.map(function (t) {
+      const d = t.dept, e = t.episode, mine = u.deptId === d.id;
+      const own = function (c) { return function (r) { return r.patientId === p.id && L.recordDept(st, c, r) === d.id; }; };
+      // Other departments see finished work; drafts stay with their authors' department.
+      const evals = st.evaluations.filter(own('evaluations')).filter(function (x) { return mine || x.status === 'completed'; }).sort(function (a, b) { return b.date.localeCompare(a.date); });
+      const assess = st.assessments.filter(own('assessments')).filter(function (x) { return mine || x.status === 'completed'; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+      const goals = st.goals.filter(own('goals')).filter(function (g) { return g.status === 'active'; });
+      const next = st.appointments.filter(own('appointments')).filter(function (a) { return !a.busy && a.date >= today && a.status === 'scheduled'; })
+        .sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); }).slice(0, 3);
+      const logs = st.logs.filter(own('logs')).sort(function (a, b) { return b.date.localeCompare(a.date); });
+      const devs = st.devices.filter(own('devices')).filter(function (x) { return x.status === 'active'; });
+      // The plan in the latest report: whichever plan field the form has.
+      const latest = evals.find(function (x) { return x.status === 'completed'; });
+      const planOf = function (x) { const dd = x.data || {}; return dd.plan || dd.strategies || dd.recommendations || dd.impression || ''; };
+      const plan = latest ? planOf(latest) : assess[0] && assess[0].status === 'completed' ? assess[0].recommendations || '' : '';
+      const reportRow = function (href, label, date, by, summary, draft) {
+        return '<li><a class="row" href="' + href + '"><div><strong>' + esc(label) + '</strong><div class="muted small">' + esc(fmt(date)) + (by ? ' · ' + esc(userName(by)) : '') + (summary ? ' · ' + esc(summary) : '') + '</div></div>' +
+          (draft ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</a></li>';
+      };
+      const reports = evals.map(function (x) { return reportRow('#/eval/' + x.id, (L.TEMPLATES[x.template] || { label: x.template }).label, x.date, x.assessorId, L.evaluationSummary(x), x.status === 'draft'); })
+        .concat(assess.map(function (x) { return reportRow('#/assessment/' + x.id, 'Speech & language assessment', x.date, x.assessorId, x.diagnosis || '', x.status === 'draft'); }));
+      return '<article class="card care-card' + (mine ? ' mine' : '') + '"><div class="card-head"><div><p class="eyebrow">' + esc(deptLabel(d)) + '</p><h2>' + esc(d.name) + '</h2>' +
+        '<p class="small muted">' + (e ? epBadge(e) + ' ' : '') + (e && e.assignedTo ? esc(title(S.user(e.assignedTo) || {})) + ': ' + esc(userName(e.assignedTo)) : d.discipline === 'slp' && p.assignedTo ? 'Clinician: ' + esc(userName(p.assignedTo)) : '') + '</p></div>' +
+        (mine ? '<span class="badge badge-info">Your department</span>' : '<span class="badge badge-muted" title="Only ' + esc(d.name) + ' can change these records">Read only</span>') + '</div>' +
+        (e && e.reason ? '<p class="small"><span class="muted">Seeing them for:</span> ' + esc(e.reason) + '</p>' : '') +
+        '<h3 class="small-head">Reports</h3>' + (reports.length ? '<ul class="list">' + reports.join('') + '</ul>' : '<p class="muted small">No reports yet.</p>') +
+        '<h3 class="small-head">Planned work</h3>' +
+        (plan ? '<p class="small pre"><span class="muted">Plan:</span> ' + esc(plan) + '</p>' : '') +
+        (goals.length ? '<ul class="small care-goals">' + goals.map(function (g) {
+          const s2 = L.goalStats(L.goalSeries(g.id, st.logs), g.targetAccuracy);
+          return '<li><span class="chip">' + esc(g.area) + '</span> ' + esc(g.title) + (g.timeBound ? ' <span class="muted">· by ' + esc(fmt(g.timeBound)) + '</span>' : '') + (s2.latest != null ? ' <span class="muted">· last ' + s2.latest + '%</span>' : '') + '</li>';
+        }).join('') + '</ul>' : '<p class="muted small">No active goals.</p>') +
+        (devs.length ? '<p class="small"><span class="muted">Devices:</span> ' + devs.map(function (x) { return esc(deviceTitle(x) + (x.side ? ' (' + x.side + ')' : '')); }).join(', ') + ' · <a href="#/patients/' + p.id + '?tab=devices">Details</a></p>' : '') +
+        '<p class="small"><span class="muted">Next sessions:</span> ' + (next.length ? next.map(function (a) { return '<a href="#/session/' + a.id + '">' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + L.formatTime(a.time)) + '</a>'; }).join(' · ') : 'none booked') + '</p>' +
+        (logs[0] ? '<p class="small"><span class="muted">Last session logged ' + esc(fmt(logs[0].date)) + ':</span> ' + esc(logs[0].notes || ((logs[0].entries || []).map(function (x) { const g = m.goals[x.goalId]; return g ? g.title + (x.accuracy != null ? ' ' + x.accuracy + '%' : '') : ''; }).filter(Boolean).join('; ')) || '—') + '</p>' : '') +
+        '</article>';
+    }).join('');
   }
 
   function goalCard(g, m, showPatient) {
@@ -455,9 +534,9 @@
     const statusCls = g.status === 'met' ? 'badge-good' : g.status === 'active' ? 'badge-info' : 'badge-muted';
     return '<article class="card goal-card"><div class="card-head"><div>' +
       (showPatient && p ? '<a class="small" href="#/patients/' + p.id + '">' + esc(nm(p)) + '</a><br>' : '') +
-      '<span class="chip">' + esc(g.area) + '</span> <strong>' + esc(g.title) + '</strong></div>' +
+      deptChip('goals', g) + '<span class="chip">' + esc(g.area) + '</span> <strong>' + esc(g.title) + '</strong></div>' +
       '<div class="head-actions"><span class="badge ' + statusCls + '">' + esc(g.status) + '</span>' +
-      '<button class="btn btn-ghost btn-sm" data-action="edit-goal" data-id="' + g.id + '">Edit</button></div></div>' +
+      (canEditRec('goals', g) ? '<button class="btn btn-ghost btn-sm" data-action="edit-goal" data-id="' + g.id + '">Edit</button>' : readOnlyTag('goals', g)) + '</div></div>' +
       '<p>' + esc(L.smartStatement(g)) + '</p>' + smartGrid(g) +
       '<p class="small"><span class="muted">Materials:</span> ' + (mats.length ? mats.map(function (x) { return esc(x.name); }).join(', ') : '—') + '</p></article>';
   }
@@ -524,7 +603,7 @@
     html += '<section><h2>All materials for the day</h2><ul class="checklist">' + all.map(function (x) { return item(x, true); }).join('') + '</ul></section>';
     html += '<section><h2>By session</h2>' + appts.map(function (a) {
       const p = m.patients[a.patientId] || {};
-      const ids = L.appointmentMaterialIds(a, m.goals);
+      const ids = L.appointmentMaterialIds(a, m.goals).filter(function (id) { return m.materials[id]; });
       return '<article class="card"><div class="card-head"><strong>' + esc(L.formatTime(a.time)) + ' · ' + esc(nm(p)) + '</strong><a class="small" href="#/session/' + a.id + '">Open</a></div>' +
         (ids.length ? '<ul class="checklist">' + ids.map(function (id) {
           const x = m.materials[id];
@@ -683,7 +762,7 @@
         if (newMat) materialIds.push(S.upsert('materials', { name: newMat, category: '', location: '' }).id);
         const isNew = !g.id;
         const saved = S.upsert('goals', Object.assign({}, g, {
-          patientId: fd.get('patientId'), area: fd.get('area'), title: fd.get('title').trim(),
+          deptId: g.deptId || me().deptId || L.goalDept(S.state, g), patientId: fd.get('patientId'), area: fd.get('area'), title: fd.get('title').trim(),
           specific: fd.get('specific').trim(), measurable: fd.get('measurable').trim(), achievable: fd.get('achievable').trim(),
           relevant: fd.get('relevant').trim(), timeBound: fd.get('timeBound'),
           targetAccuracy: fd.get('targetAccuracy') === '' ? '' : Number(fd.get('targetAccuracy')),
@@ -692,7 +771,7 @@
         // New active goals join the patient's upcoming sessions automatically.
         if (isNew && saved.status === 'active') {
           S.state.appointments.forEach(function (a) {
-            if (a.patientId === saved.patientId && a.date >= L.todayISO() && a.status === 'scheduled' && !S.logForAppointment(a.id)) a.goalIds.push(saved.id);
+            if (a.patientId === saved.patientId && a.date >= L.todayISO() && a.status === 'scheduled' && !S.logForAppointment(a.id) && L.apptDept(S.state, a) === saved.deptId) a.goalIds.push(saved.id);
           });
           S.save();
         }
@@ -893,7 +972,12 @@
     return true;
   }
   function me() { return S.currentUser() || { id: '', role: 'supervisor', name: '' }; }
-  function canSee(p) { return L.canSeePatient(me(), p, grants(), S.state.episodes); }
+  function canSee(p) { return L.canSeePatient(me(), p, grants(), S.state.episodes, S.state.settings.recordSharing); }
+  /* Shared care record: may I change this record, or is it another department's (read only)? */
+  function canEditRec(c, rec) { return L.canEditRecord(me(), S.state, c, rec); }
+  function ownerName(c, rec) { const d = S.dept(L.recordDept(S.state, c, rec)); return d ? d.name : ''; }
+  function readOnlyTag(c, rec) { return canEditRec(c, rec) ? '' : '<span class="badge badge-muted ro-tag" title="Only ' + esc(ownerName(c, rec) || 'its department') + ' can change this">Read only</span>'; }
+  function deptChip(c, rec) { const n = ownerName(c, rec); return n ? '<span class="chip dept-own">' + esc(n) + '</span> ' : ''; }
   function canManage(p) {
     const u = me();
     return L.isDeptHead(u) || u.role === 'admin' || (u.role === 'therapist' && p.assignedTo === u.id) || (u.role === 'diagnostician' && p.status === 'waiting') ||
@@ -914,7 +998,7 @@
   function visibleAppts(list) {
     const u = me(), pm = S.byId(S.state.patients);
     if (L.isOrgLead(u) || u.role === 'admin') return list;
-    if (u.role === 'supervisor') return list.filter(function (a) { return apptDeptId(a) === u.deptId || observing(a, u.id) || a.coverBy === u.id; });
+    if (u.role === 'supervisor') return list.filter(function (a) { return !a.busy && (apptDeptId(a) === u.deptId || observing(a, u.id) || a.coverBy === u.id); });
     return list.filter(function (a) {
       const p = pm[a.patientId];
       return p && (L.clinicianFor(a, p) === u.id || p.assignedTo === u.id || observing(a, u.id));
@@ -1093,7 +1177,7 @@
     if (!a || !p) return '<div class="empty"><p>Assessment not found.</p></div>';
     const u = me();
     if (!(u.role === 'supervisor' || u.role === 'diagnostician' || canSee(p))) return noAccess();
-    const editable = a.status === 'draft' && (u.role === 'diagnostician' || u.role === 'supervisor');
+    const editable = a.status === 'draft' && (u.role === 'diagnostician' || u.role === 'supervisor') && canEditRec('assessments', a);
     const r = S.state.referrals.find(function (x) { return x.assessmentId === a.id; });
     let html = '<a class="back" href="#/diagnostics' + (a.status === 'draft' ? '' : '?tab=done') + '">‹ Diagnostics</a>' +
       '<header class="page-head"><div><h1>Assessment · ' + esc(nm(p)) + '</h1><p class="muted">' + esc(p.caseCode) + ' · ' + caseTag(p) +
@@ -1270,7 +1354,9 @@
   }
 
   function sessionsCell(p) {
-    const c = L.sessionCounts(S.appointmentsFor(p.id), p.sessionsAllotted);
+    // Sessions allotted are speech therapy's: other departments' sessions don't count against them.
+    const slt = L.deptByDiscipline(S.state, 'slp');
+    const c = L.sessionCounts(S.appointmentsFor(p.id).filter(function (a) { return !slt || L.apptDept(S.state, a) === slt; }), p.sessionsAllotted);
     return '<td class="nowrap"><strong>' + c.attended + '/' + c.allotted + '</strong> attended' + (c.missed ? '<div class="small bad">' + c.missed + ' did not attend</div>' : '') +
       (c.rescheduled ? '<div class="small muted">' + c.rescheduled + ' rescheduled</div>' : '') + '</td>';
   }
@@ -1505,16 +1591,16 @@
 
   const SOURCE_URL = 'https://github.com/meena-uma-ram/Speech-therapy';
 
-  /* AGPL section 13: everyone who uses the app over a network can get its source code. Section 7(b): the author credit stays visible (see NOTICE). */
+  /* The licence card on the Privacy page: proprietary licence, and the author credit stays visible (LICENSE section 3(h), NOTICE). */
   function licenceSection() {
     const src = S.serverInfo().source || SOURCE_URL;
-    return '<section class="card"><h2>Licence &amp; source code</h2>' +
+    return '<section class="card"><h2>Licence</h2>' +
       '<p><strong>TJS · Created by Meenakshi Ramesh.</strong> Copyright \u00a9 2026 Meenakshi Ramesh.</p>' +
-      '<p class="small">TJS is free software under the <strong>GNU Affero General Public License v3 or later</strong> (AGPL-3.0-or-later), with additional terms under section 7. You may use, study, change and share it. ' +
-      'If you change it and let others use it, including over a network, you must offer them your changed source code under the same licence.</p>' +
-      '<p class="small"><strong>Keep the author\u2019s name.</strong> Every copy and changed version must keep the credit \u201cCreated by Meenakshi Ramesh\u201d on screen and the copyright notices in the code. A changed version must say it is changed and by whom, and may not use the name TJS for itself without her written agreement.</p>' +
-      '<p class="small">Source code: <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(src) + '</a> · <a href="LICENSE" target="_blank" rel="noopener">Full licence text</a> · <a href="NOTICE" target="_blank" rel="noopener">Additional terms (NOTICE)</a></p>' +
-      '<p class="small muted">It comes with no warranty. The licence covers the software, not your clinic\u2019s records: those stay yours, and your obligations for them are set by data protection law.</p></section>';
+      '<p class="small">TJS is <strong>proprietary software</strong>. All rights reserved. It is licensed, not sold, under the TJS Proprietary Licence. Without a paid licence you may only read the source and try the demo, with fake data, for up to 30 days. ' +
+      'Using it with real patients, changing it, hosting it for others, copying or reselling it needs a licence signed by Meenakshi Ramesh.</p>' +
+      '<p class="small"><strong>Keep the author\u2019s name.</strong> Every copy must keep the credit \u201cCreated by Meenakshi Ramesh\u201d on screen and the copyright notices in the code. The names TJS and TJS Pay are not licensed for anyone else\u2019s use.</p>' +
+      '<p class="small"><a href="LICENSE" target="_blank" rel="noopener">Full licence text</a> · <a href="NOTICE" target="_blank" rel="noopener">Notices and third-party components</a> · Licences: <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(src) + '</a></p>' +
+      '<p class="small muted">Unless your licence agreement says otherwise, it comes with no warranty. The licence covers the software, not your clinic\u2019s records: those stay yours, and your obligations for them are set by data protection law.</p></section>';
   }
 
   /* What the clinic itself must do under the chosen country's law. Shown under the country setting, and redrawn as soon as another country is picked. */
@@ -1542,7 +1628,7 @@
     let html = '<header class="page-head"><div><h1>Privacy &amp; settings</h1><p class="muted">Privacy by design for patient data ' + (srv ? 'on your clinic\u2019s server' : 'on this device') + ' · ' + esc(region().name) + ': ' + esc(region().law) + '</p></div></header>';
 
     html += storageSection();
-    if (isLead) html += messagingSection() + mailSection();
+    if (isLead) html += messagingSection() + mailSection() + paySection();
     html += '<section class="card"><h2>How patient data is protected</h2><ul class="safeguards">' +
       (srv ? '<li>' + tick(true) + '<div><strong>Stays on your clinic\u2019s server.</strong> Records go only between this browser and the clinic computer, never to the app\u2019s makers or other websites. This device keeps nothing once you sign out.</div></li>' +
         '<li>' + tick(info.encryptedAtRest) + '<div><strong>Encrypted at rest on the server</strong> ' + (info.encryptedAtRest ? '(AES-256-GCM).' : '– not yet. Start the server with THERAPY_DATA_PASSPHRASE set, and turn on full-disk encryption.') + '</div></li>' +
@@ -1587,6 +1673,9 @@
       '<div class="grid-4">' + [['dayStart', 'Day starts'], ['lunchStart', 'Lunch from'], ['lunchEnd', 'Lunch until'], ['dayEnd', 'Day ends']].map(function (f) {
         return '<label>' + f[1] + '<input type="time" name="' + f[0] + '" value="' + esc(set[f[0]]) + '"' + (srv && !isLead ? ' disabled' : '') + '></label>';
       }).join('') + '</div>' +
+      (isLead ? '<label>Who can open a patient\u2019s record (every department\u2019s reports, goals and sessions; each department still edits only its own)<select name="recordSharing">' +
+        opt('team', 'Care team: departments caring for the patient, or asked to (recommended)', (set.recordSharing || 'team') === 'team') +
+        opt('clinic', 'Whole clinic: every department\u2019s clinicians and heads (students: only their cases)', set.recordSharing === 'clinic') + '</select></label>' : '') +
       (isLead ? '<label class="check"><input type="checkbox" name="autoErase"' + (set.autoErase ? ' checked' : '') + '> Erase records automatically when the retention period ends (checked daily; each erasure issues a receipt)</label>' : '') +
       '<div class="actions"><button class="btn btn-primary" type="submit">Save settings</button></div></form>';
     html += '<section class="card" id="org-duties" aria-live="polite">' + orgDuties(set.region || 'IN') + '</section>';
@@ -1994,6 +2083,7 @@
   }
   function canRunSession(a, p) {
     const u = me();
+    if (!canEditRec('appointments', a)) return false;
     return L.isDeptHead(u) || L.clinicianFor(a, p) === u.id || p.assignedTo === u.id;
   }
 
@@ -2009,7 +2099,9 @@
   }
 
   function countsLine(p) {
-    const c = L.sessionCounts(S.appointmentsFor(p.id), p.sessionsAllotted);
+    // Sessions allotted are speech therapy's: other departments' sessions don't count against them.
+    const slt = L.deptByDiscipline(S.state, 'slp');
+    const c = L.sessionCounts(S.appointmentsFor(p.id).filter(function (a) { return !slt || L.apptDept(S.state, a) === slt; }), p.sessionsAllotted);
     return '<span class="counts"><strong>' + c.attended + '</strong> of ' + c.allotted + ' sessions attended' +
       (c.missed ? ' · <span class="bad">' + c.missed + ' did not attend</span>' : '') +
       (c.cancelled ? ' · ' + c.cancelled + ' cancelled' : '') +
@@ -2471,7 +2563,7 @@
   function viewReminders(params) {
     const date = params.date || L.addDays(L.todayISO(), 1);
     const ms = msgSettings();
-    const appts = visibleAppts(S.appointmentsOn(date)).filter(function (a) { return a.status === 'scheduled'; });
+    const appts = visibleAppts(S.appointmentsOn(date)).filter(function (a) { return a.status === 'scheduled' && S.patient(a.patientId); });
     const rows = appts.map(function (a) {
       const p = S.patient(a.patientId);
       const pick = L.reminderChannel(p, ms);
@@ -3523,7 +3615,7 @@
         S.audit('Marked letter not needed', p.id, L.LETTER_KINDS[kind]); S.save(); toast('Marked as not needed'); return;
       }
       const sent = !!fd.get('sent') && !sendNow;
-      const l = S.upsert('letters', Object.assign({}, old || { patientId: p.id, assessmentId: a ? a.id : '', kind: kind, by: me().id, at: new Date().toISOString() },
+      const l = S.upsert('letters', Object.assign({}, old || { patientId: p.id, assessmentId: a ? a.id : '', kind: kind, by: me().id, deptId: me().deptId || '', at: new Date().toISOString() },
         { to: fd.get('to').trim(), subject: fd.get('subject').trim(), body: fd.get('body'), status: sent ? 'sent' : 'draft', sentAt: sent ? (old && old.sentAt) || new Date().toISOString() : '',
           attachmentIds: fd.getAll('attach'), via: sent ? 'own email program' : '' }));
       if (sendNow) { sendLetterNow(l.id); return; }
@@ -3850,11 +3942,8 @@
   }
 
   /* A session's department: recorded on department sessions; speech sessions belong to Speech therapy. */
-  function apptDeptId(a) {
-    if (a.deptId) return a.deptId;
-    const p = S.patient(a.patientId);
-    return p && p.status === 'active' ? ((S.departments().find(function (d) { return d.discipline === 'slp'; }) || {}).id || '') : '';
-  }
+  /* A session's department: department sessions record it; the rest are speech therapy's, whatever the patient's status now. */
+  function apptDeptId(a) { return a.busy && !a.deptId ? '' : L.apptDept(S.state, a); }
   function deptPatientIds(deptId) {
     const ids = {};
     S.state.episodes.forEach(function (e) { if (e.deptId === deptId && e.status !== 'declined') ids[e.patientId] = true; });
@@ -4102,6 +4191,7 @@
 
   /* The front desk's home: today's arrivals, who is waiting for a department, consent to record, recent registrations. */
   function viewIntake(params) {
+    payAutoSync();
     const st = S.state, today = L.todayISO();
     const arrivals = visibleAppts(S.appointmentsOn(today)).filter(function (a) { return a.status !== 'cancelled'; });
     const arrived = arrivals.filter(function (a) { return a.checkedInAt; }).length;
@@ -4132,9 +4222,9 @@
       '<section class="card"><h2>Waiting for a department</h2>' + (counts.length ? '<ul class="feed">' + counts.map(function (c) {
         return '<li><strong>' + esc(c.d.name) + '</strong><div class="muted small">' + (c.referred ? c.referred + ' referred, not yet accepted' : '') + (c.referred && c.waiting ? ' · ' : '') + (c.waiting ? c.waiting + ' waiting for a clinician' : '') + '</div></li>';
       }).join('') + '</ul>' : '<p class="muted small">Every patient is with a clinician.</p>') + '</section>' +
-      (paymentsDue().length ? '<section class="card"><h2>Payments due (' + paymentsDue().length + ')</h2><ul class="feed">' + paymentsDue().slice(0, 8).map(function (a) {
-        return '<li><strong>' + esc(pseud(S.patient(a.patientId))) + '</strong> · ' + esc(money(a.payment.amount)) + ' <span class="muted small">' + esc(deptName(apptDeptId(a))) + ' · ' + esc(L.formatDate(a.date, { day: 'numeric', month: 'short' })) + '</span> <button class="btn btn-sm btn-ghost" data-action="pay" data-id="' + a.id + '">Record payment</button></li>';
-      }).join('') + '</ul></section>' : '') +
+      (paymentsDue().length ? '<section class="card"><div class="card-head"><h2>Payments due (' + paymentsDue().length + ')</h2>' + (payConnected() ? '<button class="btn btn-sm" data-action="pay-sync">Send to TJS Pay</button>' : '') + '</div><ul class="feed">' + paymentsDue().slice(0, 8).map(function (a) {
+        return '<li><strong>' + esc(pseud(S.patient(a.patientId))) + '</strong> · ' + esc(money(a.payment.amount)) + ' <span class="muted small">' + esc(deptName(apptDeptId(a))) + ' · ' + esc(L.formatDate(a.date, { day: 'numeric', month: 'short' })) + '</span> ' + payState(a) + ' <button class="btn btn-sm btn-ghost" data-action="pay" data-id="' + a.id + '">Record payment</button></li>';
+      }).join('') + '</ul>' + (payConnected() ? '<p>' + payLastLine() + '</p>' : '') + '</section>' : '') +
       '<section class="card"><h2>Consent to record</h2>' + (noConsent.length ? '<ul class="feed">' + noConsent.slice(0, 8).map(function (p) {
         return '<li><a href="#/consent/' + p.id + '?next=' + encodeURIComponent('#/intake') + '">' + esc(nm(p)) + '</a> <span class="muted small">' + esc(p.caseCode) + '</span></li>';
       }).join('') + '</ul>' : '<p class="muted small">Everyone has consent on record.</p>') + '</section></div></div>';
@@ -4150,6 +4240,7 @@
 
   /* Every department's appointments for a day, with check-in, and booking for any clinician. */
   function viewAppointments(params) {
+    payAutoSync();
     const date = params.date || L.todayISO();
     const fDept = params.dept || '';
     const list = visibleAppts(S.appointmentsOn(date)).filter(function (a) { return !fDept || apptDeptId(a) === fDept; });
@@ -4283,7 +4374,7 @@
     const u = me();
     return S.episodesFor(p.id).find(function (e) { return e.status === 'active' && e.assignedTo === u.id && !isSpeechDept(S.dept(e.deptId)); }) || null;
   }
-  function canEditEval(ev) { const u = me(); return ev.assessorId === u.id || headOf(ev.deptId); }
+  function canEditEval(ev) { const u = me(); return (ev.assessorId === u.id || headOf(ev.deptId)) && canEditRec('evaluations', ev); }
 
   /* ---------- audiogram ---------- */
   function agValue(ag, ear, cond, f) {
@@ -4503,7 +4594,7 @@
 
   /* ---------- hearing devices and the fitting PC bridge ---------- */
 
-  function canEditDevices() { const u = me(); return u.role !== 'admin' && ((S.dept(u.deptId) || {}).discipline === 'audiology'); }
+  function canEditDevices() { const u = me(); return u.role !== 'admin' && (L.isOrgLead(u) || (S.dept(u.deptId) || {}).discipline === 'audiology'); }
   function showsDevices(p) {
     return S.state.devices.some(function (d) { return d.patientId === p.id; }) ||
       S.episodesFor(p.id).some(function (e) { const d = S.dept(e.deptId); return d && ['audiology', 'avt'].indexOf(d.discipline) >= 0 && e.status !== 'declined'; });
@@ -4723,7 +4814,7 @@
     const waiting = eps.filter(function (e) { return e.status === 'waiting'; });
     const refsIn = st.referrals.filter(function (r) { return r.status === 'pending' && (r.toDeptId ? ids.indexOf(r.toDeptId) >= 0 : lead || ids.indexOf('dep_slt') >= 0); });
     const pm = S.byId(st.patients);
-    const apptDept = function (a) { if (a.deptId) return a.deptId; const p = pm[a.patientId]; return p && p.status === 'active' ? (S.departments().find(function (d) { return d.discipline === 'slp'; }) || {}).id : ''; };
+    const apptDept = function (a) { return L.apptDept(st, a); };
     const appts = st.appointments.filter(function (a) { return a.status !== 'cancelled' && !a.busy && (lead || ids.indexOf(apptDept(a)) >= 0); });
     const todays = appts.filter(function (a) { return a.date === today; });
     const devices = st.devices.filter(function (d) { return lead || ids.indexOf(d.deptId) >= 0 || eps.some(function (e) { return e.patientId === d.patientId; }); });
@@ -4775,6 +4866,114 @@
     return html + '</div></div>';
   }
 
+  /* ---------- TJS Pay: sessions marked "Due" are invoiced there; their billing status comes back ---------- */
+
+  let payLast = null, paySyncing = false;
+  function payConfig() { return S.isServer() ? (S.serverInfo().tjsPay || {}) : (S.state.settings.tjsPay || {}); }
+  function payConnected() { const c = payConfig(); return S.isServer() ? !!c.connected : !!c.url; }
+  function canPaySync() { const u = me(); return u.role === 'admin' || L.isOrgLead(u); }
+  /* Send what is due and fetch statuses. Browser on its own: straight to TJS Pay. Clinic server: the server does it (it holds the key). */
+  function paySync(quiet) {
+    if (paySyncing || !payConnected() || !canPaySync()) return Promise.resolve(null);
+    paySyncing = true;
+    const c = payConfig();
+    let run;
+    if (S.isServer()) run = S.call('POST', 'api/tjs-pay/sync', {});
+    else {
+      const payload = L.paySyncPayload(S.state);
+      run = fetch(String(c.url).replace(/\/+$/, '') + '/api/tjs/sync', { method: 'POST', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, c.key ? { 'X-TJS-Key': c.key } : {}), body: JSON.stringify(payload) })
+        .then(function (res) { return res.json().catch(function () { return {}; }).then(function (j) { if (!res.ok) throw new Error(j.error || 'TJS Pay refused this (' + res.status + ').'); return j; }); },
+          function () { throw new Error('Can’t reach TJS Pay at ' + c.url + '.'); })
+        .then(function (res) {
+          const changed = L.applyPayResult(S.state, res);
+          changed.forEach(function (a) { S.upsert('appointments', a); });
+          if (changed.length) S.audit('Billing status from TJS Pay', null, changed.length + ' sessions updated');
+          res.changed = changed.length;
+          return res;
+        });
+    }
+    return run.then(function (res) {
+      paySyncing = false;
+      payLast = { at: Date.now(), ok: true, added: (res && res.added) || {}, warnings: (res && res.warnings) || [], changed: (res && res.changed) || 0, practice: res && res.practice };
+      if (!quiet) toast('TJS Pay: ' + ((payLast.added.sessions || 0) ? payLast.added.sessions + ' sent to invoice' : 'nothing new to send') + (payLast.changed ? ' · ' + payLast.changed + ' updated' : ''));
+      return payLast;
+    }, function (e) {
+      paySyncing = false;
+      payLast = { at: Date.now(), ok: false, error: e.message };
+      if (!quiet) toast(e.message);
+      return payLast;
+    });
+  }
+  /* Keep statuses fresh on the billing screens: at most every five minutes, in the background. */
+  function payAutoSync() {
+    if (!payConnected() || !canPaySync() || paySyncing || (payLast && Date.now() - payLast.at < 5 * 60 * 1000)) return;
+    const here = route;
+    paySync(true).then(function (r) { if (r && route === here) render(); });
+  }
+  function payState(a) {
+    const t = a.payment && a.payment.tjsPay;
+    if (!t) return a.payment && a.payment.status === 'due' && payConnected() ? '<span class="badge badge-muted nocap">Not sent to TJS Pay yet</span>' : '';
+    const cls = { paid: 'badge-good', overdue: 'badge-warn', part_paid: 'badge-info', invoiced: 'badge-info', draft: 'badge-muted', to_invoice: 'badge-muted', withdrawn: 'badge-muted', cancelled: 'badge-muted' }[t.state] || 'badge-muted';
+    return '<span class="badge ' + cls + ' nocap" title="TJS Pay' + (t.invoice ? ': invoice ' + esc(t.invoice) : '') + '">TJS Pay: ' + esc(L.PAY_STATES[t.state] || t.state) + '</span>';
+  }
+  function payLastLine() {
+    if (!payLast) return '<span class="muted small">Not checked yet on this device.</span>';
+    const when = new Date(payLast.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return payLast.ok ? '<span class="small">Last checked ' + esc(when) + (payLast.practice ? ' · ' + esc(payLast.practice) : '') + '.</span>' + (payLast.warnings || []).map(function (w) { return '<div class="small bad">' + esc(w) + '</div>'; }).join('')
+      : '<span class="small bad">' + esc(payLast.error) + ' (' + esc(when) + ')</span>';
+  }
+  /* Privacy & settings: connect TJS Pay (director). */
+  function paySection() {
+    const c = payConfig(), srv = S.isServer();
+    let h = '<section class="card" id="tjs-pay"><div class="card-head"><h2>TJS Pay: billing</h2>' + (payConnected() ? '<span class="badge badge-good">Connected</span>' : '<span class="badge badge-muted">Not connected</span>') + '</div>' +
+      '<p class="small">Sessions the front desk marks <strong>Due</strong> go to TJS Pay, which invoices the family (PayPal, or cash, UPI or bank transfer recorded there) and follows up. Each session here then shows <em>To invoice</em>, <em>Invoiced</em>, <em>Overdue</em> or <em>Paid</em>. ' +
+      'Only billing facts are sent: the patient’s name, case code, parent or guardian and email, the department, service, fee and date. Never diagnoses, notes or goals. Departments and fees set here are used there.</p>';
+    if (srv) {
+      h += '<p class="small">On the clinic server, the connection is set on the server so its key never reaches a browser: start it with <code>TJS_PAY_URL</code> and <code>TJS_PAY_KEY</code> (the same key as <code>TJS_KEY</code> in TJS Pay).' + (c.url ? ' Connected to <strong>' + esc(c.url) + '</strong>.' : '') + '</p>';
+    } else {
+      h += '<form id="tjs-pay-form"><div class="grid-2"><label>TJS Pay address<input name="url" type="url" value="' + esc(c.url || '') + '" placeholder="https://tjs-pay.yourclinic.in"></label>' +
+        '<label>Connection key<input name="key" type="password" autocomplete="off" value="' + esc(c.key || '') + '" placeholder="' + (S.isDemo() ? 'Not needed for the demo' : 'The TJS_KEY set in TJS Pay') + '"></label></div>' +
+        (S.isDemo() ? '<p class="small muted">The demo is connected to the TJS Pay demo: the same clinic, departments and patients, in rupees, with PayPal simulated.</p>' : '<p class="small muted">The key is kept on this device only. Anyone who has it can send sessions to TJS Pay and read their billing status.</p>') +
+        '<div class="actions"><button class="btn btn-primary" type="submit">Save</button>' + (c.url ? '<button class="btn" type="button" data-action="pay-disconnect">Disconnect</button>' : '') + '</div></form>';
+    }
+    if (payConnected()) h += '<div class="actions wrap"><button class="btn" data-action="pay-sync">Send due sessions and check now</button> ' + payLastLine() + (c.url && !srv ? ' <a class="small" href="' + esc(String(c.url).replace(/\/+$/, '')) + '" target="_blank" rel="noopener noreferrer">Open TJS Pay ↗</a>' : '') + '</div>';
+    return h + '</section>';
+  }
+  /* Reports: where the money marked due stands in TJS Pay. */
+  function payReportCard() {
+    if (!payConnected()) return '';
+    const by = {};
+    S.state.appointments.forEach(function (a) {
+      if (!a.payment || (!a.payment.tjsPay && !L.payBillable(a))) return;
+      const k = a.payment.tjsPay ? a.payment.tjsPay.state : 'not_sent';
+      by[k] = by[k] || { n: 0, amount: 0 }; by[k].n++; by[k].amount += Number(a.payment.amount) || 0;
+    });
+    const order = ['not_sent', 'to_invoice', 'draft', 'invoiced', 'part_paid', 'overdue', 'paid', 'cancelled', 'withdrawn'];
+    const rows = order.filter(function (k) { return by[k]; });
+    return '<section class="card"><div class="card-head"><h2>Billing in TJS Pay</h2><button class="btn btn-sm" data-action="pay-sync">Check now</button></div>' +
+      (rows.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Stage</th><th class="num">Sessions</th><th class="num">Amount</th></tr></thead><tbody>' + rows.map(function (k) {
+        return '<tr><td>' + esc(k === 'not_sent' ? 'Due, not sent yet' : L.PAY_STATES[k]) + '</td><td class="num">' + by[k].n + '</td><td class="num">' + esc(money(by[k].amount)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="muted small">Nothing has been marked due.</p>') + '<p>' + payLastLine() + '</p></section>';
+  }
+  Object.assign(ACTIONS, {
+    'pay-sync': function () { paySync(false).then(function () { render(); }); },
+    'pay-disconnect': function () {
+      if (!confirm('Disconnect TJS Pay on this device? Sessions already sent stay in TJS Pay.')) return;
+      delete S.state.settings.tjsPay; S.save(); payLast = null; S.audit('Disconnected TJS Pay'); render();
+    }
+  });
+  Object.assign(SUBMITS, {
+    'tjs-pay-form': function (form) {
+      const url = form.querySelector('[name=url]').value.trim(), key = form.querySelector('[name=key]').value.trim();
+      if (url && !/^https:\/\/[^\s/]+/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(url)) { toast('Use the https:// address of your TJS Pay.'); return; }
+      S.state.settings.tjsPay = url ? { url: url.replace(/\/+$/, ''), key: key } : undefined;
+      if (!url) delete S.state.settings.tjsPay;
+      S.save(); payLast = null; S.audit(url ? 'Connected TJS Pay' : 'Disconnected TJS Pay', null, url);
+      if (url) paySync(false).then(function () { render(); }); else render();
+    }
+  });
+
   /* ---------- fees and payments ---------- */
 
   function money(n) { return L.formatMoney(n, L.currencyFor(S.state.settings)); }
@@ -4783,7 +4982,7 @@
     const p = a.payment;
     if (!p) return '<span class="badge badge-muted">No payment yet</span>';
     const cls = { paid: 'badge-good', insurance: 'badge-info', waived: 'badge-muted', due: 'badge-warn' }[p.status] || '';
-    return '<span class="badge ' + cls + ' nocap">' + esc(L.PAY_STATUS[p.status] || p.status) + ' ' + esc(money(p.amount)) + '</span>';
+    return '<span class="badge ' + cls + ' nocap">' + esc(L.PAY_STATUS[p.status] || p.status) + ' ' + esc(money(p.amount)) + '</span>' + (p.tjsPay || p.status === 'due' ? ' ' + payState(a) : '');
   }
   /* Check in (optionally) and record what was charged and how it was paid. */
   function paymentForm(a, checkIn) {
@@ -4796,7 +4995,7 @@
       '<div class="grid-3"><label>Payment<select name="status">' + Object.keys(L.PAY_STATUS).map(function (k) { return opt(k, L.PAY_STATUS[k], k === (p.status || 'paid')); }).join('') + '</select></label>' +
       '<label>Method<select name="method">' + opt('', '—') + L.PAY_METHODS.map(function (m) { return opt(m, m, m === p.method); }).join('') + '</select></label>' +
       '<label>Receipt no.<input name="receipt" value="' + esc(p.receipt || '') + '"></label></div>' +
-      '<p class="small muted">Recorded for the department’s income report. Mark it <em>Due</em> to collect later.</p>',
+      '<p class="small muted">Recorded for the department’s income report. Mark it <em>Due</em> to collect later' + (payConnected() ? ': TJS Pay then invoices the family.' : '.') + '</p>',
       function (fd) {
         const svc = S.state.services.find(function (x) { return x.id === fd.get('service'); }) || {};
         a.payment = { serviceId: svc.id || '', service: svc.name || '', amount: Number(fd.get('amount')) || 0, status: fd.get('status'), method: fd.get('method'), receipt: fd.get('receipt').trim(),
@@ -4983,6 +5182,7 @@
   function viewFigures(params) {
     const u = me();
     if (!L.isOrgLead(u)) return noAccess();
+    payAutoSync();
     const year = Number(params.year) || Number(L.todayISO().slice(0, 4));
     const metric = ['income', 'newPatients', 'patientsSeen', 'attended'].indexOf(params.metric) >= 0 ? params.metric : 'income';
     const rep = L.yearReport(S.state, year);
@@ -5006,6 +5206,7 @@
     html += '<section class="card"><h2>Income by department, ' + year + '</h2><ul class="bars">' + rep.map(function (r) {
       return '<li><span class="bars-label">' + esc(r.dept.name) + '</span><span class="bar"><span style="width:' + Math.round(r.total.income / maxInc * 100) + '%"></span></span><span class="bars-value">' + esc(money(r.total.income)) + '</span></li>';
     }).join('') + '</ul></section>';
+    html += payReportCard();
     // Register status: each department's monthly register
     html += '<section class="card"><h2>Department monthly registers, ' + year + '</h2><div class="table-wrap"><table class="tbl reg-grid"><thead><tr><th>Department</th>' + MONTHS.map(function (m) { return '<th>' + m + '</th>'; }).join('') + '</tr></thead><tbody>' +
       rep.map(function (r) {
@@ -5271,6 +5472,7 @@
     if (form.id === 'log-form') {
       ev.preventDefault();
       const a = S.appointment(form.dataset.appt);
+      if (!canEditRec('appointments', a)) { toast('Read only: ' + ownerName('appointments', a) + ' keeps this session.'); return; }
       const existing = S.logForAppointment(a.id);
       const entries = Array.prototype.map.call(form.querySelectorAll('.log-entry'), function (fs) {
         const val = function (n) { return fs.querySelector('[name=' + n + ']').value; };
@@ -5302,6 +5504,8 @@
       const set = S.state.settings;
       set.hideNames = form.querySelector('[name=hideNames]').checked;
       set.autoLockMinutes = Number(form.querySelector('[name=autoLockMinutes]').value) || 10;
+      const rs = form.querySelector('[name=recordSharing]');
+      if (rs && set.recordSharing !== rs.value && (set.recordSharing || 'team') !== rs.value) { set.recordSharing = rs.value; S.audit('Changed who can open patient records', null, rs.value); }
       const ae = form.querySelector('[name=autoErase]');
       if (ae) set.autoErase = ae.checked;
       if (!form.querySelector('[name=retentionYears]').disabled) set.retentionYears = Number(form.querySelector('[name=retentionYears]').value) || 0;

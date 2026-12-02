@@ -7,7 +7,7 @@ async function fresh(ai = null) {
   const D = {}; const pp = mockPaypal(D);
   const calls = [];
   const spy = { ...pp, createAndSend: async (x) => { calls.push(['send', x.invoice.id]); return pp.createAndSend(x); }, remind: async (id, x) => { calls.push(['remind', id]); }, recordPayment: async (id, x) => { calls.push(['record', id, x.method, x.pence]); return pp.recordPayment(id, x); } };
-  const P = makePractice({ paypal: spy, ai, linkFor: async (id) => 'https://x/paid#i=' + id });
+  const P = makePractice({ paypal: spy, ai, linkFor: async (id) => 'https://x/paid#i=' + id, currency: 'INR' });
   await P.seed(D);
   return { D, P, pp, calls };
 }
@@ -16,7 +16,8 @@ const inv = (D, pid, status) => D.invoices.find((i) => i.patient_id === pid && (
 test('seed: unpaid invoices are created in PayPal, paid history is not', async () => {
   const { D, calls } = await fresh();
   assert.equal(D.patients.length, 6);
-  assert.equal(calls.filter((c) => c[0] === 'send').length, 3); // Freya, Liam, Tomás
+  assert.equal(calls.filter((c) => c[0] === 'send').length, 3); // Noah, Leo, Isla
+  assert.equal(D.settings.currency, 'INR'); assert.equal(D.settings.practice, 'Bright Steps Clinic');
 });
 
 test('allocate: oldest first, overpayment kept as credit', async () => {
@@ -31,10 +32,12 @@ test('allocate: oldest first, overpayment kept as credit', async () => {
 
 test('plain words without AI: name only, bare numbers, references', async () => {
   const { D, P } = await fresh();
-  let r = await P.handle(D, 'claims/parse', { text: 'Liam paid' });
-  assert.equal(r.who, 'Liam'); assert.equal(r.pence, 13500); assert.equal(r.assumed, true);
-  r = await P.handle(D, 'claims/parse', { text: 'Siobhan paid 135 by bank ref MUR-88213' });
-  assert.equal(r.who, 'Liam'); assert.equal(r.pence, 13500); assert.equal(r.method, 'bank'); assert.equal(r.reference, 'MUR-88213');
+  let r = await P.handle(D, 'claims/parse', { text: 'Leo paid' });
+  assert.equal(r.who, 'Leo'); assert.equal(r.pence, 270000); assert.equal(r.assumed, true);
+  r = await P.handle(D, 'claims/parse', { text: 'Carlos paid ₹2,700 by bank ref MAR-88213' });
+  assert.equal(r.who, 'Leo'); assert.equal(r.pence, 270000); assert.equal(r.method, 'bank'); assert.equal(r.reference, 'MAR-88213');
+  r = await P.handle(D, 'claims/parse', { text: 'Leo paid Rs. 2700 cash' });
+  assert.equal(r.pence, 270000); assert.equal(r.method, 'cash');
   r = await P.handle(D, 'claims/parse', { text: 'someone paid 20' });
   assert.ok(r.unclear);
 });
@@ -48,11 +51,11 @@ test('AI parse can only pick a real patient; code still does the sums', async ()
 
 test('fewer AI calls: the built-in reader goes first, and invoices use standard wording unless asked', async () => {
   let parseCalls = 0, noteCalls = 0;
-  const { D, P } = await fresh({ parsePayment: async () => { parseCalls++; return { patient_id: 'p_freya', amount: 60, method: 'bank' }; }, invoiceNote: async () => { noteCalls++; return { subject: 'AI subject', note: 'AI note' }; } });
-  const r1 = await P.handle(D, 'claims/parse', { text: 'Liam paid 135 cash' });
-  assert.equal(r1.who, 'Liam'); assert.equal(parseCalls, 0);
-  const r2 = await P.handle(D, 'claims/parse', { text: 'Emma’s husband sent the money for the assessment, 60 by bank' });
-  assert.equal(r2.who, 'Freya'); assert.equal(parseCalls, 1);
+  const { D, P } = await fresh({ parsePayment: async () => { parseCalls++; return { patient_id: 'p_noah', amount: 1200, method: 'bank' }; }, invoiceNote: async () => { noteCalls++; return { subject: 'AI subject', note: 'AI note' }; } });
+  const r1 = await P.handle(D, 'claims/parse', { text: 'Leo paid 2700 cash' });
+  assert.equal(r1.who, 'Leo'); assert.equal(parseCalls, 0);
+  const r2 = await P.handle(D, 'claims/parse', { text: 'Grace’s husband sent the money for the session, 1200 by bank' });
+  assert.equal(r2.who, 'Noah'); assert.equal(parseCalls, 1);
   const id = (await P.handle(D, 'invoices/draft', { patient_id: 'p_arjun' })).draft;
   const i = D.invoices.find((x) => x.id === id);
   assert.equal(noteCalls, 0); assert.equal(i.note_by_ai, false);
@@ -64,16 +67,16 @@ test('fewer AI calls: the built-in reader goes first, and invoices use standard 
 
 test('recording a payment writes it to the PayPal invoice and splits correctly', async () => {
   const { D, P, calls } = await fresh();
-  await P.handle(D, 'claims/record', { patient_id: 'p_liam', pence: 20000, method: 'cash' });
-  const i = inv(D, 'p_liam');
+  await P.handle(D, 'claims/record', { patient_id: 'p_leo', pence: 300000, method: 'cash' });
+  const i = inv(D, 'p_leo');
   assert.equal(i.status, 'MARKED_AS_PAID');
-  assert.equal(D.patients.find((p) => p.id === 'p_liam').credit_pence, 6500);
-  assert.deepEqual(calls.find((c) => c[0] === 'record').slice(2), ['cash', 13500]);
+  assert.equal(D.patients.find((p) => p.id === 'p_leo').credit_pence, 30000);
+  assert.deepEqual(calls.find((c) => c[0] === 'record').slice(2), ['cash', 270000]);
 });
 
 test('PayPal payment is picked up by a sync (webhook or hourly)', async () => {
   const { D, P, pp } = await fresh();
-  const i = inv(D, 'p_freya', 'SENT');
+  const i = inv(D, 'p_noah', 'SENT');
   await pp.simulatePay(i.paypal_id);
   assert.equal(await P.syncAll(D), 1);
   assert.equal(i.status, 'PAID');
@@ -90,13 +93,13 @@ test('reminders: one at a time, never twice a day, never after payment', async (
 
 test('edited reminder text is used once, then cleared', async () => {
   const { D, P } = await fresh();
-  const i = inv(D, 'p_liam');
+  const i = inv(D, 'p_leo');
   await P.handle(D, `invoices/${i.id}/reminder-save`, { text: 'Hi {name}, about {amount} for {child}.' });
   const r = await P.handle(D, `invoices/${i.id}/reminder-text`);
-  assert.equal(r.filled, 'Hi Siobhan, about £135.00 for Liam.');
+  assert.equal(r.filled, 'Hi Carlos, about ₹2,700.00 for Leo.');
   await P.handle(D, `invoices/${i.id}/reminder-now`, {});
   assert.equal(i.next_reminder, null);
-  assert.equal(i.last_reminder, 'Hi Siobhan, about £135.00 for Liam.');
+  assert.equal(i.last_reminder, 'Hi Carlos, about ₹2,700.00 for Leo.');
 });
 
 test('blocks: session 8 sends the next block, sessions 9-10 still use the first', async () => {
@@ -104,15 +107,15 @@ test('blocks: session 8 sends the next block, sessions 9-10 still use the first'
   for (let k = 0; k < 4; k++) await P.handle(D, 'sessions', { patient_id: 'p_zara' });
   const blocks = D.invoices.filter((i) => i.patient_id === 'p_zara' && i.kind === 'block');
   assert.equal(blocks.length, 2);
-  assert.equal(blocks.find((b) => b.period === 'Block 2').total_pence, 54000);
+  assert.equal(blocks.find((b) => b.period === 'Block 2').total_pence, 1260000);
   assert.equal(D.sessions.filter((s) => s.invoice_id === blocks.find((b) => b.period === 'Block 1').id).length, 10);
   assert.equal(D.sessions.filter((s) => s.invoice_id === blocks.find((b) => b.period === 'Block 2').id).length, 1);
 });
 
 test('family report then confirm; a second report is refused', async () => {
   const { D, P } = await fresh();
-  const i = inv(D, 'p_freya', 'SENT');
-  P.familyClaim(D, i.id, { method: 'bank', amount: '60' });
+  const i = inv(D, 'p_noah', 'SENT');
+  P.familyClaim(D, i.id, { method: 'bank', amount: '1200' });
   assert.throws(() => P.familyClaim(D, i.id, { method: 'bank' }));
   await P.handle(D, `claims/${D.claims[0].id}/confirm`);
   assert.equal(i.status, 'MARKED_AS_PAID');
@@ -121,10 +124,10 @@ test('family report then confirm; a second report is refused', async () => {
 
 test('invoice wording falls back to standard text when the AI fails', async () => {
   const { D, P } = await fresh({ invoiceNote: async () => { throw new Error('down'); } });
-  const r = await P.handle(D, 'invoices/draft', { patient_id: 'p_amara' });
+  const r = await P.handle(D, 'invoices/draft', { patient_id: 'p_kavya' });
   const i = D.invoices.find((x) => x.id === r.draft);
   assert.equal(i.note_by_ai, false);
-  assert.match(i.note, /£180\.00/);
+  assert.match(i.note, /₹6,000\.00/);
 });
 
 test('finances add up', async () => {
@@ -137,35 +140,35 @@ test('finances add up', async () => {
 
 test('reminders go in order even if several are overdue', async () => {
   const { D, P } = await fresh();
-  const liam = D.invoices.find((i) => i.patient_id === 'p_liam');
+  const leo = D.invoices.find((i) => i.patient_id === 'p_leo');
   await P.reminders(D);
-  assert.equal(liam.reminder_count, 2);
-  assert.match(liam.last_reminder, /still unpaid/);
+  assert.equal(leo.reminder_count, 2);
+  assert.match(leo.last_reminder, /still unpaid/);
 });
 
 // ---------- billing assistant ----------
-test('assistant without AI: "chase anyone more than two weeks late" proposes only Liam, and nothing is sent before approval', async () => {
+test('assistant without AI: "chase anyone more than two weeks late" proposes only Leo, and nothing is sent before approval', async () => {
   const { D, P, calls } = await fresh();
   const { plan } = await P.handle(D, 'assistant', { request: 'Who owes me money? Chase anyone more than two weeks late.' });
   assert.equal(plan.by_ai, false);
-  assert.deepEqual(plan.actions.map((a) => [a.type, D.invoices.find((i) => i.id === a.id).patient_id]), [['reminder', 'p_liam']]);
+  assert.deepEqual(plan.actions.map((a) => [a.type, D.invoices.find((i) => i.id === a.id).patient_id]), [['reminder', 'p_leo']]);
   assert.equal(calls.filter((c) => c[0] === 'remind').length, 0);
   const st = await P.handle(D, 'assistant/approve', { plan_id: plan.id, numbers: [1] });
   assert.deepEqual(st.results.map((r) => r.ok), [true]);
   assert.equal(calls.filter((c) => c[0] === 'remind').length, 1);
-  assert.equal(inv(D, 'p_liam').reminder_count, 2);
+  assert.equal(inv(D, 'p_leo').reminder_count, 2);
   await assert.rejects(P.handle(D, 'assistant/approve', { plan_id: plan.id, numbers: [1] }), /already been handled/);
 });
 
-test('assistant without AI: "invoice everything" proposes Arjun and Amara, and approval sends through PayPal', async () => {
+test('assistant without AI: "invoice everything" proposes Arjun and Kavya, and approval sends through PayPal', async () => {
   const { D, P, calls } = await fresh();
   const { plan } = await P.handle(D, 'assistant', { request: 'Invoice everything that’s waiting' });
-  assert.deepEqual(plan.actions.map((a) => [a.type, a.id]).sort(), [['invoice', 'p_amara'], ['invoice', 'p_arjun']]);
+  assert.deepEqual(plan.actions.map((a) => [a.type, a.id]).sort(), [['invoice', 'p_arjun'], ['invoice', 'p_kavya']]);
   const before = calls.filter((c) => c[0] === 'send').length;
   const st = await P.handle(D, 'assistant/approve', { plan_id: plan.id, numbers: [1, 2] });
   assert.ok(st.results.every((r) => r.ok));
   assert.equal(calls.filter((c) => c[0] === 'send').length, before + 2);
-  assert.equal(D.sessions.filter((s) => ['p_arjun', 'p_amara'].includes(s.patient_id) && !s.invoice_id).length, 0);
+  assert.equal(D.sessions.filter((s) => ['p_arjun', 'p_kavya'].includes(s.patient_id) && !s.invoice_id).length, 0);
 });
 
 test('assistant with AI: invalid proposals are refused, and every action is checked again at approval', async () => {
@@ -187,10 +190,10 @@ test('assistant with AI: invalid proposals are refused, and every action is chec
   const { D, P, pp, calls } = await fresh(fakeAi);
   const { plan } = await P.handle(D, 'assistant', { request: 'chase everyone' });
   assert.equal(plan.by_ai, true);
-  assert.deepEqual(seen.sort(), ['Freya', 'Liam', 'Tomás']);
+  assert.deepEqual(seen.sort(), ['Isla', 'Leo', 'Noah']);
   assert.equal(plan.actions.length, 3);
-  // Freya pays through PayPal before the therapist approves: her reminder must not go out.
-  const freya = inv(D, 'p_freya', 'SENT');
+  // Noah's family pays through PayPal before the therapist approves: that reminder must not go out.
+  const freya = inv(D, 'p_noah', 'SENT');
   await pp.simulatePay(freya.paypal_id);
   await P.handle(D, 'invoices/' + freya.id + '/refresh', {});
   const st = await P.handle(D, 'assistant/approve', { plan_id: plan.id, numbers: plan.actions.map((a) => a.n) });
@@ -210,15 +213,15 @@ test('assistant falls back to the rules when the AI fails', async () => {
 // ---------- PayPal Checkout on the family page ----------
 test('checkout: the family pays the amount owed, recorded on the PayPal invoice as a PayPal payment', async () => {
   const { D, P, calls } = await fresh();
-  const i = inv(D, 'p_liam', 'SENT');
+  const i = inv(D, 'p_leo', 'SENT');
   const o = await P.checkoutStart(D, i.id);
   await assert.rejects(P.checkoutFinish(D, i.id, 'SOME-OTHER-ORDER'), /could not be matched/);
   const r = await P.checkoutFinish(D, i.id, o.id);
-  assert.equal(r.paid, '£135.00');
+  assert.equal(r.paid, '₹2,700.00');
   assert.equal(i.status, 'PAID');
-  assert.deepEqual(calls.filter((c) => c[0] === 'record').pop(), ['record', i.paypal_id, 'paypal', 13500]);
+  assert.deepEqual(calls.filter((c) => c[0] === 'record').pop(), ['record', i.paypal_id, 'paypal', 270000]);
   await P.handle(D, 'invoices/' + i.id + '/refresh', {}); // the hourly check must not count it twice
-  assert.equal(i.paid_pence, 13500);
+  assert.equal(i.paid_pence, 270000);
   await assert.rejects(P.checkoutStart(D, i.id), /already settled/);
 });
 
@@ -236,10 +239,10 @@ test('split: pennies always add up, and a mixed invoice is shared by its lines',
   const { D, P } = await fresh();
   const parts = P._test.split(1001, [{ key: 'a', w: 1 }, { key: 'b', w: 1 }, { key: 'c', w: 1 }]);
   assert.equal(parts.reduce((t, x) => t + x.pence, 0), 1001);
-  const mixed = D.invoices.find((i) => i.items.some((it) => it.code === 'ENT-01') && i.items.some((it) => it.code === 'AUD-01'));
+  const mixed = D.invoices.find((i) => i.items.some((it) => it.code === 'ENT') && i.items.some((it) => it.code === 'AUD'));
   const pay = D.payments.find((x) => x.invoice_id === mixed.id);
   const s = P._test.deptSplit(D, pay);
-  assert.deepEqual(s.map((x) => x.pence).sort((a, b) => a - b), [8500, 15000]);
+  assert.deepEqual(s.map((x) => x.pence).sort((a, b) => a - b), [80000, 100000]);
 });
 
 test('budgets: income by department adds up to the year’s payments; used + left = budget', async () => {
@@ -257,7 +260,7 @@ test('requests: a department asks, administration pays with PayPal Payouts, and 
   await assert.rejects(P.handle(D, 'requests', { dept_id: 'dep_ot', amount: '120', purpose: 'Weighted blankets', pay_to: 'supplier', payee_email: 'not-an-email' }), /supplier’s PayPal email/);
   const st = await P.handle(D, 'requests', { dept_id: 'dep_ot', amount: '120', purpose: 'Weighted blankets' });
   const r = D.requests[0];
-  assert.equal(r.status, 'pending'); assert.equal(r.payee_email, 'ot-01.payouts@example.org');
+  assert.equal(r.status, 'pending'); assert.equal(r.payee_email, 'ot.payouts@example.org');
   const before = st.budgets.departments.find((x) => x.id === 'dep_ot');
   const after = (await P.handle(D, `requests/${r.id}/approve`, {})).budgets.departments.find((x) => x.id === 'dep_ot');
   assert.equal(r.status, 'sending'); assert.ok(r.payout.batch_id);
@@ -329,8 +332,8 @@ const dayAhead = (k) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + k)
 
 test('check-in: deposit held with PayPal, sliding scale applied, deposit put toward the visit invoice on arrival', async () => {
   const { D, P, calls } = await fresh();
-  const a = D.appointments.find((x) => x.patient_id === 'p_freya'); // EEG today, £280, deposit £20
-  assert.equal(a.deposit_pence, 2000);
+  const a = D.appointments.find((x) => x.patient_id === 'p_noah'); // EEG today, ₹2,500, deposit ₹500
+  assert.equal(a.deposit_pence, 50000);
   const v = P.checkinView(D, a.id);
   assert.equal(v.self_pay, true); assert.equal(v.bands.length, 4);
   const o = await P.checkinStart(D, a.id, { scale: 's40' });
@@ -339,66 +342,66 @@ test('check-in: deposit held with PayPal, sliding scale applied, deposit put tow
   assert.equal(a.status, 'checked_in'); assert.equal(a.hold.status, 'held');
   await P.handle(D, `appointments/${a.id}/arrived`, {});
   const i = D.invoices.find((x) => x.id === a.invoice_id);
-  assert.equal(i.total_pence, 16800); // £280 less 40%
-  assert.equal(i.paid_pence, 2000); assert.equal(i.status, 'DRAFT');
+  assert.equal(i.total_pence, 150000); // ₹2,500 less 40%
+  assert.equal(i.paid_pence, 50000); assert.equal(i.status, 'DRAFT');
   await assert.rejects(P.handle(D, `invoices/${i.id}/discard`, {}), /deposit has already been put toward/);
   await P.handle(D, `invoices/${i.id}/send`, {});
   assert.equal(i.status, 'PARTIALLY_PAID');
-  assert.deepEqual(calls.filter((c) => c[0] === 'record' && c[1] === i.paypal_id).map((c) => c[3]), [2000]);
+  assert.deepEqual(calls.filter((c) => c[0] === 'record' && c[1] === i.paypal_id).map((c) => c[3]), [50000]);
   await P.handle(D, `invoices/${i.id}/refresh`, {});
-  assert.equal(i.paid_pence, 2000); // not counted twice
+  assert.equal(i.paid_pence, 50000); // not counted twice
 });
 
-test('check-in: no-show keeps the deposit as a fee; cancelling releases the hold; councils get no sliding scale', async () => {
+test('check-in: no-show keeps the deposit as a fee; cancelling releases the hold; funders get no sliding scale', async () => {
   const { D, P, pp } = await fresh();
-  const freya = D.appointments.find((x) => x.patient_id === 'p_freya');
+  const freya = D.appointments.find((x) => x.patient_id === 'p_noah');
   const o = await P.checkinStart(D, freya.id, {}); await P.checkinHold(D, freya.id, o.order_id);
   await P.handle(D, `appointments/${freya.id}/no-show`, {});
   assert.equal(freya.status, 'no_show'); assert.equal(freya.hold.status, 'captured');
   const fee = D.invoices.find((x) => x.id === freya.invoice_id);
-  assert.equal(fee.status, 'PAID'); assert.equal(fee.total_pence, 2000);
-  const amara = D.appointments.find((x) => x.patient_id === 'p_amara'); // tomorrow, deposit
+  assert.equal(fee.status, 'PAID'); assert.equal(fee.total_pence, 50000);
+  const amara = D.appointments.find((x) => x.patient_id === 'p_kavya'); // tomorrow, deposit
   const o2 = await P.checkinStart(D, amara.id, {}); await P.checkinHold(D, amara.id, o2.order_id);
   await P.cancelAppt(D, amara.id, true);
   assert.equal(amara.status, 'cancelled'); assert.equal(amara.hold.status, 'released');
   assert.equal(D.mock_paypal[amara.hold.auth_id].status, 'VOIDED');
   await assert.rejects(P.handle(D, `appointments/${freya.id}/arrived`, {}), /already closed/);
-  const tomas = D.appointments.find((x) => x.patient_id === 'p_tomas');
-  await P.checkinStart(D, tomas.id, { scale: 's60' });
-  assert.equal(tomas.scale, 'full'); assert.equal(tomas.status, 'checked_in'); // no deposit for OT, council pays full price
+  const isla = D.appointments.find((x) => x.patient_id === 'p_isla');
+  await P.checkinStart(D, isla.id, { scale: 's60' });
+  assert.equal(isla.scale, 'full'); assert.equal(isla.status, 'checked_in'); // no deposit for a therapy session; the charity pays full price
 });
 
 test('check-in: opens 3 days before; a deposit smaller than the scaled price is capped; the family can’t cancel on the day', async () => {
   const { D, P } = await fresh();
-  const far = (await P.handle(D, 'appointments', { patient_id: 'p_amara', service_id: 'svc_aid', date: dayAhead(10), time: '11:00' })).booked;
+  const far = (await P.handle(D, 'appointments', { patient_id: 'p_kavya', service_id: 'svc_aud_4', date: dayAhead(10), time: '11:00' })).booked;
   await assert.rejects(P.checkinStart(D, far, {}), /opens 3 days before/);
-  D.settings.deposit_services.push('svc_30');
-  const id = (await P.handle(D, 'appointments', { patient_id: 'p_liam', service_id: 'svc_30', date: dayAhead(0), time: '17:00' })).booked;
+  D.settings.deposit_services.push('svc_slt_1');
+  const id = (await P.handle(D, 'appointments', { patient_id: 'p_leo', service_id: 'svc_slt_1', date: dayAhead(0), time: '17:00' })).booked;
   const a = D.appointments.find((x) => x.id === id);
   const o = await P.checkinStart(D, id, { scale: 's60' }); await P.checkinHold(D, id, o.order_id);
   await assert.rejects(P.cancelAppt(D, id, true), /less than a day/);
   await P.handle(D, `appointments/${id}/arrived`, {});
-  assert.equal(a.hold.captured_pence, 1800); // £45 less 60% = £18, below the £20 deposit
+  assert.equal(a.hold.captured_pence, 36000); // ₹900 less 60% = ₹360, below the ₹500 deposit
   assert.equal(D.invoices.find((x) => x.id === a.invoice_id).status, 'PAID');
 });
 
 // ---------- insurance, outside providers, surgery payment plans ----------
 test('insurance: the excess stays with the family, the rest is claimed; a part payment sends the shortfall to the family', async () => {
   const { D, P } = await fresh();
-  const id = (await P.handle(D, 'invoices/draft', { patient_id: 'p_amara' })).draft; // 4 × £45 = £180
+  const id = (await P.handle(D, 'invoices/draft', { patient_id: 'p_kavya' })).draft; // 4 × ₹1,500 = ₹6,000
   const i = D.invoices.find((x) => x.id === id);
-  await assert.rejects(P.handle(D, 'insurance/split', { invoice_id: id, excess: '500' }), /covers the whole bill/);
+  await assert.rejects(P.handle(D, 'insurance/split', { invoice_id: id, excess: '7000' }), /covers the whole bill/);
   await P.handle(D, 'insurance/split', { invoice_id: id });
   const c = D.insurance_claims[0], ci = D.invoices.find((x) => x.id === c.invoice_id);
-  assert.equal(i.total_pence, 5000); assert.equal(i.items.reduce((t, x) => t + x.pence, 0), 5000);
-  assert.equal(c.claimed_pence, 13000); assert.equal(ci.to.name, 'Carewell Health Insurance'); assert.equal(ci.paypal_id, null);
-  assert.match(i.note, /comes to £50\.00/); assert.equal(i.claim_id, c.id);
+  assert.equal(i.total_pence, 50000); assert.equal(i.items.reduce((t, x) => t + x.pence, 0), 50000);
+  assert.equal(c.claimed_pence, 550000); assert.equal(ci.to.name, 'Carewell Health Insurance'); assert.equal(ci.paypal_id, null);
+  assert.match(i.note, /comes to ₹500\.00/); assert.equal(i.claim_id, c.id);
   await assert.rejects(P.handle(D, 'insurance/split', { invoice_id: id }), /covers the whole bill/);
-  assert.ok(ci.items.every((x) => x.code === 'SLT-01'));
-  await P.handle(D, `insurance/${c.id}/paid`, { amount: '100', reference: 'CW-PAY-1' });
-  assert.equal(c.status, 'part_paid'); assert.equal(c.paid_pence, 10000);
+  assert.ok(ci.items.every((x) => x.code === 'AVT'));
+  await P.handle(D, `insurance/${c.id}/paid`, { amount: '4000', reference: 'CW-PAY-1' });
+  assert.equal(c.status, 'part_paid'); assert.equal(c.paid_pence, 400000);
   const short = D.invoices.find((x) => x.id === c.shortfall_invoice_id);
-  assert.equal(short.total_pence, 3000); assert.equal(short.status, 'DRAFT'); assert.equal(short.to.name, 'Chidi Okafor');
+  assert.equal(short.total_pence, 150000); assert.equal(short.status, 'DRAFT'); assert.equal(short.to.name, 'Deepa Rao');
   await assert.rejects(P.handle(D, `insurance/${c.id}/rejected`, {}), /already been settled/);
   const seeded = D.insurance_claims.find((x) => x.status === 'submitted');
   await P.handle(D, `insurance/${seeded.id}/rejected`, { reason: 'Not covered under this policy' });
@@ -408,18 +411,18 @@ test('insurance: the excess stays with the family, the rest is claimed; a part p
 test('outside provider: Lakeside is owed its fee only from money collected, and is paid once with PayPal Payouts', async () => {
   const { D, P } = await fresh();
   const row = () => P._test.partnerSummary(D).find((x) => x.id === 'pt_lakeside');
-  assert.equal(row().earned, 80000); assert.equal(row().to_pay, 80000);
+  assert.equal(row().earned, 750000); assert.equal(row().to_pay, 750000);
   await P.handle(D, 'partners/pt_lakeside/pay', {});
-  assert.equal(row().to_pay, 0); assert.equal(D.partner_payouts[0].pence, 80000);
+  assert.equal(row().to_pay, 0); assert.equal(D.partner_payouts[0].pence, 750000);
   await assert.rejects(P.handle(D, 'partners/pt_lakeside/pay', {}), /Nothing is owed/);
   await P.refreshPayouts(D);
   assert.equal(D.partner_payouts[0].status, 'paid');
   // A new scan, half paid so far: Lakeside has earned half its fee.
-  await P.handle(D, 'sessions', { patient_id: 'p_freya', service_id: 'svc_petct' });
-  const sid = (await P.handle(D, 'invoices/draft', { patient_id: 'p_freya' })).draft;
+  await P.handle(D, 'sessions', { patient_id: 'p_noah', service_id: 'svc_mri' });
+  const sid = (await P.handle(D, 'invoices/draft', { patient_id: 'p_noah' })).draft;
   await P.handle(D, `invoices/${sid}/send`, {});
-  await P.handle(D, 'claims/record', { patient_id: 'p_freya', pence: 47500 + 6000, method: 'bank' }); // Freya's older £60 first, then half the scan
-  assert.equal(row().to_pay, 40000);
+  await P.handle(D, 'claims/record', { patient_id: 'p_noah', pence: 450000 + 120000, method: 'bank' }); // Noah's older ₹1,200 first, then half the scan
+  assert.equal(row().to_pay, 375000);
 });
 
 test('surgery plan: deposit sent now, instalments sent when due, amounts add up, department code on each', async () => {
@@ -428,11 +431,11 @@ test('surgery plan: deposit sent now, instalments sent when due, amounts add up,
   await P.handle(D, 'plans', { patient_id: 'p_zara', service_id: 'svc_tonsil', date: dayAhead(37), deposit_percent: 30, instalments: 3 });
   const plan = D.payment_plans[0];
   assert.equal(plan.parts.length, 4);
-  assert.equal(plan.parts.reduce((t, x) => t + x.pence, 0), 320000);
-  assert.equal(plan.parts[0].pence, 96000); assert.ok(plan.parts[0].invoice_id);
+  assert.equal(plan.parts.reduce((t, x) => t + x.pence, 0), 6500000);
+  assert.equal(plan.parts[0].pence, 1950000); assert.ok(plan.parts[0].invoice_id);
   assert.ok(plan.parts.slice(1).every((x) => !x.invoice_id && x.due <= dayAhead(30)));
   const dep = D.invoices.find((x) => x.id === plan.parts[0].invoice_id);
-  assert.equal(dep.status, 'SENT'); assert.equal(dep.items[0].code, 'ENT-01');
+  assert.equal(dep.status, 'SENT'); assert.equal(dep.items[0].code, 'ENT');
   assert.equal(await P.sendDueInstalments(D), 0);
   await P.handle(D, `plans/${plan.id}/send`, { part: 1 });
   assert.ok(plan.parts[1].invoice_id);
@@ -455,7 +458,7 @@ test('own copy: starts empty with editable departments, can’t load demo data, 
   await assert.rejects(P.handle(D, 'seed', {}), /demo data can’t be loaded/);
   await P.handle(D, 'departments/settings', { departments: [{ id: 'dep_slt', name: 'Speech Therapy', code: 'st-1', budget: '5000' }, { id: 'dep_ent', code: 'ST-1' }] });
   assert.equal(D.departments.find((x) => x.id === 'dep_slt').code, 'ST-1');
-  assert.equal(D.departments.find((x) => x.id === 'dep_ent').code, 'ENT-01'); // codes stay unique
+  assert.equal(D.departments.find((x) => x.id === 'dep_ent').code, 'ENT'); // codes stay unique
   await P.handle(D, 'patients', { name: 'Real Patient', caregiver_name: 'Real Parent', email: 'parent@example.com' });
   delete D.appointments; delete D.payment_plans;
   P.migrate(D);
@@ -482,4 +485,53 @@ test('own copy: invoices and payouts go to the real people, never to the demo ac
       else { assert.equal(to, 'demo@personal.example.com'); assert.equal(payee, 'demo@personal.example.com'); }
     }
   } finally { globalThis.fetch = fetchBefore; }
+});
+
+// ---------- connection with TJS ----------
+test('TJS: sessions arrive to be invoiced, statuses go back, and a session paid at the desk is withdrawn', async () => {
+  const { D, P, pp } = await fresh();
+  const payload = {
+    clinic: { name: 'Bright Steps Clinic', currency: 'INR' },
+    departments: [{ id: 'dep_slt', code: 'SLT', name: 'Speech therapy' }, { id: 'dep_new', code: 'DIET', name: 'Dietetics' }],
+    services: [{ id: 'svc_slt_0', dept_id: 'dep_slt', name: 'Therapy session', minutes: 45, price: 1300 }, { id: 'svc_new_0', dept_id: 'dep_new', name: 'Diet review', minutes: 30, price: 700 }],
+    patients: [{ tjs_id: 'p_ava', case_code: 'SLT-26-001', name: 'Ava Thompson', guardian: 'Ms. Thompson', email: 'thompson.family@example.com' }, { tjs_id: 'p_noah', name: 'Noah Williams', email: 'not an email' }],
+    sessions: [
+      { tjs_id: 'a_1', patient_tjs_id: 'p_ava', dept_id: 'dep_slt', service_id: 'svc_slt_0', price: 1300, date: '2026-11-20', bill: true },
+      { tjs_id: 'a_2', patient_tjs_id: 'p_ava', dept_id: 'dep_new', service_id: 'svc_new_0', price: 700, date: '2026-11-21', bill: true },
+      { tjs_id: 'a_3', patient_tjs_id: 'p_noah', dept_id: 'dep_slt', service_id: 'svc_slt_0', price: 1200, date: '2026-11-22', bill: true },
+    ],
+  };
+  const r = await P.tjsSync(D, payload);
+  assert.deepEqual(r.added, { patients: 1, sessions: 3, withdrawn: 0 });
+  assert.equal(r.sessions.a_1.state, 'to_invoice'); assert.equal(r.sessions.a_1.amount, 130000);
+  assert.equal(D.services.find((v) => v.id === 'svc_slt_0').price_pence, 130000, 'TJS sets the fees');
+  assert.ok(D.departments.some((d) => d.id === 'dep_new' && d.code === 'DIET'));
+  const ava = D.patients.find((p) => p.tjs_id === 'p_ava');
+  assert.equal(ava.caregivers[0].name, 'Ms. Thompson'); assert.equal(ava.caregivers[0].email, 'thompson.family@example.com');
+  // Noah is already in TJS Pay (the shared demo): no duplicate.
+  assert.equal(D.patients.filter((p) => p.tjs_id === 'p_noah').length, 1);
+  // Sending the same again adds nothing.
+  assert.deepEqual((await P.tjsSync(D, payload)).added, { patients: 0, sessions: 0, withdrawn: 0 });
+  // The billing office invoices Ava; she pays through PayPal; TJS sees it.
+  const id = (await P.handle(D, 'invoices/draft', { patient_id: ava.id })).draft;
+  assert.equal((await P.tjsSync(D, { ask: ['a_2'] })).sessions.a_2.state, 'draft');
+  await P.handle(D, `invoices/${id}/send`, {});
+  const i = D.invoices.find((x) => x.id === id);
+  await pp.simulatePay(i.paypal_id); await P.syncAll(D);
+  const st = (await P.tjsSync(D, { ask: ['a_2', 'nope'] })).sessions;
+  assert.equal(st.a_2.state, 'paid'); assert.equal(st.nope.state, 'unknown');
+  // Paid at the desk after all: withdrawn while not invoiced; a warning once it is.
+  const w = await P.tjsSync(D, { sessions: [{ tjs_id: 'a_3', bill: false }, { tjs_id: 'a_2', bill: false }] });
+  assert.equal(w.sessions.a_3.state, 'withdrawn'); assert.ok(!D.sessions.some((s) => s.tjs_id === 'a_3'));
+  assert.equal(w.warnings.length, 1);
+});
+
+test('TJS: a different currency is refused once TJS Pay has data; a fresh copy takes the clinic’s', async () => {
+  const { D, P } = await fresh();
+  await assert.rejects(P.tjsSync(D, { clinic: { currency: 'GBP' } }), /TJS bills in GBP, but TJS Pay is set to INR/);
+  const E = {}; const Q = makePractice({ paypal: mockPaypal(E), ai: null, clinic: true, currency: 'GBP' });
+  await Q.seed(E, { empty: true, name: 'Clinic' });
+  assert.equal(E.settings.currency, 'GBP');
+  await Q.tjsSync(E, { clinic: { currency: 'SEK' } });
+  assert.equal(E.settings.currency, 'SEK');
 });

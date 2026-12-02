@@ -416,3 +416,66 @@ test('registers go to the right reviewer; fees are set by each department', () =
   assert.match(Sync.checkWrite(U('u_audhead'), { c: 'services', id: 'sv2', v: { id: 'sv2', deptId: 'dep_slt', name: 'x', price: 1 } }, s), /own fees/);
   assert.match(Sync.checkWrite(U('u_aud'), { c: 'services', id: 'sv3', v: { id: 'sv3', deptId: 'dep_aud', name: 'x', price: 1 } }, s), /own fees/);
 });
+
+test('shared care record: every department on the case reads the others\' work; only the owner changes it', () => {
+  const s = clinic();
+  // Ava (speech therapy, Sam) is also seen by audiology (Kiran).
+  s.episodes.push({ id: 'ep_aud_p1', patientId: 'p1', deptId: 'dep_aud', status: 'active', assignedTo: 'u_aud' });
+  s.evaluations = [{ id: 'ev1', patientId: 'p1', deptId: 'dep_aud', template: 'aud-pta', status: 'completed', assessorId: 'u_aud', data: {} }];
+  s.goals.push({ id: 'g_aud', patientId: 'p1', deptId: 'dep_aud', area: 'Listening', title: 'Wear aids all day' });
+  s.appointments = [{ id: 'a_slt', patientId: 'p1', date: '2026-12-10', time: '09:00', status: 'scheduled', observers: [] },
+    { id: 'a_aud', patientId: 'p1', date: '2026-12-11', time: '09:00', status: 'scheduled', observers: [], clinicianId: 'u_aud', deptId: 'dep_aud' }];
+  const u = (id) => s.users.find((x) => x.id === id);
+  // Both read everything for Ava.
+  const sam = Sync.viewFor(u('u_ther'), s), kiran = Sync.viewFor(u('u_aud'), s);
+  assert.deepStrictEqual(sam.evaluations.map((x) => x.id), ['ev1']);
+  assert.deepStrictEqual(kiran.goals.map((x) => x.id).sort(), ['g1', 'g_aud']);
+  assert.ok(!kiran.appointments.find((a) => a.id === 'a_slt').busy);
+  // Owners: legacy speech goal -> speech therapy; department records -> their department.
+  assert.strictEqual(L.recordDept(s, 'goals', s.goals[0]), 'dep_slt');
+  assert.strictEqual(L.recordDept(s, 'appointments', s.appointments[1]), 'dep_aud');
+  assert.strictEqual(L.recordDept(s, 'logs', { id: 'l', appointmentId: 'a_aud' }), 'dep_aud');
+  // Sam cannot change audiology's report, goal or session; Kiran cannot change speech therapy's.
+  const r = Sync.applyFrom(u('u_ther'), s, [
+    { c: 'evaluations', id: 'ev1', v: Object.assign({}, s.evaluations[0], { status: 'draft' }) },
+    { c: 'goals', id: 'g_aud', v: Object.assign({}, s.goals[1], { title: 'Changed' }) },
+    { c: 'logs', id: 'l_x', v: { id: 'l_x', patientId: 'p1', appointmentId: 'a_aud', date: '2026-12-11', entries: [] } },
+    { c: 'goals', id: 'g1', v: { id: 'g1', patientId: 'p1', title: 'Mine' } },
+    { c: 'goals', id: 'g_new', v: { id: 'g_new', patientId: 'p1', deptId: 'dep_slt', area: 'Articulation', title: 'New' } }
+  ]);
+  assert.deepStrictEqual(r.rejected.map((x) => x.i), [0, 1, 2]);
+  assert.match(r.rejected[0].reason, /Read only: Audiology/);
+  const k = Sync.applyFrom(u('u_aud'), s, [
+    { c: 'goals', id: 'g1', v: { id: 'g1', patientId: 'p1', title: 'Theirs' } },
+    { c: 'appointments', id: 'a_slt', del: true },
+    { c: 'goals', id: 'g_aud', v: Object.assign({}, s.goals[1], { title: 'Wear aids 10 h a day' }) }
+  ]);
+  assert.deepStrictEqual(k.rejected.map((x) => x.i), [0, 1]);
+  // Anyone on the case may cancel an upcoming session when consent to treatment is withdrawn, and answer an invitation.
+  s.appointments[0].observers = [{ userId: 'u_aud', role: 'Co-treat', status: 'invited' }];
+  const c = Sync.applyFrom(u('u_aud'), s, [
+    { c: 'appointments', id: 'a_slt', v: Object.assign({}, s.appointments[0], { observers: [{ userId: 'u_aud', role: 'Co-treat', status: 'accepted' }] }) }
+  ]);
+  assert.strictEqual(c.applied, 1);
+  const w = Sync.applyFrom(u('u_ther'), s, [
+    { c: 'appointments', id: 'a_aud', v: Object.assign({}, s.appointments[1], { status: 'cancelled', cancelReason: 'Consent to treatment withdrawn' }) },
+    { c: 'appointments', id: 'a_aud', v: Object.assign({}, s.appointments[1], { status: 'scheduled', time: '10:00' }) }
+  ]);
+  assert.deepStrictEqual(w.rejected.map((x) => x.i), [1]);
+  // The front desk still books and checks in any department's sessions; the director changes anything.
+  assert.strictEqual(L.canEditRecord(u('u_desk'), s, 'appointments', s.appointments[1]), true);
+  assert.strictEqual(L.canEditRecord(u('u_desk'), s, 'goals', s.goals[1]), false);
+  assert.strictEqual(L.canEditRecord(u('u_lead'), s, 'goals', s.goals[1]), true);
+});
+
+test('record sharing: "whole clinic" lets every department open any patient; students keep to their cases', () => {
+  const s = clinic();
+  const u = (id) => s.users.find((x) => x.id === id);
+  assert.ok(!Sync.visiblePatients(u('u_aud'), s).p1);
+  s.settings.recordSharing = 'clinic';
+  assert.ok(Sync.visiblePatients(u('u_aud'), s).p1);
+  s.users.push({ id: 'u_stu', name: 'Asha', role: 'student', deptId: 'dep_aud' });
+  assert.ok(!Sync.visiblePatients(u('u_stu'), s).p1);
+  // Still read only for audiology.
+  assert.strictEqual(L.canEditRecord(u('u_aud'), s, 'goals', s.goals[0]), false);
+});

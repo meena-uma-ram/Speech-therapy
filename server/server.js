@@ -6,7 +6,7 @@
  *
  * No dependencies beyond Node.js 18+.  Usage: see docs/SERVER-SETUP.md, or `node server/server.js --help`.
  *
- * Copyright (C) 2026 Meenakshi Ramesh. Licensed under the GNU AGPL v3 or later (see LICENSE), with additional terms under section 7 (author credit): see NOTICE.
+ * Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary software: see LICENSE and NOTICE.
  */
 'use strict';
 const fs = require('fs');
@@ -64,7 +64,7 @@ const HELP = `TJS clinic server
   --host 0.0.0.0              Address to listen on, e.g. this computer's Tailscale address (env HOST)
   --data ./clinic-data        Folder for the clinic's data (env THERAPY_DATA_DIR)
   --tls-cert file --tls-key file   Serve over HTTPS (env TLS_CERT, TLS_KEY)
-  --source URL                Where users can get the source code (AGPL section 13)
+  --source URL                Link shown with the licence (where the licence and contact are)
 
   Set THERAPY_DATA_PASSPHRASE to encrypt the data files on disk (AES-256-GCM). If it is lost, the data is lost.
 `;
@@ -321,8 +321,28 @@ function createServer(opts) {
   // A stored file that no record points to (deleted, or its patient erased) is removed; fresh uploads get 15 minutes to be described.
   function sweepNow(ids) { ids.forEach((id) => vault.deleteFile(id)); }
 
+  /* TJS Pay: the server holds the key, builds what is due from the full records, and records the billing status that comes back. */
+  function payCfg() {
+    const url = opts.payUrl || process.env.TJS_PAY_URL || (db.state.seeded ? L.PAY_DEMO_URL : '');
+    return { url: url.replace(/\/+$/, ''), key: opts.payKey || process.env.TJS_PAY_KEY || '' };
+  }
+  async function paySync() {
+    const c = payCfg();
+    if (!c.url) throw Object.assign(new Error('TJS Pay is not connected: start the server with TJS_PAY_URL and TJS_PAY_KEY.'), { status: 400 });
+    const doFetch = opts.payFetch || fetch;
+    let res;
+    try {
+      res = await doFetch(c.url + '/api/tjs/sync', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, c.key ? { 'X-TJS-Key': c.key } : {}), body: JSON.stringify(L.paySyncPayload(db.state)) });
+    } catch (e) { throw Object.assign(new Error('Can’t reach TJS Pay at ' + c.url + '.'), { status: 502 }); }
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(j.error || 'TJS Pay refused this (' + res.status + ').'), { status: 502 });
+    const changed = L.applyPayResult(db.state, j);
+    if (changed.length) { db.version++; persist(); broadcast(); }
+    return { ok: true, added: j.added || {}, warnings: j.warnings || [], changed: changed.length, practice: j.practice || '', version: db.version };
+  }
+
   function info() {
-    return { app: 'TJS', version: PKG.version, license: 'AGPL-3.0-or-later', author: 'Meenakshi Ramesh', source: opts.source, clinic: db.state.settings.messaging && db.state.settings.messaging.clinicName || '',
+    return { app: 'TJS', tjsPay: { connected: !!payCfg().url, url: payCfg().url }, version: PKG.version, license: 'LicenseRef-TJS-Proprietary', author: 'Meenakshi Ramesh', source: opts.source, clinic: db.state.settings.messaging && db.state.settings.messaging.clinicName || '',
       encryptedAtRest: !!process.env.THERAPY_DATA_PASSPHRASE, https: secure, demo: !!db.state.seeded,
       demoAccounts: db.state.seeded ? db.state.users.map((u) => ({ login: u.email || u.name, name: u.name, role: u.role, deptId: u.deptId || '', dept: ((db.state.departments || []).find((d) => d.id === u.deptId) || {}).name || '', title: L.jobTitle(u, db.state.departments) })) : null };
   }
@@ -400,6 +420,14 @@ function createServer(opts) {
       body.ops.forEach((op) => { counts[op.c] = (counts[op.c] || 0) + 1; });
       log(req, me, 'Changed records', Object.keys(counts).map((k) => k + '×' + counts[k]).join(' ') + (r.rejected.length ? ' · ' + r.rejected.length + ' refused' : ''));
       return json(res, 200, { version: db.version, applied: r.applied, rejected: r.rejected });
+    }
+    if (pathname === '/api/tjs-pay/sync' && req.method === 'POST') {
+      if (me.role !== 'admin' && !L.isOrgLead(me)) return json(res, 403, { error: 'The front desk or the director sends sessions to TJS Pay.' });
+      try {
+        const r = await paySync();
+        log(req, me, 'TJS Pay sync', (r.added.sessions || 0) + ' sent · ' + r.changed + ' updated');
+        return json(res, 200, r);
+      } catch (e) { return json(res, e.status || 500, { error: e.message }); }
     }
     if (pathname === '/api/password' && req.method === 'POST') {
       const body = await readBody(req);

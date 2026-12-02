@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Meenakshi Ramesh. Additional terms under AGPL section 7 (author credit): see NOTICE.
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
+// Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 /*
  * Data store. Two modes:
  * - On its own (a file, or any website): everything lives in this browser's localStorage; nothing is sent anywhere.
@@ -1007,6 +1007,8 @@
     open('p_suresh', 'dep_neuro', 'intake', 'u_neuro', 'u_desk', 'Stroke follow-up', 20);
     open('p_ananya', 'dep_ent', 'intake', 'u_ent', 'u_desk', 'Snoring and glue ear', 3);
     open('p_ishaan', 'dep_aud', 'intake', '', 'u_desk', 'Failed school hearing screen', 0);
+    // Noah (speech therapy, autism) is also followed by Paediatrics: speech therapy sees the paediatrician's report and plan, read only.
+    open('p_noah', 'dep_paed', 'referral', 'u_paed', 'u_paedhead', 'Developmental paediatric review: autism, sleep and restricted diet', 45);
 
     // Referrals between departments, in every state.
     const refer = function (pid, to, from, reason, priority, daysAgo) {
@@ -1051,6 +1053,15 @@
       replacement: 'Ask for "two more minutes" with a card; use a first–then board.', strategies: 'Visual schedule; 2-minute warnings with timer; offer choices; reinforce calm transitions.', measure: 'Daily frequency chart from school and home' });
     ev('ev_dev_paeds', 'p_dev', 'dep_paed', 'med-paeds', 'u_paed', 10, { milestones: [['Gross motor', '12', 'Yes'], ['Fine motor', '16', 'Yes'], ['Language', '14', 'Yes'], ['Social', '18', ''], ['Self-care', '15', '']],
       screen: 'ASQ-3: below cut-off in gross motor and communication', impression: 'Global developmental delay with hypotonia. Bloods and hearing test ordered; refer to physiotherapy.' }, 'draft');
+    ev('ev_noah_consult', 'p_noah', 'dep_paed', 'med-consult', 'u_paed', 42, { complaint: 'Autism diagnosed at 4. Poor sleep (wakes 2–3 times a night) and eats only six foods.',
+      history: 'Sleep onset after 23:00 most nights; screen use until bedtime. Diet: rice, curd, biscuits, banana, plain dosa, milk.', past: 'Term birth. First words at 2 years. No seizures.',
+      meds: 'None', allergies: 'None known', family: 'Cousin with autism', weight: 21.5, height: 120, hc: 52, exam: 'Well child. Growth on the 25th centile. No dysmorphic features. Neurological examination normal.',
+      impression: 'Autism spectrum disorder with behavioural insomnia of childhood and selective eating.',
+      investigations: [['Iron studies and ferritin', 'Restricted diet; restless sleep', 'Ferritin 14 ng/mL (low)'], ['Vitamin D', 'Restricted diet', '18 ng/mL (insufficient)'], ['', '', '']],
+      plan: 'Iron and vitamin D supplements for 3 months. Sleep routine: no screens after 19:30, bedtime 21:00, visual bedtime schedule. Refer to OT for feeding if no change in 3 months. Speech therapy to continue social communication goals.',
+      review: L.addDays(t, 21) });
+    ev('ev_noah_dev', 'p_noah', 'dep_paed', 'med-paeds', 'u_paed', 42, { milestones: [['Gross motor', '84', ''], ['Fine motor', '72', 'Yes'], ['Language', '54', 'Yes'], ['Social', '42', 'Yes'], ['Self-care', '66', '']],
+      screen: 'Vineland-3: adaptive behaviour composite 72', impression: 'Social and language skills well below age; motor skills near age level.' });
     ev('ev_suresh_neuro', 'p_suresh', 'dep_neuro', 'med-neuro', 'u_neuro', 18, { cranial: 'Right lower facial weakness', motor: 'Right arm 3/5, leg 4/5; tone increased; brisk reflexes on the right', sensory: 'Intact',
       coordination: 'Unable to walk unaided', seizures: 'None', eeg: 'MRI: left MCA territory infarct', impression: 'Left MCA stroke with right hemiparesis and expressive aphasia. Secondary prevention; PT and speech therapy.' });
 
@@ -1085,6 +1096,7 @@
     appt('a_arjun_avt', 'p_arjun', t, '14:00', 'u_avtstu', 'dep_avt', 60, 'AVT room');
     appt('a_dev_paed', 'p_dev', t, '12:00', 'u_paed', 'dep_paed', 20, 'Clinic 1');
     appt('a_ananya_ent', 'p_ananya', t, '16:00', 'u_ent', 'dep_ent', 20, 'Clinic 3');
+    appt('a_noah_paed', 'p_noah', L.addDays(t, 21), '11:00', 'u_paed', 'dep_paed', 20, 'Clinic 1');
     appt('a_suresh_neuro', 'p_suresh', L.addDays(t, 2), '09:30', 'u_neuro', 'dep_neuro', 20, 'Clinic 2');
 
     // Goals in their own disciplines.
@@ -1095,6 +1107,9 @@
     goal('g_kavya1', 'p_kavya', 'Auditory skills', 'Identify the Ling six sounds through listening alone', '6 of 6 sounds at 1 m in 3 sessions');
     goal('g_zara1', 'p_zara', 'Replacement skill', 'Use a "two more minutes" card at transitions', '80% of transitions without a meltdown for 2 weeks');
     goal('g_zara2', 'p_zara', 'Handwriting', 'Form lower-case letters on the line', '20 of 26 letters legible');
+    goal('g_noah_sleep', 'p_noah', 'Monitoring', 'Asleep by 21:30 on most nights', '5 of 7 nights on the family\u2019s sleep diary for 4 weeks');
+    goal('g_noah_iron', 'p_noah', 'Medication', 'Take iron and vitamin D supplements daily', 'Ferritin above 30 ng/mL at the 3-month blood test');
+    s.goals.filter(function (g) { return g.patientId === 'p_noah' && g.area !== 'Pragmatics'; }).forEach(function (g) { g.deptId = 'dep_paed'; });
     s.appointments.find(function (x) { return x.id === 'a_kavya_avt'; }).goalIds = ['g_kavya1'];
     s.appointments.find(function (x) { return x.id === 'a_zara_bt'; }).goalIds = ['g_zara1'];
     s.appointments.find(function (x) { return x.id === 'a_zara_ot'; }).goalIds = ['g_zara2'];
@@ -1157,6 +1172,36 @@
       ['dep_pt', ['p_suresh'], 'u_pt', 3], ['dep_paed', ['p_dev'], 'u_paed', 3], ['dep_neuro', ['p_suresh'], 'u_neuro', 3], ['dep_ent', ['p_ananya'], 'u_ent', 2]
     ];
     let hn = 0;
+    // When each patient started with a department: sessions before that went to patients already discharged.
+    const startOf = function (pid, deptId) {
+      const ep = s.episodes.find(function (e) { return e.patientId === pid && e.deptId === deptId; });
+      const p = s.patients.find(function (x) { return x.id === pid; }) || {};
+      return String((ep && ep.openedAt) || p.referredAt || p.registeredAt || t).slice(0, 10);
+    };
+    // A course of care is about 16 sessions: older sessions belong to a rotating set of patients already discharged.
+    const PAST = ['Kabir Malhotra', 'Meera Pillai', 'Rajesh Nair', 'Anika Shetty', 'Vihaan Gupta', 'Aarav Joshi', 'Lakshmi Rao', 'Ishita Das', 'Gopal Menon', 'Riya Kapoor',
+      'Siddharth Jain', 'Pooja Reddy', 'Nandini Iyer', 'Rahul Bhat', 'Sneha Kulkarni', 'Arnav Saxena', 'Diya Chatterjee', 'Kunal Verma', 'Tanvi Hegde', 'Yash Agarwal',
+      'Aditi Sen', 'Manav Kohli', 'Shreya Pandey', 'Omkar Patil', 'Nisha Thomas', 'Rohit Dutta', 'Kiara Fernandes', 'Varun Shenoy', 'Ira Mukherjee', 'Dhruv Bansal'];
+    const ADULT = { dep_aud: true, dep_pt: true, dep_neuro: true };
+    const COND = { dep_slt: 'Speech sound disorder', dep_dx: 'Language delay', dep_aud: 'Hearing loss', dep_avt: 'Hearing loss', dep_ot: 'Developmental coordination disorder', dep_bt: 'Autism',
+      dep_pt: 'Knee replacement', dep_paed: 'Developmental delay', dep_neuro: 'Epilepsy', dep_ent: 'Glue ear' };
+    const past = {}, pastUsed = {};
+    let pastN = 0;
+    const pastPatient = function (deptId, who) {
+      let id = past[deptId];
+      if (!id || pastUsed[id] >= 16) {
+        id = 'p_past_' + (pastN + 1);
+        const name = PAST[pastN % PAST.length], adult = !!ADULT[deptId];
+        pastN++;
+        pat(id, name, adult ? 45 + (pastN % 20) : 4 + (pastN % 8), adult ? 'Adult' : 'Child', COND[deptId], COND[deptId] + '; course of care completed', '', 'past' + pastN + '@example.com',
+          { status: ['dep_slt', 'dep_dx'].indexOf(deptId) >= 0 ? 'discharged' : 'registered', assignedTo: deptId === 'dep_slt' ? who : '', assessedBy: deptId === 'dep_dx' ? who : '',
+            registeredAt: L.addDays(t, -250) + 'T09:00:00.000Z', referredAt: L.addDays(t, -250), dischargedAt: L.addDays(t, -1), sessionsAllotted: 16 });
+        s.episodes.push({ id: 'ep_' + id, patientId: id, deptId: deptId, status: 'discharged', assignedTo: who, source: 'direct', openedAt: L.addDays(t, -250), closedAt: L.addDays(t, -1) });
+        past[deptId] = id; pastUsed[id] = 0;
+      }
+      pastUsed[id]++;
+      return id;
+    };
     for (let back = 7; back >= 0; back--) {
       const monthStart = L.periodRange('month', L.addDays(t.slice(0, 8) + '01', -back * 30 + 3)).start;
       history.forEach(function (h) {
@@ -1169,12 +1214,31 @@
           const r = rnd();
           const status = r < 0.88 ? 'attended' : r < 0.95 ? 'missed' : 'cancelled';
           const payR = rnd();
-          s.appointments.push({ id: 'h_' + (hn++), patientId: h[1][Math.floor(rnd() * h[1].length)], date: date, time: ['09:00', '10:00', '11:30', '14:00', '15:30'][Math.floor(rnd() * 5)], duration: sv.minutes || 45,
+          let pid = h[1][Math.floor(rnd() * h[1].length)];
+          if (date < startOf(pid, h[0])) pid = pastPatient(h[0], h[2]);
+          s.appointments.push({ id: 'h_' + (hn++), patientId: pid, date: date, time: ['09:00', '10:00', '11:30', '14:00', '15:30'][Math.floor(rnd() * 5)], duration: sv.minutes || 45,
             room: '', goalIds: [], extraMaterialIds: [], status: status, notes: '', reschedules: [], observers: [], clinicianId: h[0] === 'dep_slt' ? undefined : h[2], deptId: h[0] === 'dep_slt' ? undefined : h[0],
             payment: status === 'attended' ? { serviceId: sv.id, service: sv.name, amount: sv.price, status: payR < 0.8 ? 'paid' : payR < 0.92 ? 'insurance' : 'due', method: payR < 0.8 ? ['Cash', 'UPI', 'Card'][Math.floor(rnd() * 3)] : payR < 0.92 ? 'Insurance' : '', at: date + 'T12:00:00.000Z', by: 'u_desk', deptId: h[0] } : undefined });
         }
       });
     }
+
+    // Past patients were discharged after their last session.
+    s.patients.forEach(function (p) {
+      if (p.id.indexOf('p_past_') !== 0) return;
+      const ds = s.appointments.filter(function (a) { return a.patientId === p.id; }).map(function (a) { return a.date; }).sort();
+      if (!ds.length) return;
+      p.registeredAt = L.addDays(ds[0], -7) + 'T09:00:00.000Z'; p.referredAt = L.addDays(ds[0], -7);
+      p.dischargedAt = L.addDays(ds[ds.length - 1], 1);
+      s.episodes.forEach(function (e) { if (e.patientId === p.id) { e.openedAt = p.referredAt; e.closedAt = p.dischargedAt; } });
+    });
+
+    // Patients still in speech therapy have enough sessions allotted for what they have had and what is booked.
+    s.patients.forEach(function (p) {
+      if (p.status !== 'active') return;
+      const n = s.appointments.filter(function (a) { return a.patientId === p.id && !a.deptId && a.status !== 'cancelled'; }).length;
+      if (n + 4 > (p.sessionsAllotted || 0)) p.sessionsAllotted = Math.ceil((n + 4) / 4) * 4;
+    });
 
     // Registers: past ones approved, one weekly waiting for its supervisor, and the departments' monthly registers to the director.
     const regs = function (scope, who, deptId, period, start, status, remarks, reviewer) {
@@ -1210,6 +1274,8 @@
     s.seeded = true;
     s.seedVersion = L.DEMO_VERSION;
     s.settings = Object.assign({}, EMPTY.settings, { therapistName: 'Dr. Priya Nair', currentUserId: '' });
+    // Connected to the TJS Pay demo: the same clinic and patients, in rupees, PayPal simulated.
+    s.settings.tjsPay = { url: L.PAY_DEMO_URL, key: '' };
 
     const person = function (id, name, role, email, extra) { s.users.push(Object.assign({ id: id, name: name, role: role, email: email }, DEMO_PW, extra)); };
     person('u_sup', 'Dr. Priya Nair', 'supervisor', 'priya@clinic.example');

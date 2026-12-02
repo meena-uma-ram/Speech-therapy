@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
 // Check-in & pay: the family checks in before the visit, chooses a sliding-scale price if they pay for
 // themselves, and lets the hospital hold a deposit on their PayPal (authorised now, taken only on arrival or a no-show).
 (function () {

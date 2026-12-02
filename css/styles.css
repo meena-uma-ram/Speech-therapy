@@ -882,3 +882,12 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
 label.inline { flex-direction: row; align-items: center; gap: 6px; margin: 0; }
 label.inline select { width: auto; }
 @media (max-width: 640px) { .bars li { grid-template-columns: minmax(0, 1fr) auto; } .bars .bar { grid-column: 1 / -1; grid-row: 2; } }
+
+/* Shared care record: one card per department on the patient page; other departments' records are read only. */
+.care-card { border-left: 4px solid var(--border); }
+.care-card.mine { border-left-color: var(--primary); }
+.care-card h2 { margin: 0; }
+.care-goals { margin: 4px 0 8px; padding-left: 18px; }
+.care-goals li { margin: 3px 0; }
+.chip.dept-own { background: transparent; border: 1px solid currentColor; }
+.ro-tag { white-space: nowrap; }

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Meenakshi Ramesh. Additional terms under AGPL section 7 (author credit): see NOTICE.
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
+// Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 /* Pure helpers with no DOM or storage access, so they can be unit-tested in Node. */
 (function (root) {
   'use strict';
@@ -305,11 +305,13 @@
    * their department holds or has been asked to take; clinicians see their own patients, their department episodes,
    * plus any in `grants` (sessions they cover or observe). `episodes` is optional: without it the speech-only rules apply.
    */
-  function canSeePatient(user, p, grants, episodes) {
+  function canSeePatient(user, p, grants, episodes, sharing) {
     if (!user || !p) return false;
     if (grants && grants[p.id]) return true;
     if (user.role === 'admin') return true;
     if (isOrgLead(user)) return true;
+    // "Whole clinic" sharing: every department's clinicians and heads can open any registered patient (students still only their cases).
+    if (sharing === 'clinic' && user.deptId && user.role !== 'student' && p.status !== 'requested') return true;
     if (p.status === 'requested' && p.requestedBy === user.id) return true;
     const mine = (episodes || []).filter(function (e) { return e.patientId === p.id && e.deptId === user.deptId && e.status !== 'declined'; });
     switch (user.role) {
@@ -1321,6 +1323,121 @@
   }
 
   /*
+   * Shared care record: everyone who may open a patient sees every department's work for them (reports, goals,
+   * sessions, devices), but only the department a record belongs to changes it. recordDept says which one that is;
+   * null means the record is not owned by one department (referrals, episodes, consent and reminders have their own rules).
+   */
+  const DEPT_OWNED = ['goals', 'logs', 'appointments', 'evaluations', 'assessments', 'devices', 'fittings', 'letters', 'documents'];
+  function deptByDiscipline(state, discipline) { return ((state.departments || []).find(function (d) { return d.discipline === discipline; }) || {}).id || ''; }
+  /* Goals made before they recorded a department: the patient's department whose areas include the goal's area, else speech therapy. */
+  function goalDept(state, g) {
+    if (g.deptId) return g.deptId;
+    if (g.area && g.area !== 'Other') {
+      const eps = (state.episodes || []).filter(function (e) { return e.patientId === g.patientId && e.status !== 'declined'; });
+      for (let i = 0; i < eps.length; i++) {
+        const d = deptOf(state.departments, eps[i].deptId);
+        if (d && (DISCIPLINE_AREAS[d.discipline] || []).indexOf(g.area) >= 0) return d.id;
+      }
+    }
+    return deptByDiscipline(state, 'slp');
+  }
+  function recordDept(state, c, rec) {
+    if (!rec || DEPT_OWNED.indexOf(c) < 0) return null;
+    switch (c) {
+      case 'goals': return goalDept(state, rec);
+      case 'appointments': return apptDept(state, rec);
+      case 'logs': {
+        if (rec.deptId) return rec.deptId;
+        const a = rec.appointmentId && (state.appointments || []).find(function (x) { return x.id === rec.appointmentId; });
+        return a ? apptDept(state, a) : deptByDiscipline(state, 'slp');
+      }
+      case 'assessments': return rec.deptId || deptByDiscipline(state, 'slp-dx');
+      case 'letters': {
+        if (rec.deptId) return rec.deptId;
+        const by = (state.users || []).find(function (u) { return u.id === rec.by; });
+        return by && by.deptId ? by.deptId : deptByDiscipline(state, 'slp-dx');
+      }
+      case 'devices': return rec.deptId || deptByDiscipline(state, 'audiology');
+      case 'fittings': {
+        const d = (state.devices || []).find(function (x) { return x.id === rec.deviceId; });
+        return d ? recordDept(state, 'devices', d) : deptByDiscipline(state, 'audiology');
+      }
+      default: return rec.deptId || '';
+    }
+  }
+  /* Covering or co-treating a session lets that person work on it, whichever department they are in. */
+  function workingOnAppt(user, a) {
+    return !!a && (a.coverBy === user.id || (a.observers || []).some(function (o) { return o.userId === user.id && o.status === 'accepted'; }));
+  }
+  /*
+   * May this person change (or add) this record? The director may; the front desk books and checks in sessions;
+   * everyone else only in their own department. Records with no owning department are left to the other rules.
+   */
+  function canEditRecord(user, state, c, rec) {
+    if (!user) return false;
+    const owner = recordDept(state, c, rec);
+    if (owner === null || owner === '') return true;
+    if (isOrgLead(user)) return true;
+    if (user.role === 'admin') return c === 'appointments';
+    // Someone not yet put in a department (older single-department clinics) keeps working as before.
+    if (!user.deptId) return true;
+    if (c === 'appointments' && workingOnAppt(user, rec)) return true;
+    if (c === 'logs' && rec.appointmentId && workingOnAppt(user, (state.appointments || []).find(function (x) { return x.id === rec.appointmentId; }))) return true;
+    return owner === user.deptId;
+  }
+
+  /*
+   * TJS Pay: sessions the front desk marks "Due" are sent to TJS Pay, which invoices the family (PayPal, or recorded as
+   * cash, UPI or bank transfer); TJS shows where each one stands. The same functions build what the browser or the clinic
+   * server sends, and apply what comes back. Billing facts only: no diagnoses, notes or goals ever go to TJS Pay.
+   */
+  const PAY_DEMO_URL = 'https://tjs-pay.meena-uma.workers.dev';
+  const PAY_STATES = { to_invoice: 'To invoice', draft: 'Invoice drafted', invoiced: 'Invoiced', part_paid: 'Part paid', overdue: 'Overdue', paid: 'Paid', cancelled: 'Invoice cancelled', withdrawn: 'Withdrawn', unknown: 'Not in TJS Pay' };
+  function emailIn(text) { const m = String(text || '').match(/[^\s@,;<>()]+@[^\s@,;<>()]+\.[A-Za-z]{2,}/); return m ? m[0] : ''; }
+  function payBillable(a) { return !!a && !a.busy && (a.status === 'attended' || a.status === 'completed') && !!a.payment && a.payment.status === 'due'; }
+  function payLinked(a) { return !!(a && a.payment && a.payment.tjsPay); }
+  function paySyncPayload(state) {
+    const st = state.settings || {}, patients = {}, sessions = [];
+    (state.appointments || []).forEach(function (a) {
+      if (a.busy) return;
+      if (payBillable(a)) {
+        sessions.push({ tjs_id: a.id, patient_tjs_id: a.patientId, dept_id: apptDept(state, a), service_id: a.payment.serviceId || '', service: a.payment.service || '',
+          price: Number(a.payment.amount) || 0, date: a.date, where: a.meetingUrl ? 'online' : 'in person', bill: true });
+        patients[a.patientId] = true;
+      } else if (payLinked(a) && a.payment.paidVia !== 'tjs-pay' && ['withdrawn', 'paid'].indexOf(a.payment.tjsPay.state) < 0) {
+        // Paid, waived or cancelled in TJS after it was sent: TJS Pay withdraws it if it is not invoiced yet.
+        sessions.push({ tjs_id: a.id, bill: false });
+      }
+    });
+    return {
+      clinic: { name: (st.messaging && st.messaging.clinicName) || st.therapistName || '', currency: currencyFor(st) },
+      departments: (state.departments || []).filter(function (d) { return d.active !== false; }).map(function (d) { return { id: d.id, code: d.code || '', name: d.name }; }),
+      services: (state.services || []).filter(function (x) { return x.active !== false; }).map(function (x) { return { id: x.id, dept_id: x.deptId, name: x.name, minutes: Number(x.minutes) || 0, price: Number(x.price) || 0 }; }),
+      patients: (state.patients || []).filter(function (p) { return patients[p.id]; }).map(function (p) {
+        return { tjs_id: p.id, case_code: p.caseCode || '', name: p.name, guardian: p.guardian || '', email: emailIn(p.contact) };
+      }),
+      sessions: sessions
+    };
+  }
+  /* Record what TJS Pay said on each session. A session paid in TJS Pay becomes "Paid" here too. Returns the sessions changed. */
+  function applyPayResult(state, res, at) {
+    const changed = [], when = at || new Date().toISOString();
+    const st = (res && res.sessions) || {};
+    (state.appointments || []).forEach(function (a) {
+      const r = st[a.id];
+      if (!r || !a.payment) return;
+      const before = JSON.stringify(a.payment);
+      a.payment.tjsPay = { state: PAY_STATES[r.state] ? r.state : 'unknown', invoice: r.invoice || '', paidAt: r.paid_at || '', checkedAt: when };
+      if (r.state === 'paid' && a.payment.status === 'due') Object.assign(a.payment, { status: 'paid', method: 'TJS Pay', paidVia: 'tjs-pay', at: r.paid_at ? r.paid_at + 'T12:00:00.000Z' : when });
+      // checkedAt alone is not a change worth saving.
+      const after = JSON.parse(JSON.stringify(a.payment)); delete after.tjsPay.checkedAt;
+      const prev = JSON.parse(before); if (prev.tjsPay) delete prev.tjsPay.checkedAt;
+      if (JSON.stringify(prev) !== JSON.stringify(after)) changed.push(a);
+    });
+    return changed;
+  }
+
+  /*
    * What a register counts, for one person (userId) or a whole department (deptId), from start to end:
    * sessions (booked, attended, did not attend, cancelled), patients seen, new patients, discharges, assessments,
    * hours, and money recorded at the front desk. Built from what TJS already holds, so nothing is typed twice.
@@ -1390,9 +1507,9 @@
   }
 
   // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
-  const DEMO_VERSION = 5;
+  const DEMO_VERSION = 8;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.11.29b · registers & reports';
+  const APP_VERSION = '2026.12.02b · TJS Pay connected';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -1416,7 +1533,9 @@
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
     COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION, APP_VERSION: APP_VERSION,
     PAY_STATUS: PAY_STATUS, PAY_METHODS: PAY_METHODS, currencyFor: currencyFor, formatMoney: formatMoney, periodRange: periodRange, periodLabel: periodLabel,
-    apptDept: apptDept, registerCounts: registerCounts, yearReport: yearReport, registerReviewers: registerReviewers,
+    PAY_DEMO_URL: PAY_DEMO_URL, PAY_STATES: PAY_STATES, emailIn: emailIn, payBillable: payBillable, payLinked: payLinked, paySyncPayload: paySyncPayload, applyPayResult: applyPayResult,
+    apptDept: apptDept, DEPT_OWNED: DEPT_OWNED, recordDept: recordDept, goalDept: goalDept, canEditRecord: canEditRecord, deptByDiscipline: deptByDiscipline,
+    registerCounts: registerCounts, yearReport: yearReport, registerReviewers: registerReviewers,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
     weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink,
     MEETING_APPS: MEETING_APPS, meetingLink: meetingLink, icsCalendar: icsCalendar, calendarLinks: calendarLinks,

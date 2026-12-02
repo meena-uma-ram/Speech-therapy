@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "TJS Pay: session-to-paid billing for independent therapy practices, with PayPal and AI.",
-  "license": "AGPL-3.0-or-later",
+  "license": "SEE LICENSE IN ../LICENSE",
   "author": "Meenakshi Ramesh",
   "type": "module",
   "scripts": {

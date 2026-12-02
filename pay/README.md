@@ -2,7 +2,7 @@
 
 **Billing for independent speech and language therapists: log a session, and TJS Pay invoices it through PayPal, follows up, and records the payment however the family paid.**
 
-Built for the PayPal AI Hackathon by Meenakshi Ramesh, a speech-language therapist. Part of [TJS](../README.md), an open-source workflow tool for speech therapy teams.
+Built for the PayPal AI Hackathon by Meenakshi Ramesh, a speech-language therapist. Part of [TJS](../README.md), a workflow tool for speech therapy teams.
 
 ## The problem
 
@@ -10,19 +10,19 @@ Small practices lose hours a month to billing: invoices, checking who has paid, 
 
 ## What it does
 
-TJS Pay now runs a **hospital**: ten departments, each with a code (ENT-01, PAED-01, NEU-01, CARD-01, PT-01, OT-01, AVT-01, SLT-01, AUD-01, DX-01). Three kinds of user, as in a real hospital:
+TJS Pay runs the billing of a **multi-department clinic**, the same one TJS runs: ten departments, each with a code (DX, SLT, AUD, AVT, OT, PT, BT, PAED, NEURO, ENT), billed in the clinic’s own currency (rupees, pounds, kronor or euros). Three kinds of user:
 
-- **Billing office:** invoices patients and funders through PayPal, applies incoming payments to the right invoices (cash application), and tracks who has paid and who is overdue. One hospital PayPal account receives every payment; each invoice line carries its department code.
-- **Finance department:** allocates each department a budget for the financial year (within the overall budget set by the hospital's leadership) and approves departments' money requests, paid with **PayPal Payouts** to the department's PayPal account or straight to a supplier.
+- **Billing office:** invoices patients and funders through PayPal, applies incoming payments to the right invoices (cash application), and tracks who has paid and who is overdue. One clinic PayPal account receives every payment; each invoice line carries its department code.
+- **Finance department:** allocates each department a budget for the financial year (within the overall budget set by the clinic's leadership) and approves departments' money requests, paid with **PayPal Payouts** to the department's PayPal account or straight to a supplier.
 - **Department staff:** log sessions, log what they spend, and ask Finance for money.
 
 | | |
 |---|---|
 | **Billing assistant** | Ask in plain words: *"Who owes me money? Chase anyone more than two weeks late."* An AI agent looks up the invoices, **checks each one with PayPal live**, and proposes numbered actions (reminders, invoices, drafts to send, payments to confirm). The therapist ticks and approves; the billing code checks each action again and does it. |
-| **Departments and codes** | Every service belongs to a department, and every invoice line carries the department code (on the PayPal invoice too: `SLT-01 · Therapy session`). A family's invoice can mix departments, e.g. an ENT consultation and a hearing test. |
+| **Departments and codes** | Every service belongs to a department, and every invoice line carries the department code (on the PayPal invoice too: `SLT · Therapy session`). A family's invoice can mix departments, e.g. an ENT consultation and a hearing test. |
 | **Check-in & pay** | *Appointments* (billing office front desk): book a visit; send the family a **signed check-in link** (copy-ready text message and a **QR code** for the desk). Before the visit the family checks in on their phone. Families who pay for themselves choose a **sliding-scale price** (self-reported, no proof, so the desk never has to ask). For high-demand services (EEG, echo, hearing aid fitting, intensive day) a **deposit is held on their PayPal**, not taken. On **Arrived**, the hold is captured toward the visit's invoice (any unused part released) and the rest is invoiced through PayPal with the deposit already shown as paid. On **No-show**, the deposit is kept as a fee. On **Cancel**, the hold is released. |
 | **Insurance claims** | For an insured patient, *Split with insurance* on the draft invoice splits every line: the family pays the **excess** through PayPal, the rest becomes a **claim** to the insurer (department codes kept on both). *Insurance claims* (billing office) tracks it: paid in full, part paid, or rejected. Anything the insurer doesn't cover becomes a draft invoice to the family. |
-| **Outside providers** | Some services are done by a partner, e.g. a **PET-CT scan by Lakeside Imaging**: the family pays the hospital through PayPal, and the partner's agreed fee is tracked on the invoice line. Finance pays it with **PayPal Payouts**, only from money actually collected, never twice. |
+| **Outside providers** | Some services are done by a partner, e.g. an **MRI scan by Lakeside Imaging**: the family pays the clinic through PayPal, and the partner's agreed fee is tracked on the invoice line. Finance pays it with **PayPal Payouts**, only from money actually collected, never twice. |
 | **Surgery payment plans** | On the patient's page: choose the surgery and date, a deposit (e.g. 30%) and up to 6 instalments. The deposit invoice goes through PayPal at once; each instalment is sent on its date (the last a week before surgery). The family pay page offers **PayPal Pay Later** where eligible. |
 | **Budgets** | *Budgets and requests* (finance department): each department's budget for the financial year (April to March), what is used (spending logged + requests paid), what is left, requests waiting, and income from patients by department code (for reporting only). |
 | **Money requests, paid with PayPal Payouts** | A department asks for an amount, says what it's for, and whether it goes to its own PayPal account or to a supplier's. Finance sees the budget left after it, then approves (PayPal Payouts sends the money) or rejects with a reason. Going over budget needs an explicit decision. Payout status comes back from PayPal (webhook and hourly check); a failed payout stops counting against the budget and can be approved again. Departments need only a PayPal account that can receive money, no PayPal app or keys. |
@@ -35,7 +35,7 @@ TJS Pay now runs a **hospital**: ten departments, each with a code (ENT-01, PAED
 | **Reminders** | Sent through PayPal on the days the clinic sets (3, 7 and 14 by default), one at a time and in order. The wording is editable for everyone in Settings, or for one invoice before it goes. |
 | **Pay now on the family page** | Every invoice and reminder links to a signed family page with **PayPal Checkout** buttons (PayPal, card, and whatever PayPal offers the family). The payment is captured server-side for exactly the amount owed and recorded on the PayPal invoice. |
 | **Paid another way** | The same page lets the family say they paid by bank transfer or cash instead. The therapist confirms it, and the payment is recorded on the PayPal invoice, so PayPal holds the complete record. |
-| **Record a payment in plain words** | "Liam paid 135 cash" → the right invoice, split across invoices if needed, with any overpayment kept as credit. |
+| **Record a payment in plain words** | "Leo paid 2700 cash" or "Carlos paid ₹2,700 by UPI" → the right invoice, split across invoices if needed, with any overpayment kept as credit. |
 | **Finances** | Profit for the month (paid in, estimated PayPal fees, expenses), work done by service as a pie chart, who paid and how, plus a CSV for the accountant. |
 
 ## How AI is used (Anthropic Claude)
@@ -133,7 +133,7 @@ Before real money: try everything in Sandbox, then have the setup checked for yo
 
 ## Run the public demo
 
-The public demo (`CLINIC_MODE=demo`) has a made-up hospital, is open to everyone, and sends every sandbox invoice and payout to one demo account.
+The public demo (`CLINIC_MODE=demo`) is the TJS demo clinic in rupees, open to everyone, with PayPal simulated whatever `PAYPAL_MODE` says.
 
 ### 1. PayPal sandbox
 
@@ -155,7 +155,7 @@ npx wrangler secret put DEMO_RECIPIENT_EMAIL   # the sandbox personal account em
 npm run deploy:demo
 ```
 
-The database is created on the first deploy. The first visit loads the demo hospital and creates its unpaid invoices in the sandbox.
+The database is created on the first deploy. The first visit loads the demo clinic (PayPal simulated).
 
 ### 3. Webhook (optional: the hourly check works without it)
 
@@ -166,25 +166,32 @@ In the PayPal app, add a webhook to `https://<your-worker>.workers.dev/api/paypa
 ```bash
 npm run db:local
 npm run dev:mock     # demo mode, PayPal simulated: "Simulate PayPal payment" buttons appear
-npm test             # 34 tests: billing logic, the assistants' checks and team separation, Checkout, check-in deposits, insurance, partners, plans, budgets, a clinic's own copy
+npm test             # 38 tests: billing logic, the assistants' checks and team separation, Checkout, check-in deposits, insurance, partners, plans, budgets, a clinic's own copy, the connection with TJS
 ```
+
+## Connected to TJS
+
+TJS Pay is the billing side of TJS. The TJS front desk records each visit at check-in; a visit marked **Due** goes to TJS Pay with its department, service, fee and date, and the patient’s name, case code, parent or guardian and email (never diagnoses, notes or goals). It waits under *To do* like any other session, and the billing office invoices it. TJS shows each session as *To invoice*, *Invoiced*, *Overdue* or *Paid*, and marks it paid when TJS Pay has the money. TJS sets the departments and fees; TJS Pay follows them.
+
+- **The endpoint:** `POST /api/tjs/sync` (`src/index.js`, `tjsSync` in `src/practice.js`). Sending the same sessions again adds nothing; a session paid at the TJS desk after all is withdrawn if it is not invoiced yet.
+- **A clinic’s copy:** set a long random `TJS_KEY` secret here, and the same key in TJS (Privacy → Settings → TJS Pay on a single computer, or `TJS_PAY_URL` and `TJS_PAY_KEY` on the clinic server, which keeps it out of browsers).
+- **Currency:** both must use the same one. A fresh copy takes the clinic’s currency from TJS.
+- **India:** PayPal does not take rupee payments inside India. An Indian clinic records cash, UPI and card payments in TJS Pay (as “paid another way”) until an Indian payment provider is added.
 
 ## Try the demo
 
-**Judges and reviewers:** the demo is *Northern Voices Children’s Hospital*. Use **Signed in as** (top right) to switch between the billing office, the finance department and a department. As **Finance**, approve a money request (two fit the budget, one goes over). As the **billing office**, open **Appointments**, send yourself Freya's check-in link, check in as the family (choose a sliding-scale price, hold the deposit with the sandbox personal account), then press **Arrived**. Also start with the **Billing assistant** at the top of the Overview, for example *"Who owes me money? Chase anyone more than two weeks late."* Settings → **Reset demo data** puts everything back. AI use is capped per day; past it the app keeps working with built-in rules.
+The demo is **Bright Steps Clinic**, the same made-up clinic as the TJS demo: the same ten departments, services and fees, and the same patients, billed in rupees with PayPal simulated (because PayPal takes no rupee payments inside India). The TJS demo is connected to it: sign in to TJS as the front desk (Rina) and press **Send to TJS Pay**. Use **Signed in as** (top right) to switch between the billing office, the finance department and a department. As **Finance**, approve a money request (two fit the budget, one goes over). As the **billing office**, open **Appointments**, send yourself Noah's check-in link, check in as the family (choose a sliding-scale price, hold the deposit), then press **Arrived**. Also start with the **Billing assistant** at the top of the Overview, for example *"Who owes me money? Chase anyone more than two weeks late."* Settings → **Reset demo data** puts everything back. AI use is capped per day; past it the app keeps working with built-in rules.
 
-Six made-up patients cover every case:
+Six patients from the TJS demo cover every case:
 
 | Patient | Shows |
 |---|---|
-| Arjun | Per session, paid through PayPal: create, send, pay as the sandbox personal account |
-| Amara | Monthly statement: four online sessions on one invoice |
-| Freya | Invoice out. The family reports a bank transfer through the link, and the therapist confirms. |
-| Liam | Overdue: edit his next reminder, or send it now |
-| Zara | Prepaid block, 7 of 10 used: log a session, and the next block's invoice goes out at session 8 |
-| Tomás | Funded by a council: the invoice goes to the council, not the foster carer |
-
-To pay a sandbox invoice, open it with **Open in PayPal** and sign in as the sandbox personal account. Sandbox emails appear under **Sandbox accounts → Notifications**.
+| Arjun | Per session, paid through PayPal; an MRI by an outside provider |
+| Kavya | Monthly statement: four online AVT sessions on one invoice; insured, with an excess |
+| Noah | Invoice out. The family reports a bank transfer through the link, and the billing office confirms. EEG with a deposit today |
+| Leo | Overdue: edit his next reminder, or send it now |
+| Zara | Prepaid block of behaviour sessions, 7 of 10 used: log a session, and the next block's invoice goes out at session 8 |
+| Isla | Funded by a charity: the invoice goes to the Cleft Care Trust, not the family |
 
 ## Roadmap
 
@@ -209,4 +216,4 @@ Not planned: paying doctors a percentage for referring patients. Commission for 
 
 ## Licence
 
-AGPL-3.0-or-later, as for the rest of TJS. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE).
+Proprietary, as for the rest of TJS: all rights reserved, under the TJS Proprietary Licence. A clinic needs a paid licence before using TJS Pay with real patients or money. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE).

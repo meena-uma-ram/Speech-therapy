@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
 // The AI's jobs. It writes and reads words, and the billing assistant plans actions; it never calculates money
 // and never acts on its own. It only ever receives billing facts (names, dates, amounts): never notes, goals or diagnoses.
 import Anthropic from '@anthropic-ai/sdk';
@@ -32,7 +32,7 @@ export function claude(env, guard = () => {}) {
     /** Read a payment typed in plain words. Returns facts only; the code checks them and does the sums. */
     parsePayment: ({ text, today, patients }) => json(`You read a short note a therapist typed about money they received outside PayPal, and pick out the facts.
 Patients (use an id exactly as given): ${JSON.stringify(patients)}
-Today is ${today}. People may be named by the child's name, a caregiver's name or role ("Liam's mum"), or the organisation.
+Today is ${today}. People may be named by the child's name, a caregiver's name or role ("Leo's dad"), or the organisation.
 Return {"patient_id": id or null if you cannot tell, "amount": number in pounds or null if no amount is written, "method": "cash" | "bank" | "cheque" | "other", "reference": string or null}.
 Never guess an amount that is not written. Use "other" for phone apps.`, text),
     /** Rewrite a reminder the therapist is editing: warmer, shorter or firmer. */

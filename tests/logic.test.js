@@ -244,12 +244,14 @@ test('reminder templates accept {meeting}', () => {
   assert.strictEqual(L.templateWarnings('{clinic} {name}').length, 1);
 });
 
-test('the author credit (AGPL section 7(b), NOTICE) is on every screen and in both builds', () => {
+test('the author credit and the proprietary licence are on every screen and in both builds', () => {
   const fs = require('fs'), path = require('path');
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   assert.match(read('index.html'), /<footer class="credit[^>]*>TJS · Created by Meenakshi Ramesh/);
   assert.match(read('tjs.html'), /Created by Meenakshi Ramesh/, 'rebuild tjs.html after changing index.html');
-  assert.match(read('NOTICE'), /section 7\(b\)/);
+  assert.match(read('NOTICE'), /All rights reserved/);
+  assert.match(read('LICENSE'), /TJS PROPRIETARY LICENCE/);
+  assert.match(read('js/app.js'), /proprietary software/);
   assert.match(read('js/app.js'), /Created by Meenakshi Ramesh/);
 });
 
