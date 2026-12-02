@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
 // PayPal Invoicing v2. Credentials stay in Worker secrets and never reach the browser.
 // PAYPAL_MODE=mock simulates PayPal for local testing; the submitted demo uses the real sandbox.
 const BASE = { sandbox: 'https://api-m.sandbox.paypal.com', live: 'https://api-m.paypal.com' };

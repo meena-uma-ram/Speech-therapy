@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
 // The family page: pay now with PayPal Checkout, or tell the practice they paid by bank transfer, cash or cheque.
 (function () {
   'use strict';

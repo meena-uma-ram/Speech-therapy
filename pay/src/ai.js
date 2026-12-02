@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
 // The AI's jobs. It writes and reads words, and the billing assistant plans actions; it never calculates money
 // and never acts on its own. It only ever receives billing facts (names, dates, amounts): never notes, goals or diagnoses.
 import Anthropic from '@anthropic-ai/sdk';

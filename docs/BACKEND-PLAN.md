@@ -50,7 +50,9 @@ Patient data stays in the clinic's region: a Supabase project in **Mumbai** for 
 
 ## A private repo for the server code? (4.15)
 
-You own the copyright, so you *may* keep your own server code private: the AGPL binds people who receive the code, not its author. But:
+**Updated 2 December 2026: TJS is now proprietary** (see [LEGAL.md](LEGAL.md), section 1). The advice below was written for the AGPL and no longer applies. Now the recommendation is the reverse: **make the repository private**, so the code is no longer handed to anyone who looks, and give paying clinics access only under their licence. Secrets still never go in any repo.
+
+The earlier advice, kept for the record: you own the copyright, so you *may* keep your own server code private: the AGPL binds people who receive the code, not its author. But:
 
 - **The open-source promise weakens.** Clinics choose TJS partly because they can see and check the code that holds their patients' data. A closed server undercuts that.
 - **Contributions:** if anyone else contributes server code under the AGPL, you can't then keep that part closed.

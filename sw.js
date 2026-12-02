@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Meenakshi Ramesh. Additional terms under AGPL section 7 (author credit): see NOTICE.
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
+// Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 /*
  * Offline support for the installed app. Caches only the app's own files (code, styles, icons).
  * Patient data never passes through the cache: it stays in the browser's own storage, or on the clinic server (api/ requests are never cached).

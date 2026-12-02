@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Meenakshi Ramesh. Additional terms under AGPL section 7 (author credit): see NOTICE.
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
+// Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 /*
  * TJS Device Bridge: runs on the clinic's fitting PC (the one with Noah / the hearing aid and implant software).
  * It picks up fitting sessions as they are saved and offers them to TJS in the browser on the same PC, where the

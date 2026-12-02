@@ -1,5 +1,5 @@
--- SPDX-License-Identifier: AGPL-3.0-or-later
--- Copyright (C) 2026 Meenakshi Ramesh. Additional terms under AGPL section 7 (author credit): see NOTICE.
+-- SPDX-License-Identifier: LicenseRef-TJS-Proprietary
+-- Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 --
 -- Shared care record (migration 0003), the same rule as js/logic.js recordDept / canEditRecord and js/sync.js:
 -- everyone who may open a patient reads every department's clinical records for them; only the department that

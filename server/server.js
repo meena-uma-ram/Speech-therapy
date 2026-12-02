@@ -6,7 +6,7 @@
  *
  * No dependencies beyond Node.js 18+.  Usage: see docs/SERVER-SETUP.md, or `node server/server.js --help`.
  *
- * Copyright (C) 2026 Meenakshi Ramesh. Licensed under the GNU AGPL v3 or later (see LICENSE), with additional terms under section 7 (author credit): see NOTICE.
+ * Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary software: see LICENSE and NOTICE.
  */
 'use strict';
 const fs = require('fs');
@@ -64,7 +64,7 @@ const HELP = `TJS clinic server
   --host 0.0.0.0              Address to listen on, e.g. this computer's Tailscale address (env HOST)
   --data ./clinic-data        Folder for the clinic's data (env THERAPY_DATA_DIR)
   --tls-cert file --tls-key file   Serve over HTTPS (env TLS_CERT, TLS_KEY)
-  --source URL                Where users can get the source code (AGPL section 13)
+  --source URL                Link shown with the licence (where the licence and contact are)
 
   Set THERAPY_DATA_PASSPHRASE to encrypt the data files on disk (AES-256-GCM). If it is lost, the data is lost.
 `;
@@ -322,7 +322,7 @@ function createServer(opts) {
   function sweepNow(ids) { ids.forEach((id) => vault.deleteFile(id)); }
 
   function info() {
-    return { app: 'TJS', version: PKG.version, license: 'AGPL-3.0-or-later', author: 'Meenakshi Ramesh', source: opts.source, clinic: db.state.settings.messaging && db.state.settings.messaging.clinicName || '',
+    return { app: 'TJS', version: PKG.version, license: 'LicenseRef-TJS-Proprietary', author: 'Meenakshi Ramesh', source: opts.source, clinic: db.state.settings.messaging && db.state.settings.messaging.clinicName || '',
       encryptedAtRest: !!process.env.THERAPY_DATA_PASSPHRASE, https: secure, demo: !!db.state.seeded,
       demoAccounts: db.state.seeded ? db.state.users.map((u) => ({ login: u.email || u.name, name: u.name, role: u.role, deptId: u.deptId || '', dept: ((db.state.departments || []).find((d) => d.id === u.deptId) || {}).name || '', title: L.jobTitle(u, db.state.departments) })) : null };
   }

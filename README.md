@@ -235,11 +235,13 @@ Try it with demo data: `npm run server:demo`, then open http://localhost:8080.
 
 ## Licence
 
-Copyright (C) 2026 Meenakshi Ramesh. **TJS was created by Meenakshi Ramesh.**
+Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. **TJS was created by Meenakshi Ramesh.**
 
-**GNU Affero General Public License v3.0 or later** ([LICENSE](LICENSE)), a strong copyleft licence, **with additional terms under section 7** ([NOTICE](NOTICE)). Anyone may use, study, change and share TJS, but changed versions must stay under the same licence with their source code, **including when they are only offered over a network** (section 13), so nobody can turn it into a closed product or a closed hosted service.
+**TJS is proprietary software** under the **TJS Proprietary Licence** ([LICENSE](LICENSE)). It is not open source. Without a paid licence, anyone may only read the source and try the demo, with fake data, for up to 30 days. Using it with real patients or in a clinic, changing it, copying it, hosting it for others, reselling it, building a competing product from it, or using it to train AI all need a licence signed by Meenakshi Ramesh. Contributions are assigned to her, so she keeps full ownership and can sell it.
 
-**The author's name must stay on it.** Every copy and changed version must keep the copyright notices and show the credit "Created by Meenakshi Ramesh" on screen, as TJS does in its footer and on the Privacy page. A changed version must say that it is changed and by whom, and may not call itself TJS or claim her approval without her written agreement. The licence covers the software, not your clinic's records. What this means for clinics, contributors and anyone who hosts or sells it, plus the data protection law for this setup (DPDP Act 2023 and Rules 2025, IT Act, CERT-In, GDPR), is in [docs/LEGAL.md](docs/LEGAL.md).
+Versions published before 2 December 2026 were under the GNU AGPL; that licence stays with those earlier copies only. Third-party components and their licences are listed in [NOTICE](NOTICE).
+
+**The author's name must stay on it.** Every copy must keep the copyright notices and show the credit "Created by Meenakshi Ramesh" on screen, as TJS does in its footer and on the Privacy page. The names TJS and TJS Pay are not licensed to anyone else. The licence covers the software, not your clinic's records. What this means for clinics, contributors and anyone who hosts or sells it, plus the data protection law for this setup (DPDP Act 2023 and Rules 2025, IT Act, CERT-In, GDPR), is in [docs/LEGAL.md](docs/LEGAL.md).
 
 ## Daily work
 

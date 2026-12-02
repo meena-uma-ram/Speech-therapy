@@ -49,7 +49,7 @@ The installed web app (PWA) already works on phones today, so store apps are opt
 | Store forms | Health app declaration, data safety form, privacy policy link, account deletion route | Privacy "nutrition" labels, privacy policy link, in-app account deletion, review notes with a demo account |
 | Keep | Same sign-in, same server, nothing extra stored on the phone (records are held in memory while signed in, as in the browser) | Same |
 
-Publish under the clinic's or the author's developer account, keep the "Created by Meenakshi Ramesh" credit on the store page and in the app (licence, section 7), and keep the app's source public under the AGPL.
+Publish under the clinic's or the author's developer account, keep the "Created by Meenakshi Ramesh" credit on the store page and in the app, and sell it under the TJS Proprietary Licence (see [LEGAL.md](LEGAL.md), section 1).
 
 ## Phase 3 – TJS as a service for many clinics (when needed)
 

@@ -123,6 +123,6 @@ node server/server.js --help
 | `--host` | 0.0.0.0 | `127.0.0.1` behind `tailscale serve`; env `HOST` |
 | `--data` | `./clinic-data` | env `THERAPY_DATA_DIR` |
 | `--tls-cert`, `--tls-key` | – | serve HTTPS directly; env `TLS_CERT`, `TLS_KEY` |
-| `--source` | this repository | link shown to users for the source code (AGPL §13) |
+| `--source` | this repository | link shown with the licence on the Privacy page |
 | `--demo` | – | start with demo data if the folder is empty |
 | `--init-admin "Name" email` | – | create a supervisor and exit |

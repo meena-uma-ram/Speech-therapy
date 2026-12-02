@@ -3,7 +3,7 @@
 > **Not legal advice.** This is a working summary to help you prepare. Laws and commencement dates change. Before real patient data goes in, have an Indian lawyer who knows technology and health privacy review your setup, notices and contracts. If you serve patients in the EU or UK, a GDPR adviser too.
 
 Contents
-1. [The software licence (AGPL-3.0)](#1-the-software-licence-agpl-30)
+1. [The software licence (proprietary)](#1-the-software-licence-proprietary)
 2. [Who is responsible for the patient data](#2-who-is-responsible-for-the-patient-data)
 3. [India: DPDP Act 2023 and DPDP Rules 2025](#3-india-dpdp-act-2023-and-dpdp-rules-2025)
 4. [India: other laws that touch this setup](#4-india-other-laws-that-touch-this-setup)
@@ -15,61 +15,42 @@ Contents
 
 ---
 
-## 1. The software licence (AGPL-3.0)
+## 1. The software licence (proprietary)
 
-TJS is licensed under the **GNU Affero General Public License, version 3 or (at your option) any later version** (`AGPL-3.0-or-later`). The full text is in [LICENSE](../LICENSE).
+Since **2 December 2026**, TJS is **proprietary software**: `Copyright (C) 2026 Meenakshi Ramesh. All rights reserved.`, under the **TJS Proprietary Licence** in [LICENSE](../LICENSE) (SPDX: `LicenseRef-TJS-Proprietary`). It replaces the GNU AGPL, because the AGPL lets anyone use, change, host and even sell TJS as long as they share their source, and you want to sell it.
 
-### Why this licence
+### What the licence does
 
-You asked for a strong **copyleft** licence. Copyleft means anyone may use, study, change and share the software, but if they share it, or a changed version, they must pass on the same freedoms under the same licence. Nobody can take it, close it and sell it as their own proprietary product.
-
-Among the common open-source licences, the AGPL is the strongest copyleft:
-
-| Licence | Copyleft? | Closes the "SaaS loophole"? |
+| Someone wants to… | Without a paid licence | With one |
 |---|---|---|
-| MIT, BSD, Apache-2.0 | No (permissive: anyone may make closed versions) | – |
-| MPL-2.0, LGPL | Weak (per file / per library) | No |
-| GPL-3.0 | Strong | **No**: a company could change it and run it as a hosted service without ever sharing the code, because it never "distributes" it |
-| **AGPL-3.0** | Strong | **Yes**: section 13 requires anyone who lets users interact with a modified version over a network to offer those users the source |
+| Read the source code | Yes, where you publish it | Yes |
+| Try the demo with fake data | Yes, up to 30 days, unmodified | Yes |
+| Use it in a clinic, with real patients or money | **No** | As the agreement says (sites, users, term, price) |
+| Copy, change, translate or rewrite it | **No** | Only if the agreement allows |
+| Host it for others, resell, rent or sublicense it | **No** | Only if the agreement allows (e.g. a reseller deal) |
+| Build a competing product from it, or train AI on it | **No** | **No**, unless agreed |
+| Remove "Created by Meenakshi Ramesh" or the notices | **No** | **No** |
+| Use the names TJS or TJS Pay | **No** | Only to say they use it |
 
-TJS is now network software (the clinic server), so the GPL would have left exactly that gap. The AGPL closes it.
+Other terms: contributions and feedback are **assigned to you** (so you stay the sole owner and can sell); the licence ends automatically on breach; no warranty and a liability cap unless a signed agreement says otherwise; the clinic's patient data is never covered by the licence.
 
-### What it means in practice
+### How you sell it
 
-| You want to… | Allowed? | Conditions |
-|---|---|---|
-| Use it in your clinic, unchanged | Yes | Keep the licence notices and the author credit |
-| Change it for your own clinic | Yes | If staff or others use the changed version over a network, offer them the changed source (the **Licence & source code** card on the Privacy page links to it; point `--source` at your copy) |
-| Give or sell copies to other clinics | Yes | Under AGPL-3.0, with source code, licence text and notices. You may charge for copies, setup, hosting and support |
-| Run it as a paid hosted service for clinics | Yes | Offer every user the source of the version you run, including your changes |
-| Make a closed, proprietary version | **No** | Unless you own all the copyright (see dual licensing below) |
-| Remove or hide "Created by Meenakshi Ramesh" | **No** | Additional term 1 in [NOTICE](../NOTICE) (AGPL section 7(b)) |
-| Use the name "TJS" or your logo for someone else's version | **No**, without written agreement | Additional terms 2–3 in NOTICE (section 7(c) and 7(e)). Also register a trademark if the name matters |
+The licence is the default for everyone. Each paying clinic signs a short **licence agreement or order form** (version, number of sites or users, term, price, support) that refers to it, plus the **Service Agreement** and **DPA** if you host it for them ([legal/03-terms-of-use.md](legal/03-terms-of-use.md), [legal/04-dpa.md](legal/04-dpa.md)). Typical models: a yearly subscription per clinic or per user, or a one-off licence with paid yearly updates and support.
 
-### Additional terms: the author's name stays on it
+### What a licence cannot do on its own
 
-The AGPL lets the author add a few kinds of terms (section 7), and nobody who receives the software may remove them. TJS uses three, written out in [NOTICE](../NOTICE):
-
-1. **Author credit (7(b)).** The copyright notices stay in the code, and "Created by Meenakshi Ramesh" stays visible on screen: in the footer of every screen, including sign-in, and in the *Licence & source code* card on the Privacy page.
-2. **Changed versions say so (7(c)).** A modified version must say it is modified and by whom, and must not present itself as the original or as approved by her.
-3. **The name (7(e)).** No right to use "TJS", its logo or her name to promote another product, beyond the required credit.
-
-Breaking them ends the licence (section 8), as with any other breach.
-
-**What these terms cannot do:** they do not make people ask permission before they use, copy or change TJS. The AGPL gives that permission to everyone, and under section 7 any stricter condition can be removed by the recipient. If you ever want "no use without my permission", that means leaving the AGPL for a proprietary licence. You can do that for future versions while you own all the copyright, but copies already given out under the AGPL keep their AGPL rights.
-
-**Your clinic's records are not covered by the licence.** Patient data entered in the app stays the clinic's (and the patients'). The AGPL never requires anyone to publish data, only source code.
-
-**No warranty** (sections 15–16). The software is provided "as is". That limits liability towards people who receive the software, but it does not reduce a clinic's own duties under data protection law, and it may not exclude every liability under Indian consumer law if you sell services. Put clear terms in any contract with paying clinics.
-
-**Patents** (section 11). Each contributor grants users a licence to any of their patents the code uses.
+- **Earlier copies stay AGPL.** Versions published before 2 December 2026 were under the AGPL. Anyone who already has one may keep using, changing and sharing *that* copy under the AGPL. It can't be withdrawn. They get nothing newer. The repository had no forks when the licence changed.
+- **A public repository still hands the code to everyone.** The licence forbids using it, but people can still read and copy it, and enforcement means finding them and going to court. **Make the repository private**, and give paying clinics access under their licence. Then the published website should carry only the app, as now (`.assetsignore`).
+- **The browser app is always visible.** Anyone using the web app can read its JavaScript, as with every web app. The licence forbids reuse; for extra protection, ship a minified build and keep the clinic server, TJS Pay's server and the database schema out of public view.
+- **A licence key** (a signed licence file per clinic, checked by the server) makes production use without a licence harder. It is not built yet; section 3(i) of the licence already forbids bypassing one.
+- **Register the name.** Register "TJS" (and the logo) as a trademark in India (and the EU if you sell there), class 9 and 42 (software and software services). Check first that the name is free; a more distinctive name is easier to protect.
 
 ### Copyright notice and contributors
 
-- The copyright owner is **Meenakshi Ramesh**: `Copyright (C) 2026 Meenakshi Ramesh` is in the README, the server and every source file header. If you later form a company and assign the copyright to it, update these lines.
-- **Accept outside contributions with a Developer Certificate of Origin (DCO):** contributors add `Signed-off-by:` to each commit, confirming they have the right to contribute it under the project's licence. They keep their copyright; the project gets clear permission.
-- **Dual licensing.** Only someone who owns *all* the copyright can also sell the code under another licence. If you might want that later, ask contributors to sign a Contributor Licence Agreement (CLA) instead of a DCO. Most strong-copyleft projects don't, precisely so no one can close the code later.
-- Put an SPDX line (`SPDX-License-Identifier: AGPL-3.0-or-later`) and the copyright line with the NOTICE reference in new files. `package.json` says `SEE LICENSE IN NOTICE`, because the licence is the AGPL plus the additional terms.
+- Keep `Copyright (C) 2026 Meenakshi Ramesh. All rights reserved.` in the README, NOTICE and every source file header, with `SPDX-License-Identifier: LicenseRef-TJS-Proprietary`. If you later form a company and assign the copyright to it, update these lines.
+- **Anyone else who writes code for TJS** (an employee, a freelancer, a student) must sign a written **copyright assignment** to you (or your company) before they start. Without one, they own what they wrote and you cannot sell it freely. Section 6 of the licence covers unsolicited contributions, but a signed contract is safer.
+- **Third-party code** keeps its own licence (see [NOTICE](../NOTICE)). The app, clinic server and Device Bridge have none. TJS Pay's npm packages are mainly MIT and Apache-2.0, which allow proprietary use; libvips (through `sharp`) is LGPL, which allows it as long as it is used as a separate, unmodified library. Never copy GPL or AGPL code into TJS.
 
 ### AI-assisted code: a caution
 
@@ -77,7 +58,10 @@ Much of this code was written with an AI assistant. A licence can only be enforc
 
 - **United States:** the Copyright Office's position (its 2025 report on AI and copyrightability) is that material generated by AI without sufficient human authorship is not protected; human selection, arrangement and changes can be.
 - **India:** section 2(d)(vi) of the Copyright Act 1957 says the author of a *computer-generated* work is the person who causes it to be created, which gives a better footing, but courts have not settled how it applies to AI tools.
-- In practice: keep a record of your own design decisions, reviews and edits (the git history helps), and keep contributing your own work. The copyleft is strongest over the parts that are clearly human-authored.
+- **Sweden and the EU:** protection needs the author's own intellectual creation; how much human direction is enough for AI-assisted code is not settled.
+- In practice: keep a record of your own design decisions, reviews and edits (the git history helps). Parts that might not be protected by copyright are still protected in practice by keeping the code private, by the licence as a contract with each customer, and by trade secret law. This is one more reason to make the repository private.
+
+⚖️ For the lawyer: the licence text (draft; governing law and courts are in brackets: you live in Sweden and sell first in India, so decide deliberately), enforceability of the evaluation terms and the contribution assignment, the effect of the earlier AGPL releases, and the trademark search.
 
 ---
 
@@ -88,7 +72,7 @@ Much of this code was written with an AI assistant. A licence can only be enforc
 | **Data Fiduciary / Controller** | The clinic, hospital department or university running the clinic | It decides why and how patient data is processed |
 | **Data Principal / Data subject** | Each patient (for children, the parent or guardian acts) | Whose data it is |
 | **Data Processor** | Anyone processing data *for* the clinic: a cloud host, a backup service, a messaging provider (SMS/WhatsApp), and **you**, if you run or support the server for clinics | Acts on the clinic's instructions |
-| Not a processor | The authors of open-source software the clinic runs itself | They never see the data |
+| Not a processor | The makers of software the clinic runs itself (including you, if the clinic hosts TJS and you never see the data) | They never see the data |
 
 **"The data is on the boss's computer"** does not make the boss personally the fiduciary. The clinic is. If the boss is a sole proprietor, the clinic *is* the boss. Either way:
 - The computer should belong to the clinic, and the records must stay with the clinic if the boss or anyone else leaves.
@@ -129,7 +113,7 @@ The **Digital Personal Data Protection Act, 2023** applies to digital personal d
 | **Rehabilitation Council of India Act 1992** | Speech-language pathologists and audiologists register with the RCI and follow its code of conduct, including confidentiality. Students practise under supervision |
 | **Clinical establishments rules** (Clinical Establishments Act 2010 where a state has adopted it, or the state's own nursing-home/establishment law) | May set how long records are kept and require registration. The retention period in the app should follow them |
 | **Medical device rules** (Medical Devices Rules 2017, CDSCO) | Software meant to diagnose or decide treatment can be a medical device. Keep TJS a planning and documentation tool: no automated diagnosis or treatment recommendations |
-| **Consumer Protection Act 2019** | If you sell the software or hosting to clinics, your terms and the AGPL warranty disclaimer should be clear and fair |
+| **Consumer Protection Act 2019** | If you sell the software or hosting to clinics, your terms and the licence’s warranty disclaimer should be clear and fair |
 | **Telecom / messaging (TRAI DLT)** | SMS reminders need DLT registration and approved templates (see SECURITY-PLAN.md §5) |
 
 ---

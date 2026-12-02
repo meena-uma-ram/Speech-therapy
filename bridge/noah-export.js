@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Meenakshi Ramesh. Additional terms under AGPL section 7 (author credit): see NOTICE.
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
+// Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 /*
  * Reads fitting sessions from XML files the fitting software exports into a folder (Noah or the maker's own
  * software, e.g. Phonak Target, Oticon Genie 2, Cochlear Custom Sound, MED-EL Maestro). No licence is needed:

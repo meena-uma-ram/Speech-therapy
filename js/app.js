@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Meenakshi Ramesh. Additional terms under AGPL section 7 (author credit): see NOTICE.
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
+// Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 /* UI: hash router, views and forms. */
 (function () {
   'use strict';
@@ -1588,16 +1588,16 @@
 
   const SOURCE_URL = 'https://github.com/meena-uma-ram/Speech-therapy';
 
-  /* AGPL section 13: everyone who uses the app over a network can get its source code. Section 7(b): the author credit stays visible (see NOTICE). */
+  /* The licence card on the Privacy page: proprietary licence, and the author credit stays visible (LICENSE section 3(h), NOTICE). */
   function licenceSection() {
     const src = S.serverInfo().source || SOURCE_URL;
-    return '<section class="card"><h2>Licence &amp; source code</h2>' +
+    return '<section class="card"><h2>Licence</h2>' +
       '<p><strong>TJS · Created by Meenakshi Ramesh.</strong> Copyright \u00a9 2026 Meenakshi Ramesh.</p>' +
-      '<p class="small">TJS is free software under the <strong>GNU Affero General Public License v3 or later</strong> (AGPL-3.0-or-later), with additional terms under section 7. You may use, study, change and share it. ' +
-      'If you change it and let others use it, including over a network, you must offer them your changed source code under the same licence.</p>' +
-      '<p class="small"><strong>Keep the author\u2019s name.</strong> Every copy and changed version must keep the credit \u201cCreated by Meenakshi Ramesh\u201d on screen and the copyright notices in the code. A changed version must say it is changed and by whom, and may not use the name TJS for itself without her written agreement.</p>' +
-      '<p class="small">Source code: <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(src) + '</a> · <a href="LICENSE" target="_blank" rel="noopener">Full licence text</a> · <a href="NOTICE" target="_blank" rel="noopener">Additional terms (NOTICE)</a></p>' +
-      '<p class="small muted">It comes with no warranty. The licence covers the software, not your clinic\u2019s records: those stay yours, and your obligations for them are set by data protection law.</p></section>';
+      '<p class="small">TJS is <strong>proprietary software</strong>. All rights reserved. It is licensed, not sold, under the TJS Proprietary Licence. Without a paid licence you may only read the source and try the demo, with fake data, for up to 30 days. ' +
+      'Using it with real patients, changing it, hosting it for others, copying or reselling it needs a licence signed by Meenakshi Ramesh.</p>' +
+      '<p class="small"><strong>Keep the author\u2019s name.</strong> Every copy must keep the credit \u201cCreated by Meenakshi Ramesh\u201d on screen and the copyright notices in the code. The names TJS and TJS Pay are not licensed for anyone else\u2019s use.</p>' +
+      '<p class="small"><a href="LICENSE" target="_blank" rel="noopener">Full licence text</a> · <a href="NOTICE" target="_blank" rel="noopener">Notices and third-party components</a> · Licences: <a href="' + esc(src) + '" target="_blank" rel="noopener noreferrer">' + esc(src) + '</a></p>' +
+      '<p class="small muted">Unless your licence agreement says otherwise, it comes with no warranty. The licence covers the software, not your clinic\u2019s records: those stay yours, and your obligations for them are set by data protection law.</p></section>';
   }
 
   /* What the clinic itself must do under the chosen country's law. Shown under the country setting, and redrawn as soon as another country is picked. */

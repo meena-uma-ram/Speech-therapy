@@ -2,7 +2,7 @@
 
 **Billing for independent speech and language therapists: log a session, and TJS Pay invoices it through PayPal, follows up, and records the payment however the family paid.**
 
-Built for the PayPal AI Hackathon by Meenakshi Ramesh, a speech-language therapist. Part of [TJS](../README.md), an open-source workflow tool for speech therapy teams.
+Built for the PayPal AI Hackathon by Meenakshi Ramesh, a speech-language therapist. Part of [TJS](../README.md), a workflow tool for speech therapy teams.
 
 ## The problem
 
@@ -209,4 +209,4 @@ Not planned: paying doctors a percentage for referring patients. Commission for 
 
 ## Licence
 
-AGPL-3.0-or-later, as for the rest of TJS. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE).
+Proprietary, as for the rest of TJS: all rights reserved, under the TJS Proprietary Licence. A clinic needs a paid licence before using TJS Pay with real patients or money. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE).

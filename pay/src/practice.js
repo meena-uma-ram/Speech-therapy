@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Meenakshi Ramesh. Additional terms under AGPL section 7 (author credit): see NOTICE.
+// SPDX-License-Identifier: LicenseRef-TJS-Proprietary
+// Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 // TJS Pay billing logic. One practice = one document (D), loaded and saved by the caller.
 // PayPal and AI are passed in, so the same code runs in the Worker (real PayPal sandbox, Claude)
 // and in the browser review copy (simulated PayPal, standard wording).

@@ -5,10 +5,10 @@ Two different documents, because they cover two different things:
 | | Software licence | Terms of Use / Service Agreement |
 |---|---|---|
 | Covers | The code | Your hosted service (hosting, support, updates, SMS, the family portal) |
-| Text | GNU AGPL v3 or later (LICENSE). Not changed | Your own contract with each clinic |
-| Warranty | None ("as is", AGPL ss. 15–16) | Whatever you promise: uptime, support hours, backups, security measures |
+| Text | TJS Proprietary Licence (LICENSE), plus a signed licence agreement or order form per clinic | Your own contract with each clinic |
+| Warranty | None ("as is", licence ss. 10–11) unless the licence agreement adds one | Whatever you promise: uptime, support hours, backups, security measures |
 
-You can't add conditions to the AGPL for the code beyond the section 7 terms already in NOTICE (the author credit, marking changed versions, and the name). You can sell services around it.
+TJS is proprietary (since 2 December 2026), so you set the terms: the licence agreement says which version, how many sites or users, for how long and at what price. The Service Agreement covers hosting and support if you also run it for them.
 
 ## Outline of the Service Agreement with a clinic
 
@@ -19,7 +19,7 @@ You can't add conditions to the AGPL for the code beyond the section 7 terms alr
 5. **Fees, invoices, taxes** (GST).
 6. **Data protection.** The DPA ([04-dpa.md](04-dpa.md)) is part of this agreement.
 7. **Availability and backups.** Target uptime [99.5%], backup frequency, restore time, planned maintenance notice.
-8. **Intellectual property.** The software is AGPL; the clinic can get the source code of the version it uses. The clinic owns its data. Your trademark "TJS" is not licensed.
+8. **Intellectual property.** You own the software; the clinic gets a licence to use it for the term, not ownership and not the right to change, copy or resell it. The clinic owns its data. Your trademark "TJS" is not licensed. Optional: source-code escrow for large customers who want assurance if you stop trading.
 9. **Warranties and liability.** What you promise; disclaimers; a liability cap [12 months' fees]; exclusions that the law doesn't allow (check Indian Contract Act and Consumer Protection Act limits); no exclusion for your own breach of the DPA or data protection law where the law doesn't allow it.
 10. **Term, termination, exit.** Export of all data in a documented format; deletion within [30] days after exit, with a deletion receipt; backup purge window.
 11. **Changes to the service.** Notice period for material changes.

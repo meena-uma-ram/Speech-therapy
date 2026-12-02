@@ -13,7 +13,7 @@
     "bridge": "node bridge/bridge.js",
     "bridge:mock": "node bridge/bridge.js --mock --mock-every 60"
   },
-  "license": "SEE LICENSE IN NOTICE",
+  "license": "SEE LICENSE IN LICENSE",
   "author": "Meenakshi Ramesh",
   "repository": {
     "type": "git",
