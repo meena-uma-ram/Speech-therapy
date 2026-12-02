@@ -297,7 +297,29 @@
     return (name || '').split(/\s+/).filter(Boolean).map(function (w) { return w[0].toUpperCase() + '.'; }).join('');
   }
 
-  function caseCode(year, n) { return 'SLT-' + String(year).slice(-2) + '-' + String(n).padStart(3, '0'); }
+  /*
+   * Case codes: the letters are the code of the department the patient first came to (SLT for speech, diagnostics included;
+   * AUD, PAED…) and never change,
+   * even when they are referred on; the number runs across the whole clinic, so every code is unique.
+   */
+  function caseCode(year, n, prefix) { return (prefix || 'SLT') + '-' + String(year).slice(-2) + '-' + String(n).padStart(3, '0'); }
+  function deptCodeOf(departments, deptId) {
+    let d = deptOf(departments, deptId);
+    // Speech diagnostics is the way into speech therapy: its patients are lettered as speech (SLT).
+    if (d && d.discipline === 'slp-dx') d = (departments || []).find(function (x) { return x.discipline === 'slp'; }) || d;
+    return d ? String(d.code || d.name || 'TJS').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'TJS' : 'TJS';
+  }
+  /* Where the patient first came: recorded at registration; for older records, the earliest department episode. */
+  function firstDeptOf(state, p) {
+    if (!p) return '';
+    if (p.firstDeptId) return p.firstDeptId;
+    const eps = (state.episodes || []).filter(function (e) { return e.patientId === p.id; })
+      .sort(function (a, b) { return String(a.openedAt || '').localeCompare(String(b.openedAt || '')); });
+    if (eps.length) return eps[0].deptId;
+    const pre = String(p.caseCode || '').split('-')[0];
+    const d = (state.departments || []).find(function (x) { return String(x.code || '').toUpperCase() === pre; });
+    return d ? d.id : '';
+  }
 
   /*
    * Who may open a patient's record (need-to-know). The organisation lead sees everything; the front desk sees every
@@ -461,7 +483,7 @@
     if (!String(a.name || '').trim()) return { error: 'Give the patient\u2019s name.' };
     if (by && by.role === 'student') return { error: 'Students cannot request patients.' };
     const p = { id: uid('pat'), name: String(a.name).trim(), ageGroup: a.ageGroup || 'Child', dob: a.dob || '', guardian: a.guardian || '', contact: a.contact || '',
-      condition: a.condition || '', caseCode: a.caseCode || '', status: 'requested', requestedBy: by ? by.id : '', requestedAt: new Date().toISOString(), consent: {},
+      condition: a.condition || '', caseCode: a.caseCode || '', firstDeptId: a.toDeptId || '', status: 'requested', requestedBy: by ? by.id : '', requestedAt: new Date().toISOString(), consent: {},
       reminders: { channel: 'default', phone: '', optIn: false, optInAt: '', optInBy: '' }, sessionsAllotted: 0 };
     state.patients.push(p);
     const r = referToDept(state, { patientId: p.id, toDeptId: a.toDeptId, reason: a.reason, priority: a.priority, outsideName: a.outsideName, fromDeptId: by && by.role === 'admin' ? '' : undefined }, by);
@@ -1507,9 +1529,9 @@
   }
 
   // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
-  const DEMO_VERSION = 8;
+  const DEMO_VERSION = 9;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.02b · TJS Pay connected';
+  const APP_VERSION = '2026.12.02c · case codes by department';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -1526,7 +1548,7 @@
     canSeeMaterial: canSeeMaterial, canManageAccount: canManageAccount, sameDepartment: sameDepartment,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
     hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
-    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, canSeePatient: canSeePatient, canAllot: canAllot,
+    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, deptCodeOf: deptCodeOf, firstDeptOf: firstDeptOf, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,

@@ -118,7 +118,8 @@
     s.patients.forEach(function (p) {
       if (!p.ageGroup) p.ageGroup = L.ageGroup(p) || 'Child';
       if (p.condition == null) p.condition = s.seeded && demoCases[p.id] || '';
-      if (!p.caseCode) p.caseCode = L.caseCode(new Date().getFullYear(), s.settings.nextCaseNo++);
+      // A requested patient gets a case code when the front desk registers them.
+      if (!p.caseCode && p.status !== 'requested') p.caseCode = L.caseCode(new Date().getFullYear(), s.settings.nextCaseNo++, p.firstDeptId ? L.deptCodeOf(s.departments, p.firstDeptId) : 'SLT');
       if (!p.status) p.status = 'active';
       if (!p.assignedTo && p.status === 'active') p.assignedTo = me;
       if (!p.consent) p.consent = {};
@@ -1008,6 +1009,7 @@
     open('p_ananya', 'dep_ent', 'intake', 'u_ent', 'u_desk', 'Snoring and glue ear', 3);
     open('p_ishaan', 'dep_aud', 'intake', '', 'u_desk', 'Failed school hearing screen', 0);
     // Noah (speech therapy, autism) is also followed by Paediatrics: speech therapy sees the paediatrician's report and plan, read only.
+    L.legacyEpisodes(s.patients.find(function (p) { return p.id === 'p_noah'; }), s.episodes).forEach(function (e) { s.episodes.push(e); });
     open('p_noah', 'dep_paed', 'referral', 'u_paed', 'u_paedhead', 'Developmental paediatric review: autism, sleep and restricted diet', 45);
 
     // Referrals between departments, in every state.
@@ -1497,6 +1499,13 @@
     msg('u_ther', 'u_stu2', 0, 'Invitation to observe – ' + code('p_leo') + ', today 10:30', 'Would you observe my session? I would value feedback on modelling.', '#/session/a_3', 'invite', { apptId: 'a_3', patientId: 'p_leo' });
 
     seedDepartments(s, t, pat, consentAll, msg);
+    // Case code letters: the department each patient first came to.
+    Sync.migrateDepartments(s);
+    s.patients.forEach(function (p) {
+      p.firstDeptId = L.firstDeptOf(s, p);
+      if (p.status === 'requested') p.caseCode = '';
+      else if (p.caseCode && p.firstDeptId) p.caseCode = p.caseCode.replace(/^[A-Z0-9]+-/, L.deptCodeOf(s.departments, p.firstDeptId) + '-');
+    });
 
     s.patients.forEach(function (p) { ledgerFromFlags(s, p, 'paper', true); });
     s.audit.push({ at: new Date().toISOString(), userId: '', user: 'System', action: 'Loaded demo data', patientId: null, target: '', detail: '' });
@@ -1646,7 +1655,8 @@
       return state.appointments.filter(function (a) { return a.date === date; })
         .sort(function (a, b) { return (a.time || '').localeCompare(b.time || ''); });
     },
-    nextCaseCode: function () { return L.caseCode(new Date().getFullYear(), state.settings.nextCaseNo++); },
+    /* The next case code, lettered for the department the patient first comes to. */
+    nextCaseCode: function (deptId) { return L.caseCode(new Date().getFullYear(), state.settings.nextCaseNo++, L.deptCodeOf(state.departments, deptId)); },
     setPacked: function (date, mid, val) {
       state.packed[date] = state.packed[date] || {};
       if (val) state.packed[date][mid] = true; else delete state.packed[date][mid];

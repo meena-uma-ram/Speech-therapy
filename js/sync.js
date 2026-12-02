@@ -76,6 +76,8 @@
     (state.patients || []).forEach(function (p) {
       L.legacyEpisodes(p, state.episodes).forEach(function (e) { state.episodes.push(e); });
     });
+    // Where each patient first came (shown, filtered and counted; the case code letters already say it for new patients).
+    (state.patients || []).forEach(function (p) { if (!p.firstDeptId) { const f = L.firstDeptOf(state, p); if (f) p.firstDeptId = f; } });
     // Materials from before departments were the speech therapy department's.
     (state.materials || []).forEach(function (m) { if (m.deptId === undefined) m.deptId = has.dep_slt ? 'dep_slt' : ''; });
     return state;
@@ -211,6 +213,36 @@
     return keys.length === 1 && keys[0] === 'observers' && (old.observers || []).some(function (o) { return o.userId === user.id; });
   }
 
+  /*
+   * A new patient is not visible to anyone yet, so registering one is checked on its own: the front desk and clinical
+   * staff register (a therapist only for themselves or unassigned; students never), and a new patient's first episode
+   * goes to the person's own department (the front desk sends patients to any department).
+   */
+  function newRecordOk(user, op, s) {
+    const v = op.v || {};
+    if (op.c === 'patients') return user.role !== 'student' && (user.role !== 'therapist' || !v.assignedTo || v.assignedTo === user.id);
+    if (op.c === 'episodes') return user.role === 'admin' || (!!user.deptId && v.deptId === user.deptId && user.role !== 'student');
+    return false;
+  }
+
+  /*
+   * The director oversees the front desk but does not do its work: registering patients (asking for one is fine), booking
+   * sessions, check-in, payments and taking consent. The deletion test's made-up patient is exempt.
+   */
+  function directorDeskWork(op, old, s) {
+    const rec = op.v || old || {};
+    const pid = op.c === 'patients' ? rec.id : rec.patientId;
+    const pat = find(s, 'patients', pid) || (op.c === 'patients' ? rec : null);
+    if (pat && pat.deletionTest) return '';
+    if (op.c === 'patients' && !op.del && rec.status !== 'requested' && (!old || old.status === 'requested')) return 'The front desk registers patients. As director you can ask for one.';
+    if (op.c === 'appointments' && !op.del) {
+      if (!old) return 'The front desk books sessions, and clinicians book their own.';
+      if (!same(old.payment, op.v.payment) || (old.checkedInAt || '') !== (op.v.checkedInAt || '')) return 'The front desk checks patients in and records payments.';
+    }
+    if (op.c === 'consents' && !old && !op.del) return 'Consent is recorded with the family, by the front desk or the clinician.';
+    return '';
+  }
+
   /* Returns '' if allowed, otherwise the reason. Checked against the server's full state before each change is applied. */
   function checkWrite(user, op, s) {
     const lead = L.isOrgLead(user);
@@ -235,7 +267,7 @@
         if ((op.c === 'episodes' || op.c === 'referrals') && (old.status !== op.v.status || (old.assignedTo || '') !== (op.v.assignedTo || ''))) return 'The department\u2019s supervisor does this, not the director';
         if (op.c === 'documents' && old.status !== op.v.status && ['approved', 'returned'].indexOf(op.v.status) >= 0) return 'The department\u2019s supervisor reviews students\u2019 work';
       }
-      if (lead) return '';
+      if (lead) return directorDeskWork(op, old, s);
       if (op.c === 'departments') return 'Only the organisation lead can change departments';
       if (op.c === 'services') {
         const sv = op.v || old || {};
@@ -256,7 +288,7 @@
       if (op.c === 'audit') return old || op.del ? 'The access log cannot be changed' : '';
       // Changing a record needs access to it as it stands (so it can be handed on, e.g. referred); adding one needs access to the new record.
       if (old && !canRead(user, op.c, old, s)) return 'No access to this record';
-      if (!old && !op.del && !canRead(user, op.c, op.v, s)) return 'You would not have access to this record';
+      if (!old && !op.del && !canRead(user, op.c, op.v, s) && !newRecordOk(user, op, s)) return 'You would not have access to this record';
       // Shared care record: other departments read this record, but only its own department changes it.
       if (L.DEPT_OWNED.indexOf(op.c) >= 0 && !sharedCareException(user, op, old)) {
         if (old && !L.canEditRecord(user, s, op.c, old)) return ownerReason(s, op.c, old);

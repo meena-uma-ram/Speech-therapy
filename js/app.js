@@ -380,16 +380,17 @@
 
   function viewPatients(params) {
     const st = S.state;
-    const fAge = params.age || '', fCond = params.condition || '';
+    const fAge = params.age || '', fCond = params.condition || '', fFirst = params.first || '';
     const mine = visiblePatients();
     const conds = mine.map(function (p) { return p.condition; }).filter(function (c, i, arr) { return c && arr.indexOf(c) === i; }).sort();
-    const shown = mine.filter(function (p) { return (!fAge || L.ageGroup(p) === fAge) && (!fCond || p.condition === fCond); });
+    const shown = mine.filter(function (p) { return (!fAge || L.ageGroup(p) === fAge) && (!fCond || p.condition === fCond) && (!fFirst || L.firstDeptOf(S.state, p) === fFirst); });
     let html = '<header class="page-head"><div><h1>Patients</h1><p class="muted">' + mine.length + ' records you can access</p></div>' +
       (me().role !== 'student' ? '<button class="btn btn-primary" data-action="new-patient">' + (me().role === 'admin' ? '+ Register walk-in' : '+ Request a patient') + '</button>' : '') + '</header>';
     if (!mine.length) return html + '<div class="empty"><p>No patients yet.</p></div>';
     html += '<div class="filters" id="patient-filters">' +
       '<select name="age" aria-label="Adult or child">' + opt('', 'Adults & children') + opt('Child', 'Children', fAge === 'Child') + opt('Adult', 'Adults', fAge === 'Adult') + '</select>' +
-      '<select name="condition" aria-label="Case type">' + opt('', 'All case types') + conds.map(function (c) { return opt(c, c, fCond === c); }).join('') + '</select></div>';
+      '<select name="condition" aria-label="Case type">' + opt('', 'All case types') + conds.map(function (c) { return opt(c, c, fCond === c); }).join('') + '</select>' +
+      '<select name="first" aria-label="First came to">' + opt('', 'First came to: any department') + S.departments().map(function (d) { return opt(d.id, 'First came to ' + d.name, fFirst === d.id); }).join('') + '</select></div>';
     if (!shown.length) return html + '<div class="empty"><p>No patients match.</p></div>';
     html += '<ul class="list">' + shown.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (p) {
       const goals = S.goalsForPatient(p.id).filter(function (g) { return g.status === 'active'; });
@@ -420,6 +421,7 @@
     let html = '<a class="back" href="#/patients">‹ Patients</a>' +
       '<header class="page-head"><div><h1>' + esc(nm(p)) + '</h1>' +
       '<p class="muted">' + esc(p.caseCode) + ' · ' + caseTag(p) + statusPill(p) + ' ' + (desk ? '' : esc(p.diagnosis || '')) + (p.dob ? ' · Age ' + L.age(p.dob) : '') + '</p>' +
+      (L.firstDeptOf(S.state, p) ? '<p class="small muted">First came to <strong>' + esc(deptName(L.firstDeptOf(S.state, p))) + '</strong>' + (p.registeredAt ? ', ' + esc(L.formatDate(String(p.registeredAt).slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' })) : '') + '</p>' : '') +
       '<p class="small muted">' + esc([p.guardian, p.contact].filter(Boolean).join(' · ')) + '</p>' +
       (p.status === 'active' || p.status === 'discharged' ? '<p class="small">' + countsLine(p) + '</p>' : '') + '</div>' +
       '<div class="head-actions">' + (canManage(p) ? '<button class="btn btn-ghost" data-action="edit-patient" data-id="' + p.id + '">Edit</button>' : '') +
@@ -695,10 +697,18 @@
         if (!desk) { fields.diagnosis = fd.get('diagnosis').trim(); fields.notes = fd.get('notes'); }
         let start = {};
         if (fresh) {
-          start = intake || direct ? { caseCode: S.nextCaseCode(), status: 'registered', assignedTo: '', registeredAt: new Date().toISOString(), registeredBy: u.id }
-            : { caseCode: S.nextCaseCode(), status: u.role === 'therapist' ? 'active' : 'waiting', assignedTo: u.role === 'therapist' ? u.id : '', registeredAt: new Date().toISOString(), allottedAt: u.role === 'therapist' ? L.todayISO() : '' };
+          // The department the patient first comes to: the one the front desk sends them to, else the person's own
+          // (speech: diagnostics for the waiting list, speech therapy when a therapist takes them on).
+          const speechStatus = u.role === 'therapist' ? 'active' : 'waiting';
+          const first = intake ? fd.get('intakeDept') : direct ? home.id
+            : home && isSpeechDept(home) ? home.id : L.deptByDiscipline(S.state, speechStatus === 'waiting' ? 'slp-dx' : 'slp') || L.deptByDiscipline(S.state, 'slp');
+          start = intake || direct ? { caseCode: S.nextCaseCode(first), firstDeptId: first, status: 'registered', assignedTo: '', registeredAt: new Date().toISOString(), registeredBy: u.id }
+            : { caseCode: S.nextCaseCode(first), firstDeptId: first, status: u.role === 'therapist' ? 'active' : 'waiting', assignedTo: u.role === 'therapist' ? u.id : '', registeredAt: new Date().toISOString(), allottedAt: u.role === 'therapist' ? L.todayISO() : '' };
         }
-        if (completing && !p.caseCode) start = { caseCode: S.nextCaseCode() };
+        if (completing && !p.caseCode) {
+          const ep = S.state.episodes.find(function (e) { return e.id === opts.complete; }) || {};
+          start = { caseCode: S.nextCaseCode(ep.deptId), firstDeptId: p.firstDeptId || ep.deptId };
+        }
         const saved = S.upsert('patients', Object.assign({}, p, fields, start));
         if (completing) {
           const r = S.pathway('registerAtDesk', opts.complete);
@@ -1844,7 +1854,7 @@
     out.innerHTML = '<p class="small muted">Running…</p>';
     const marker = 'Deletion-Test ' + Math.random().toString(36).slice(2, 8);
     const pid = 'p_test_' + Date.now().toString(36);
-    S.upsert('patients', { id: pid, name: marker, caseCode: 'TEST-' + pid.slice(-4).toUpperCase(), status: 'discharged', ageGroup: 'Adult', condition: 'Test',
+    S.upsert('patients', { id: pid, name: marker, caseCode: 'TEST-' + pid.slice(-4).toUpperCase(), deletionTest: true, status: 'discharged', ageGroup: 'Adult', condition: 'Test',
       consent: { therapy: true }, sessionsAllotted: 1, dischargedAt: L.todayISO(), notes: marker });
     S.upsert('goals', { patientId: pid, title: marker, specific: marker, status: 'active', materialIds: [] });
     S.upsert('appointments', { patientId: pid, date: L.todayISO(), time: '07:00', duration: 30, goalIds: [], status: 'attended', reschedules: [], observers: [] });
@@ -2954,7 +2964,8 @@
     const services = kinds.length > 1 ? kinds.slice(0, -1).join(', ') + ' and ' + kinds[kinds.length - 1] : kinds[0] || 'speech and language therapy';
     return { clinic: set.messaging.clinicName || 'Our clinic', years: set.retentionYears, contact: set.privacyContact || set.messaging.clinicName || 'the clinic', authority: region().authority, services: services };
   }
-  function canRecordConsent(p) { const u = me(); return canSee(p) && u.role !== 'student'; }
+  // Consent is taken with the family present, by the front desk or the clinician; the director oversees.
+  function canRecordConsent(p) { const u = me(); return canSee(p) && u.role !== 'student' && !L.isOrgLead(u); }
   function consentStatus(p) { return C.current(S.state.consents, p.id); }
 
   function viewConsent(pid, params) {
@@ -3806,7 +3817,7 @@
    */
   function navFor(u) {
     if (u.role === 'admin') return [['intake', 'Today'], ['appointments', 'Appointments'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
-    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Intake'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
+    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Front desk'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
     if (u.role === 'supervisor') return [['dept', 'My department'], ['registers', 'Registers'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Family reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['registers', 'Registers'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['registers', 'Registers'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Family reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
@@ -4201,7 +4212,8 @@
       const eps = st.episodes.filter(function (e) { return e.deptId === d.id; });
       return { d: d, referred: eps.filter(function (e) { return e.status === 'referred' || e.status === 'desk'; }).length, waiting: eps.filter(function (e) { return e.status === 'waiting'; }).length };
     }).filter(function (c) { return c.referred || c.waiting; });
-    let html = '<header class="page-head"><div><p class="eyebrow">Front desk · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><h1>Today</h1>' +
+    let html = (isDirector() ? '<div class="callout"><strong>You are overseeing the front desk.</strong><span>Registering, booking, check-in and payments are done by the front desk; you see everything they do.</span></div>' : '') +
+      '<header class="page-head"><div><p class="eyebrow">Front desk · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><h1>Today</h1>' +
       '<p class="muted">Arrivals, registrations and patients waiting for a department</p></div>' +
       '<div class="head-actions"><button class="btn" data-action="outside-referral">Outside referral</button><button class="btn" data-action="book-appt">Book a session</button><button class="btn btn-primary" data-action="new-intake">+ Register walk-in</button></div></header>';
     const reg = toRegister();
@@ -4866,12 +4878,22 @@
     return html + '</div></div>';
   }
 
+  /*
+   * The director oversees the front desk but does not do its work: registering and booking patients, outside referrals,
+   * check-in, payments and sending sessions to TJS Pay. The screens show it all; these buttons are left out for them
+   * (and the server refuses the changes).
+   */
+  const DESK_WORK = ['new-intake', 'book-appt', 'outside-referral', 'register-ep', 'check-in', 'pay', 'pay-sync', 'undo-checkin'];
+  function withoutDeskWork(html) {
+    return html.replace(/<button[^>]*data-action="([a-z-]+)"[^>]*>[\s\S]*?<\/button>/g, function (m, act) { return DESK_WORK.indexOf(act) >= 0 ? '' : m; });
+  }
+
   /* ---------- TJS Pay: sessions marked "Due" are invoiced there; their billing status comes back ---------- */
 
   let payLast = null, paySyncing = false;
   function payConfig() { return S.isServer() ? (S.serverInfo().tjsPay || {}) : (S.state.settings.tjsPay || {}); }
   function payConnected() { const c = payConfig(); return S.isServer() ? !!c.connected : !!c.url; }
-  function canPaySync() { const u = me(); return u.role === 'admin' || L.isOrgLead(u); }
+  function canPaySync() { return me().role === 'admin'; }
   /* Send what is due and fetch statuses. Browser on its own: straight to TJS Pay. Clinic server: the server does it (it holds the key). */
   function paySync(quiet) {
     if (paySyncing || !payConnected() || !canPaySync()) return Promise.resolve(null);
@@ -4918,7 +4940,12 @@
     return '<span class="badge ' + cls + ' nocap" title="TJS Pay' + (t.invoice ? ': invoice ' + esc(t.invoice) : '') + '">TJS Pay: ' + esc(L.PAY_STATES[t.state] || t.state) + '</span>';
   }
   function payLastLine() {
-    if (!payLast) return '<span class="muted small">Not checked yet on this device.</span>';
+    if (!payLast) {
+      // What the front desk last fetched, from the sessions themselves.
+      const at = S.state.appointments.reduce(function (m, a) { const c = a.payment && a.payment.tjsPay && a.payment.tjsPay.checkedAt; return c && c > m ? c : m; }, '');
+      return at ? '<span class="small">Last checked ' + esc(L.formatDate(at.slice(0, 10), { day: 'numeric', month: 'short' })) + ' ' + esc(new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })) + ' by the front desk.</span>'
+        : '<span class="muted small">Not checked yet.</span>';
+    }
     const when = new Date(payLast.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return payLast.ok ? '<span class="small">Last checked ' + esc(when) + (payLast.practice ? ' · ' + esc(payLast.practice) : '') + '.</span>' + (payLast.warnings || []).map(function (w) { return '<div class="small bad">' + esc(w) + '</div>'; }).join('')
       : '<span class="small bad">' + esc(payLast.error) + ' (' + esc(when) + ')</span>';
@@ -5206,6 +5233,17 @@
     html += '<section class="card"><h2>Income by department, ' + year + '</h2><ul class="bars">' + rep.map(function (r) {
       return '<li><span class="bars-label">' + esc(r.dept.name) + '</span><span class="bar"><span style="width:' + Math.round(r.total.income / maxInc * 100) + '%"></span></span><span class="bars-value">' + esc(money(r.total.income)) + '</span></li>';
     }).join('') + '</ul></section>';
+    // Where patients first came, by the year they were registered (the letters of their case code).
+    const firsts = {};
+    S.state.patients.forEach(function (p) {
+      if (p.status === 'requested' || String(p.registeredAt || p.referredAt || '').slice(0, 4) !== String(year)) return;
+      const f = L.firstDeptOf(S.state, p); if (f) firsts[f] = (firsts[f] || 0) + 1;
+    });
+    const maxF = Math.max.apply(null, Object.keys(firsts).map(function (k) { return firsts[k]; }).concat([1]));
+    html += '<section class="card"><h2>Where new patients came first, ' + year + '</h2><p class="small muted">The department each patient came to first. It is also the letters of their case code, which stay the same when they are referred on.</p><ul class="bars">' +
+      S.departments().filter(function (d) { return firsts[d.id]; }).sort(function (a, b) { return firsts[b.id] - firsts[a.id]; }).map(function (d) {
+        return '<li><span class="bars-label"><a href="#/patients?first=' + d.id + '">' + esc(d.name) + '</a></span><span class="bar"><span style="width:' + Math.round(firsts[d.id] / maxF * 100) + '%"></span></span><span class="bars-value">' + firsts[d.id] + '</span></li>';
+      }).join('') + '</ul></section>';
     html += payReportCard();
     // Register status: each department's monthly register
     html += '<section class="card"><h2>Department monthly registers, ' + year + '</h2><div class="table-wrap"><table class="tbl reg-grid"><thead><tr><th>Department</th>' + MONTHS.map(function (m) { return '<th>' + m + '</th>'; }).join('') + '</tr></thead><tbody>' +
@@ -5324,6 +5362,7 @@
     else if (section === 'materials') html = viewMaterials(r.params);
     else if (section === 'reports') html = viewReports(r.params);
     else html = viewSchedule(r.params);
+    if (isDirector()) html = withoutDeskWork(html);
     view.innerHTML = html;
     const cf = document.getElementById('consent-form');
     if (cf) consentFormState(cf);
@@ -5350,6 +5389,7 @@
     const el = ev.target.closest('[data-action]');
     if (!el) return;
     const act = el.dataset.action;
+    if (isDirector() && DESK_WORK.indexOf(act) >= 0) { toast('The front desk does this. As director you oversee it.'); return; }
     const id = el.dataset.id;
     switch (act) {
       case 'new-appt': apptForm(null, { date: el.dataset.date || L.todayISO(), time: el.dataset.time || '09:00', patientId: el.dataset.patient || '' }); break;
@@ -5427,7 +5467,7 @@
     if (t.dataset.nav && t.value) go('#/' + t.dataset.nav + '?date=' + t.value);
     if (t.closest('#patient-filters')) {
       const f = t.closest('#patient-filters');
-      go('#/patients?age=' + encodeURIComponent(f.querySelector('[name=age]').value) + '&condition=' + encodeURIComponent(f.querySelector('[name=condition]').value));
+      go('#/patients?age=' + encodeURIComponent(f.querySelector('[name=age]').value) + '&condition=' + encodeURIComponent(f.querySelector('[name=condition]').value) + '&first=' + encodeURIComponent(f.querySelector('[name=first]').value));
     }
     if (t.closest('#goal-filters')) {
       const f = t.closest('#goal-filters');
