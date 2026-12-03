@@ -218,6 +218,46 @@ People find the clinic through Instagram, WhatsApp, the website, LinkedIn, Googl
 - **Where it lands:** a new **Online requests** list on the front desk's *Today* page, showing the source, the concern and how long ago it came in. The front desk calls back, registers the patient with what the form already holds (nothing typed twice), records consent and sends them to a department. Their answers become the first entry in the patient's record ("Before first visit"), so the first clinician reads them before meeting the patient.
 - The director's **Reports** gain *New patients by source* (for example Instagram 12, WhatsApp 30, doctors 18, website 9 this month), so you can see which channels bring people in.
 
+### 8a-2. The history is taken before the visit, so the first session starts with the detail
+
+**The main purpose:** clinicians and doctors should not spend the first visit on introductory history. The family answers those questions at home, and the clinician walks in already knowing the basics, ready to ask the specific questions.
+
+**A pre-visit history questionnaire,** after the short registration form:
+
+- **It follows their answers.** Everyone gets the core questions: main concern, since when, getting better or worse, earlier treatment, medicines, family history. Then only the parts that apply:
+  - a **child:** pregnancy and birth (term, NICU, jaundice), milestones (sitting, walking, first words), school
+  - **hearing:** which ear, sudden or gradual, ringing, ear discharge, noise exposure, earlier hearing aids
+  - **giddiness:** spinning or light-headed, how long each spell lasts, what brings it on, nausea, hearing changes during a spell
+  - **speech and language:** languages at home, what the child understands and says, stammering
+  - **behaviour, movement, feeding and sleep:** the questions each department asks today
+
+  Each department writes its own question set: the same questions it asks at a first visit now.
+- **Short and forgiving:** about 10 minutes, saved as they go, so they can stop and finish later. Every question can be skipped ("don't know" is a fine answer). It's available in English, Tamil, Hindi, Malayalam and Kannada. Families who can't do it at home can fill it in on a tablet in the waiting room, or the front desk can go through it with them on the phone.
+
+**Speak instead of type:** every question has a **🎤 Record** button, and there is also a **"Just tell us in your own words"** option: one recording for families who would rather talk than tap through questions.
+
+- **The recording is always kept.** The clinician can play it, because tone, hesitation and a child's voice in the background are worth hearing.
+- It is **transcribed**, and the transcript fills in the answers. Everything filled this way is marked *From voice note: check*, with a play button next to it. Nothing is treated as confirmed until a clinician has looked at it.
+- **Mixed languages** are normal ("He's not talking properly, *bilkul bolta nahi*"). The transcription service must handle Indian languages and code-mixing, not just English.
+
+**How to transcribe (to decide):**
+
+| Option | Privacy | Indian languages | Cost |
+|---|---|---|---|
+| Built-in browser speech recognition | Poor: audio goes to Google or Apple with no agreement with the clinic | Fair | Free |
+| Open-source model run on the clinic's own server (e.g. Whisper, or AI4Bharat's Indian-language models) | Best: audio never leaves the clinic's server | Good (AI4Bharat is built for Indian languages) | Server with enough power; no per-minute fee |
+| A cloud speech service with a data processing agreement and Indian data storage (Google, Microsoft, AWS, or an Indian provider) | Good, if the agreement is signed and storage is in India | Good | Pay per minute |
+
+**Recommendation:** start with a cloud service that stores data in India and signs a data processing agreement, because it is quickest to get working. Keep the design so it can move to a self-hosted model later. Never use the built-in browser recognition for patient health information. Voice is health data under DPDP and GDPR, so the consent form must say recordings are transcribed, and by whom.
+
+**Optional, later: a short summary.** An AI step could turn a long voice note into a few lines ("4-year-old boy, no sentences, responds to loud sounds only, NICU 5 days, no earlier hearing test") and a list of **questions still to ask**. It would be shown as a draft for the clinician to check, never written into the record by itself.
+
+**What the clinician sees before the first visit:** a **Pre-visit history** card on the patient page.
+- The answers, grouped as in a case history, each marked with where it came from (form, voice note or front desk).
+- **Gaps** highlighted (for example "birth history not answered").
+- **Suggested questions to ask** (for example "spells last minutes or hours?", "any hearing change during spells?").
+- Their own first-visit assessment form opens **already filled** with these answers. They confirm or correct them, and spend the time on the detail.
+
 ### 8b. Symptom diary: the patient adds things as they happen
 
 After registering, the patient or family gets their own login: a link plus a one-time code to their phone, the patient portal already planned in [BACKEND-PLAN.md](BACKEND-PLAN.md). It has a **My diary** tab where they add an entry whenever something happens:
@@ -267,3 +307,5 @@ After registering, the patient or family gets their own login: a link plus a one
 5. For the sign-in background: the drawn floor plan, or a photo of your building?
 6. Should the diary stay open after discharge, or close when the patient leaves every department?
 7. Who looks at diary entries between visits: the clinician, the front desk, or nobody until the next session?
+8. Could each department write down the questions it asks at a first visit today? Those become its pre-visit question set.
+9. For transcription: a cloud service with Indian data storage first, or straight to a model on your own server?
