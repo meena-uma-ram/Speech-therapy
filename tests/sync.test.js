@@ -7,7 +7,7 @@ function clinic() {
   return {
     settings: { dayStart: '08:00', nextCaseNo: 3, hideNames: false, currentUserId: 'u_sup' },
     users: [
-      { id: 'u_sup', name: 'Priya', role: 'supervisor', pwHash: 'h1', pwSalt: 's1' },
+      { id: 'u_sup', name: 'Priya', role: 'supervisor', alsoAdmin: true, pwHash: 'h1', pwSalt: 's1' },
       { id: 'u_ther', name: 'Sam', role: 'therapist', pwHash: 'h2', pwSalt: 's2' },
       { id: 'u_stu', name: 'Asha', role: 'student', pwHash: 'h3', pwSalt: 's3' }
     ],

@@ -8,24 +8,37 @@
 /*
  * Who may do what when TJS Pay is used from inside TJS (the "as" TJS sends for the signed-in person):
  *   billing          the billing office's work (patients, invoices, payments, check-in, insurance, reminders)
- *   finance          the finance work (budgets, department money requests, payouts, outside providers, expenses)
- *   billing+finance  both (a front desk that also does finance)
- *   finance+view     finance, and sees billing without changing it (a director who does finance)
- *   oversee          sees everything, changes nothing (a director who oversees)
+ *   finance          the finance work (budgets, department money requests, payouts, outside providers, expenses);
+ *                    budgets it sets and requests it pays wait for the director's approval first
+ *   approve          the director: sees everything, approves or declines budgets and money requests, changes nothing else
+ *   finance+approve  a director who also runs administration: finance and approval
+ *   billing+finance  both (a front desk that also does finance; older TJS)
+ *   finance+view     finance, and sees billing without changing it (older TJS)
+ *   oversee          sees everything, changes nothing (older TJS)
  *   dep_…            one department: its budget, its spending and its money requests
- * '' (TJS Pay on its own, with its passcode) may do everything.
+ * '' (TJS Pay on its own, with its passcode) may do everything, and approving a request pays it.
  */
 const BILLING = ['settings', 'patients', 'sessions', 'invoices', 'insurance', 'appointments', 'reminders', 'claims', 'plans'];
 const FINANCE = ['money', 'departments', 'requests', 'payouts', 'expenses', 'partners'];
 const READ = ['state', 'money', 'departments'];
+/** Who may approve budgets and money requests: the director (or TJS Pay on its own). */
+export const canApprove = (as) => !as || as === 'approve' || as === 'finance+approve';
 export function canDo(as, route, b = {}, D = {}) {
   if (!as) return '';
   const head = String(route).split('/')[0], sub = String(route).split('/').slice(1);
   const billing = as === 'billing' || as === 'billing+finance';
-  const finance = as === 'finance' || as === 'billing+finance' || as === 'finance+view';
-  const sees = billing || finance || as === 'oversee';
-  const viewOnly = () => as === 'oversee' ? 'You oversee billing and finance: the front desk does this.' : 'The billing office does this; you see it.';
+  const finance = as === 'finance' || as === 'billing+finance' || as === 'finance+view' || as === 'finance+approve';
+  const sees = billing || finance || as === 'oversee' || as === 'approve';
+  const viewOnly = () => as === 'approve' ? 'As director you approve budgets and money requests; the front desk and the Administrator do the rest.' : as === 'oversee' ? 'You oversee billing and finance: the front desk does this.' : 'The billing office does this; you see it.';
   if (head === 'state') return '';
+  // Approving: the director decides budgets and money requests; finance pays what was approved.
+  const decides = (head === 'requests' && ['approve', 'reject'].includes(sub[1])) || (head === 'departments' && ['approve', 'decline'].includes(sub[0]));
+  if (decides) {
+    if (!canApprove(as)) return D.tjs || head === 'departments' ? 'The director approves this.' : finance ? '' : 'Not yours to do.';
+    if (head === 'requests' && sub[1] === 'approve' && b.and_pay && !finance) return 'The Administrator pays approved requests.';
+    return '';
+  }
+  if (head === 'requests' && sub[1] === 'pay') return finance ? '' : sees ? 'The Administrator pays approved requests.' : 'Not yours to do.';
   if (head === 'seed') return 'Not available from TJS.';
   if (/^dep_/.test(as)) {
     if (head === 'departments' && !sub.length) return '';
@@ -442,7 +455,7 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
   // ---------- what the screen sends ----------
   const state = (D, mode) => ({ mode, today: today(), ...D, mock_paypal: undefined, plans: undefined, ai_usage: undefined, ai: !!ai, clinic, ai_today: { calls: D.ai_usage && D.ai_usage.day === new Date().toISOString().slice(0, 10) ? D.ai_usage.requests : 0, limit: aiLimit || null }, blockPrices: Object.fromEntries(D.patients.map((p) => [p.id, blockPrice(D, p)])) });
 
-  async function handle(D, path, b = {}, mode) {
+  async function handle(D, path, b = {}, mode, as = '') {
     const p = path.split('/');
     switch (p[0]) {
       case 'state': return state(D, mode);
@@ -536,15 +549,27 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
       }
       case 'departments': {
         if (p[1] === 'settings') {
-          (Array.isArray(b.departments) ? b.departments : []).forEach((x) => { const d = dept(D, x.id); if (!d) return; if (D.tjs) { x = { ...x, name: undefined, code: undefined }; } if (x.name && String(x.name).trim()) d.name = String(x.name).trim().slice(0, 60); if (x.code && /^[A-Za-z0-9-]{2,12}$/.test(String(x.code).trim()) && !D.departments.some((o) => o !== d && o.code === String(x.code).trim().toUpperCase())) d.code = String(x.code).trim().toUpperCase(); const bp = x.budget === '' || x.budget == null ? null : toPence(x.budget); if (bp != null) d.budget_pence = bp; if (x.payout_email !== undefined) d.payout_email = String(x.payout_email).trim().slice(0, 120); });
-          log(D, 'info', 'Department budgets and PayPal emails saved.');
-        }
+          (Array.isArray(b.departments) ? b.departments : []).forEach((x) => { const d = dept(D, x.id); if (!d) return; if (D.tjs) { x = { ...x, name: undefined, code: undefined }; } if (x.name && String(x.name).trim()) d.name = String(x.name).trim().slice(0, 60); if (x.code && /^[A-Za-z0-9-]{2,12}$/.test(String(x.code).trim()) && !D.departments.some((o) => o !== d && o.code === String(x.code).trim().toUpperCase())) d.code = String(x.code).trim().toUpperCase(); const bp = x.budget === '' || x.budget == null ? null : toPence(x.budget); if (bp != null) { if (D.tjs && !canApprove(as)) { if (bp !== (d.budget_pence || 0)) d.budget_proposed_pence = bp; else delete d.budget_proposed_pence; } else { d.budget_pence = bp; delete d.budget_proposed_pence; } } if (x.payout_email !== undefined) d.payout_email = String(x.payout_email).trim().slice(0, 120); });
+          const asked = (D.departments || []).filter((d) => d.budget_proposed_pence != null).length;
+          log(D, 'info', asked && D.tjs && !canApprove(as) ? `Department budgets saved; ${asked} new budget${asked === 1 ? '' : 's'} sent to the director for approval.` : 'Department budgets and PayPal emails saved.');
+        } else if (p[1] === 'approve' || p[1] === 'decline') {
+          const ids = Array.isArray(b.ids) ? b.ids : null;
+          const these = (D.departments || []).filter((d) => d.budget_proposed_pence != null && (!ids || ids.includes(d.id)));
+          if (!these.length) throw new Error('No budgets are waiting for approval.');
+          these.forEach((d) => {
+            if (p[1] === 'approve') { log(D, 'info', `Budget for ${d.code} approved: ${gbp(d.budget_proposed_pence)} (was ${gbp(d.budget_pence || 0)}).`); d.budget_pence = d.budget_proposed_pence; }
+            else log(D, 'info', `Budget for ${d.code} of ${gbp(d.budget_proposed_pence)} not approved${b.reason ? `: ${String(b.reason).slice(0, 200)}` : ''}. It stays ${gbp(d.budget_pence || 0)}.`);
+            delete d.budget_proposed_pence;
+          });
+        } else if (p[1]) throw new Error('Not found');
         return budgets(D);
       }
       case 'spend': logSpend(D, b); return { ...state(D, mode), budgets: budgets(D) };
       case 'requests': {
         if (!p[1]) askMoney(D, b);
-        else if (p[2] === 'approve') await payRequest(D, p[1], !!b.over_budget);
+        else if (p[2] === 'approve' && !D.tjs) await payRequest(D, p[1], !!b.over_budget);
+        else if (p[2] === 'approve') { approveRequest(D, p[1], !!b.over_budget); if (b.and_pay) await payRequest(D, p[1]); }
+        else if (p[2] === 'pay') { if (!D.tjs) throw new Error('Not found'); await payRequest(D, p[1]); }
         else if (p[2] === 'reject') rejectRequest(D, p[1], b.reason);
         else throw new Error('Not found');
         return { ...state(D, mode), budgets: budgets(D) };
@@ -835,16 +860,16 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
       const spent = D.spend.filter((x) => x.dept_id === d.id && inFy(fy, x.date)).reduce((t, x) => t + x.pence, 0);
       const rq = D.requests.filter((r) => r.dept_id === d.id);
       const paid = rq.filter((r) => USED.includes(r.status) && inFy(fy, r.decided_at)).reduce((t, r) => t + r.pence, 0);
-      const waiting = rq.filter((r) => r.status === 'pending');
-      return { id: d.id, code: d.code, name: d.name, payout_email: d.payout_email || '', budget: d.budget_pence || 0, spent, paid, used: spent + paid, left: (d.budget_pence || 0) - spent - paid, waiting: waiting.length, waiting_pence: waiting.reduce((t, r) => t + r.pence, 0), income: 0 };
+      const waiting = rq.filter((r) => r.status === 'pending'), toPay = rq.filter((r) => r.status === 'approved');
+      return { id: d.id, code: d.code, name: d.name, payout_email: d.payout_email || '', budget: d.budget_pence || 0, spent, paid, used: spent + paid, left: (d.budget_pence || 0) - spent - paid, waiting: waiting.length, waiting_pence: waiting.reduce((t, r) => t + r.pence, 0), to_pay: toPay.length, proposed: d.budget_proposed_pence == null ? null : d.budget_proposed_pence, income: 0 };
     });
     const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
     D.payments.filter((x) => inFy(fy, x.date)).forEach((x) => deptSplit(D, x).forEach((y) => { if (byId[y.dept_id]) byId[y.dept_id].income += y.pence; }));
     const sum = (k) => rows.reduce((t, r) => t + r[k], 0);
-    const view = (r) => ({ ...r, code: dept(D, r.dept_id).code, dept_name: dept(D, r.dept_id).name, left_after: byId[r.dept_id].left - (r.status === 'pending' || r.status === 'failed' ? r.pence : 0) });
+    const view = (r) => ({ ...r, code: dept(D, r.dept_id).code, dept_name: dept(D, r.dept_id).name, left_after: byId[r.dept_id].left - (['pending', 'approved', 'failed'].includes(r.status) ? r.pence : 0) });
     return {
-      fy: fy.label, departments: rows, totals: { budget: sum('budget'), used: sum('used'), left: sum('left'), waiting: sum('waiting'), waiting_pence: sum('waiting_pence'), income: sum('income') },
-      requests: D.requests.slice().sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.created_at.localeCompare(a.created_at)).slice(0, 60).map(view),
+      fy: fy.label, departments: rows, totals: { budget: sum('budget'), used: sum('used'), left: sum('left'), waiting: sum('waiting'), waiting_pence: sum('waiting_pence'), to_pay: sum('to_pay'), proposed: rows.filter((r) => r.proposed != null).length, income: sum('income') },
+      requests: D.requests.slice().sort((a, b) => (['pending', 'approved'].includes(a.status) ? 0 : 1) - (['pending', 'approved'].includes(b.status) ? 0 : 1) || b.created_at.localeCompare(a.created_at)).slice(0, 60).map(view),
       partners: partnerSummary(D),
       spend: D.spend.filter((x) => inFy(fy, x.date)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 80).map((x) => ({ ...x, code: dept(D, x.dept_id).code })),
     };
@@ -872,10 +897,11 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
   }
   function checkRequest(D, r, allowOver) {
     if (!r) return { error: 'No money request with that id.' };
-    if (!['pending', 'failed'].includes(r.status)) return { error: 'This request has already been handled.' };
+    if (D.tjs && r.status === 'pending') return { error: 'The director has not approved this request yet.' };
+    if (!['pending', 'approved', 'failed'].includes(r.status)) return { error: 'This request has already been handled.' };
     const row = budgets(D).departments.find((x) => x.id === r.dept_id);
     const over = r.pence - row.left;
-    if (over > 0 && !allowOver) return { error: `${row.code} would go ${gbp(over)} over its budget (${gbp(row.left)} left). The finance department must decide this one on screen.`, over };
+    if (over > 0 && !allowOver && !r.over_ok && !(D.tjs && r.status === 'approved')) return { error: `${row.code} would go ${gbp(over)} over its budget (${gbp(row.left)} left). The finance department must decide this one on screen.`, over };
     return { summary: `Pay ${gbp(r.pence)} to ${r.payee_name} for ${row.code}: ${r.purpose} (${gbp(row.left - r.pence)} of the budget left after)`, over: Math.max(0, over) };
   }
   async function payRequest(D, id, allowOver) {
@@ -888,9 +914,22 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     log(D, 'payout', `Approved and sent with PayPal Payouts: ${gbp(r.pence)} to ${r.payee_name} for ${d.code} (${r.purpose}).${c.over ? ` ${gbp(c.over)} over budget.` : ''}`);
     return r;
   }
+  /** Inside TJS the director approves; the Administrator then pays. Over budget needs the director to say so. */
+  function approveRequest(D, id, allowOver) {
+    const r = req(D, id);
+    if (!r || r.status !== 'pending') throw new Error('This request has already been handled.');
+    const row = budgets(D).departments.find((x) => x.id === r.dept_id);
+    // Requests already approved but not yet paid count too.
+    const left = row.left - D.requests.filter((x) => x.dept_id === r.dept_id && x.status === 'approved').reduce((t, x) => t + x.pence, 0);
+    const over = r.pence - left;
+    if (over > 0 && !allowOver) throw new Error(`${row.code} would go ${gbp(over)} over its budget (${gbp(left)} left). Approve it over budget on screen, or decline it.`);
+    Object.assign(r, { status: 'approved', approved_at: now(), over_ok: over > 0 || undefined, reason: over > 0 ? `Approved ${gbp(over)} over budget.` : null });
+    log(D, 'request', `Director approved ${gbp(r.pence)} to ${r.payee_name} for ${row.code} (${r.purpose}).${over > 0 ? ` ${gbp(over)} over budget.` : ''} Finance pays it.`);
+    return r;
+  }
   function rejectRequest(D, id, reason) {
     const r = req(D, id);
-    if (!r || !['pending', 'failed'].includes(r.status)) throw new Error('This request has already been handled.');
+    if (!r || !['pending', 'approved', 'failed'].includes(r.status)) throw new Error('This request has already been handled.');
     Object.assign(r, { status: 'rejected', decided_at: now(), reason: String(reason || '').trim().slice(0, 200) || 'No reason given.' });
     log(D, 'info', `Request from ${dept(D, r.dept_id).code} for ${gbp(r.pence)} not approved: ${r.reason}`);
   }
@@ -964,7 +1003,7 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     { name: 'list_reported_payments', description: 'Payments families or the therapist reported outside PayPal (bank transfer, cash, cheque) that are waiting for the therapist to confirm they arrived.', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, strict: true },
     { name: 'month_summary', description: 'Money for one month: paid in, estimated PayPal fees, expenses, profit, sessions and hours, split by payer and payment method.', input_schema: { type: 'object', properties: { month: { type: 'string', description: 'YYYY-MM' } }, required: ['month'], additionalProperties: false }, strict: true },
     { name: 'department_budgets', description: 'This financial year (April to March) by department code: budget allocated, spending logged, money requests paid, used, left, and requests waiting. Also every money request with its id, purpose, payee, amount, status, and the budget left after it. Income per department is for reporting only.', input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, strict: true },
-    { name: 'propose_action', description: 'Add one action to the plan for the user to approve. Nothing happens until they approve it. reminder: id is an invoice id; sends the next reminder through PayPal. invoice: id is a patient id; invoices their waiting sessions and sends it through PayPal. send_draft: id is a draft invoice id. confirm_payment: id is a reported payment id. pay_request: id is a money request id; approves it and sends the money with PayPal Payouts. Requests that would take a department over budget are refused here and must be decided by the finance department on screen. Each action is checked; an error explains why it was not added.', input_schema: { type: 'object', properties: { type: { type: 'string', enum: [] }, id: { type: 'string' }, reason: { type: 'string', description: 'One short sentence the therapist will see.' } }, required: ['type', 'id', 'reason'], additionalProperties: false }, strict: true },
+    { name: 'propose_action', description: 'Add one action to the plan for the user to approve. Nothing happens until they approve it. reminder: id is an invoice id; sends the next reminder through PayPal. invoice: id is a patient id; invoices their waiting sessions and sends it through PayPal. send_draft: id is a draft invoice id. confirm_payment: id is a reported payment id. pay_request: id is a money request id; pays it (inside TJS only once the director has approved it) and sends the money with PayPal Payouts. Requests that would take a department over budget are refused here and must be decided by the finance department on screen. Each action is checked; an error explains why it was not added.', input_schema: { type: 'object', properties: { type: { type: 'string', enum: [] }, id: { type: 'string' }, reason: { type: 'string', description: 'One short sentence the therapist will see.' } }, required: ['type', 'id', 'reason'], additionalProperties: false }, strict: true },
   ];
   const STEP = { department_budgets: 'Looked at department budgets and requests', list_unpaid_invoices: 'Looked at unpaid invoices', check_paypal: 'Checked payment status with PayPal', list_patients: 'Looked at patients and sessions to invoice', list_reported_payments: 'Looked at payments families reported', month_summary: 'Added up the month' };
 
@@ -1010,14 +1049,14 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     const all = !/remind|chase|owe|late|overdue|unpaid|invoice|bill|paid|confirm/.test(t);
     if (plan.team === 'finance') {
       const B = await runTool(D, plan, 'department_budgets', {});
-      const waiting = B.requests.filter((r) => r.status === 'pending');
+      const waiting = B.requests.filter((r) => r.status === (D.tjs ? 'approved' : 'pending'));
       for (const r of waiting) await propose('pay_request', r.request_id, `Fits ${r.department}’s budget.`);
       const over = waiting.length - plan.actions.length;
       let month = '';
       if (/month|profit|income|money in/.test(t)) { const f = await runTool(D, plan, 'month_summary', { month: today().slice(0, 7) }); month = ` ${f.month}: ${f.paid_in} paid in, ${f.profit} profit after fees and expenses.`; }
       const near = budgets(D).departments.filter((r) => r.left < 0.15 * r.budget).map((r) => `${r.code} (${gbp(r.left)} left of ${gbp(r.budget)})`);
       if (/close|near|left|budget/.test(t) && !/request/.test(t)) return `${B.financial_year}: ${near.length ? `close to their budget: ${near.join(', ')}.` : 'no department is close to its budget.'}${month}`;
-      return `${B.financial_year}: ${waiting.length ? `${waiting.length} money request${waiting.length === 1 ? ' is' : 's are'} waiting.` : 'No money requests are waiting.'}${plan.actions.length ? ` I’ve proposed paying ${plan.actions.length} that fit${plan.actions.length === 1 ? 's' : ''} the budget.` : ''}${over > 0 ? ` ${over} would go over budget, so decide ${over === 1 ? 'it' : 'them'} yourself under Money requests.` : ''}${plan.actions.length ? ' Nothing is sent until you approve.' : ''}${month}`;
+      return `${B.financial_year}: ${waiting.length ? `${waiting.length} ${D.tjs ? 'approved ' : ''}money request${waiting.length === 1 ? ' is' : 's are'} waiting${D.tjs ? ' to be paid' : ''}.` : `No ${D.tjs ? 'approved ' : ''}money requests are waiting.`}${plan.actions.length ? ` I’ve proposed paying ${plan.actions.length} that fit${plan.actions.length === 1 ? 's' : ''} the budget.` : ''}${over > 0 ? ` ${over} would go over budget, so decide ${over === 1 ? 'it' : 'them'} yourself under Money requests.` : ''}${plan.actions.length ? ' Nothing is sent until you approve.' : ''}${month}`;
     }
     const lines = [];
     if (all || /remind|chase|owe|late|overdue|unpaid|paid/.test(t)) {
@@ -1048,10 +1087,10 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
     if (ai && ai.assistant && !instant) {
       const s = D.settings;
       const who = team === 'finance'
-        ? `You are the finance assistant inside TJS Pay for ${s.practice}, ${where(s)}. You work for the finance department, which allocates each department a budget for the financial year (April to March) and approves departments' money requests; approved requests are paid with PayPal Payouts, to the department's PayPal account or a supplier's. You do not invoice patients or chase payments: that is the billing office's job.`
+        ? `You are the finance assistant inside TJS Pay for ${s.practice}, ${where(s)}. You work for the finance department, which allocates each department a budget for the financial year (April to March) and ${D.tjs ? 'pays the money requests the director has approved' : 'approves departments\' money requests'}; approved requests are paid with PayPal Payouts, to the department's PayPal account or a supplier's. You do not invoice patients or chase payments: that is the billing office's job.`
         : `You are the billing assistant inside TJS Pay for ${s.practice}, ${where(s)}. You work for the billing office, which invoices patients and funders through PayPal, applies incoming payments to the right invoices, and follows up what is owed. Budgets and department spending belong to the finance department, not you.`;
       const how = team === 'finance'
-        ? `- Propose pay_request only for requests that fit the department's budget; name any that would go over and leave them to the finance team to decide on screen.
+        ? `${D.tjs ? '- Propose pay_request only for requests the director has approved (status approved, or failed to retry). Pending ones wait for the director; say so.' : '- Propose pay_request only for requests that fit the department\'s budget; name any that would go over and leave them to the finance team to decide on screen.'}
 - You may look at unpaid invoices and monthly income to answer questions, but you cannot act on them.`
         : `- Only propose reminders for invoices that are still unpaid after the PayPal check.
 - If someone says they paid another way, don't propose a reminder for that invoice; mention it instead.

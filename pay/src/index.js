@@ -195,7 +195,7 @@ async function handleApi(req, env, url) {
   const out = forRole(as, await withPractice(env, (P, D) => {
     const why = canDo(as, route, b, D);
     if (why) throw new Error(why);
-    return P.handle(D, route, b, modeOf(env));
+    return P.handle(D, route, b, modeOf(env), as);
   }, url.origin));
   if (out && out.checkin_url) { const q = qrcode(0, 'M'); q.addData(out.checkin_url); q.make(); out.qr_svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
   return json(out);

@@ -102,11 +102,20 @@ test('each person gets only what their role may see; changes reach colleagues', 
 test('passwords: set at first sign-in, reset by a supervisor, never readable', async () => {
   const s = await start();
   try {
-    const sup = client(s.base), sam = client(s.base);
-    await sup('POST', 'api/login', { login: 'priya@clinic.example', password: 'demo1234' });
-    const ops = [{ c: 'users', id: 'u_x', v: { id: 'u_x', name: 'Ravi', email: 'ravi@clinic.example', role: 'therapist' } }];
-    assert.strictEqual((await sup('POST', 'api/changes', { ops })).body.applied, 1);
+    const sup = client(s.base), sam = client(s.base), dir = client(s.base);
+    // The Administrator adds the account; it signs in once the director approves it.
+    await sup('POST', 'api/login', { login: 'geeta@clinic.example', password: 'demo1234' });
+    await dir('POST', 'api/login', { login: 'priya@clinic.example', password: 'demo1234' });
+    const ravi = { id: 'u_x', name: 'Ravi', email: 'ravi@clinic.example', role: 'therapist' };
+    assert.strictEqual((await sup('POST', 'api/changes', { ops: [{ c: 'users', id: 'u_x', v: ravi }] })).body.applied, 0, 'a new account waits for the director');
+    assert.strictEqual((await sup('POST', 'api/changes', { ops: [{ c: 'users', id: 'u_x', v: Object.assign({ pending: true }, ravi) }] })).body.applied, 1);
     assert.strictEqual((await sup('POST', 'api/password', { userId: 'u_x', password: 'temp-pass-1', mustChange: true })).status, 200);
+    assert.strictEqual((await sam('POST', 'api/login', { login: 'ravi@clinic.example', password: 'temp-pass-1' })).status, 403, 'not until approved');
+    assert.strictEqual((await dir('POST', 'api/password', { userId: 'u_x', password: 'other-pass-1' })).status, 403, 'the director changes nothing');
+    const waiting = (await dir('GET', 'api/state')).body.state.users.find((u) => u.id === 'u_x');
+    assert.strictEqual(waiting.pending, true);
+    delete waiting.pending;
+    assert.strictEqual((await dir('POST', 'api/changes', { ops: [{ c: 'users', id: 'u_x', v: waiting }] })).body.applied, 1, 'the director approves');
     const login = await sam('POST', 'api/login', { login: 'ravi@clinic.example', password: 'temp-pass-1' });
     assert.strictEqual(login.body.user.mustChange, true);
     assert.strictEqual((await sam('POST', 'api/changes', { ops: [] })).status, 403);
@@ -128,12 +137,19 @@ test('with a passphrase the data files on disk are encrypted, and erasure remove
     const raw = fs.readFileSync(path.join(s.dir, 'clinic-data.json'), 'utf8');
     assert.match(raw, /"enc":true/);
     assert.ok(!raw.includes('Priya'));
-    const sup = client(s.base);
+    const sup = client(s.base), adm = client(s.base);
     await sup('POST', 'api/login', { login: 'priya@clinic.example', password: 'demo1234' });
+    await adm('POST', 'api/login', { login: 'geeta@clinic.example', password: 'demo1234' });
     const st = (await sup('GET', 'api/state')).body.state;
     const pid = st.patients[0].id;
     await sup('PUT', 'api/keys', { keys: { [pid]: 'a2V5', other: 'b3RoZXI=' } });
-    assert.strictEqual((await sup('POST', 'api/changes', { ops: [{ c: 'patients', id: pid, del: true }] })).body.applied, 1);
+    // The Administrator asks, the director approves, and the approval lets the erasure through.
+    assert.strictEqual((await sup('POST', 'api/changes', { ops: [{ c: 'patients', id: pid, del: true }] })).body.applied, 0);
+    const ask = { id: 'apv_t', kind: 'erasure', refId: pid, summary: 'x', requestedBy: 'u_mgr', requestedAt: new Date().toISOString(), status: 'pending' };
+    assert.strictEqual((await adm('POST', 'api/changes', { ops: [{ c: 'approvals', id: ask.id, v: ask }] })).body.applied, 1);
+    assert.strictEqual((await adm('GET', 'api/state')).body.state.patients.find((p) => p.id === pid).diagnosis, undefined, 'the Administrator sees no clinical detail');
+    const yes = Object.assign({}, ask, { status: 'approved', decidedBy: 'u_sup', decidedAt: new Date().toISOString(), note: '' });
+    assert.strictEqual((await sup('POST', 'api/changes', { ops: [{ c: 'approvals', id: ask.id, v: yes }, { c: 'patients', id: pid, del: true }] })).body.applied, 2);
     const keys = (await sup('GET', 'api/state')).body.keys;
     assert.deepStrictEqual(Object.keys(keys), ['other']);
     assert.match(fs.readFileSync(path.join(s.dir, 'patient-keys.json'), 'utf8'), /"enc":true/);
@@ -145,7 +161,7 @@ test('a real clinic server: no sign-in without a password, no patients until the
   delete process.env.THERAPY_DATA_PASSPHRASE;
   const { hashPassword } = require('../server/server.js');
   const server = createServer({ data: dir, demo: false });
-  server.state().state.users.push(Object.assign({ id: 'u_a', name: 'Meenakshi', email: 'm@clinic.in', role: 'supervisor' }, hashPassword('a-good-password')),
+  server.state().state.users.push(Object.assign({ id: 'u_a', name: 'Meenakshi', email: 'm@clinic.in', role: 'supervisor', alsoAdmin: true }, hashPassword('a-good-password')),
     { id: 'u_b', name: 'No Password', email: 'np@clinic.in', role: 'therapist' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const c = client('http://127.0.0.1:' + server.address().port + '/');
@@ -153,7 +169,7 @@ test('a real clinic server: no sign-in without a password, no patients until the
     assert.strictEqual((await c('POST', 'api/login', { login: 'np@clinic.in', password: '' })).status, 401);
     assert.strictEqual((await c('GET', 'api/info')).body.demo, false);
     assert.strictEqual((await c('POST', 'api/login', { login: 'm@clinic.in', password: 'a-good-password' })).status, 200);
-    const r = await c('POST', 'api/changes', { ops: [{ c: 'patients', id: 'p1', v: { id: 'p1', name: 'Real Person', status: 'waiting' } }, { c: 'materials', id: 'm1', v: { id: 'm1', name: 'Mirror' } }] });
+    const r = await c('POST', 'api/changes', { ops: [{ c: 'patients', id: 'p1', v: { id: 'p1', name: 'Real Person', status: 'waiting' } }, { c: 'branches', id: 'b1', v: { id: 'b1', name: 'Main' } }] });
     assert.strictEqual(r.body.applied, 1);
     assert.match(r.body.rejected[0].reason, /THERAPY_DATA_PASSPHRASE/);
   } finally { server.closeAllConnections(); await new Promise((r) => server.close(r)); }
@@ -162,8 +178,9 @@ test('a real clinic server: no sign-in without a password, no patients until the
 test('files on the clinic server: encrypted on disk, need-to-know, removed when deleted or erased', async () => {
   const s = await start({ passphrase: 'file passphrase 123' });
   try {
+    // The speech therapy head files reports; the director only reads them.
     const sup = client(s.base), stu = client(s.base);
-    await sup('POST', 'api/login', { login: 'priya@clinic.example', password: 'demo1234' });
+    await sup('POST', 'api/login', { login: 'anita@clinic.example', password: 'demo1234' });
     const demo = (await sup('GET', 'api/info')).body.demoAccounts;
     await stu('POST', 'api/login', { login: demo.find((u) => u.login === 'aisha@uni.example').login, password: 'demo1234' });
     const full = (await sup('GET', 'api/state')).body.state;
@@ -173,14 +190,14 @@ test('files on the clinic server: encrypted on disk, need-to-know, removed when 
     const put = (who, id, type, body, hdr) => fetch(s.base + 'api/files/' + id, { method: 'PUT', headers: Object.assign({ 'content-type': type, cookie: who.cookie }, hdr === false ? {} : { 'x-tjs-upload': '1' }), body });
     // the client helper keeps its cookie private; log in again with fetch to get one
     const login = async (l) => (await fetch(s.base + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: l, password: 'demo1234' }) })).headers.get('set-cookie').split(';')[0];
-    const supC = { cookie: await login('priya@clinic.example') };
+    const supC = { cookie: await login('anita@clinic.example') };
     assert.strictEqual((await put(supC, 'fil_abc123', 'application/pdf', '%PDF-1.4 secret report', false)).status, 415);
     assert.strictEqual((await put(supC, 'fil_abc123', 'text/html', '<script>', true)).status, 415);
     assert.strictEqual((await put(supC, 'fil_abc123', 'application/pdf', '%PDF-1.4 secret report')).status, 200);
     assert.strictEqual((await put(supC, 'fil_abc123', 'application/pdf', 'again')).status, 409);
     const raw = fs.readFileSync(path.join(s.dir, 'files', 'fil_abc123.bin'));
     assert.ok(!raw.includes('secret report') && raw.subarray(0, 5).toString() === 'TJSF1');
-    const meta = { id: 'fil_abc123', patientId: other.id, name: 'report.pdf', type: 'application/pdf', size: 22, addedBy: 'u_sup', addedAt: new Date().toISOString(), category: 'Scanned report', source: 'upload' };
+    const meta = { id: 'fil_abc123', patientId: other.id, name: 'report.pdf', type: 'application/pdf', size: 22, addedBy: 'u_sltsup', addedAt: new Date().toISOString(), category: 'Scanned report', source: 'upload' };
     assert.strictEqual((await sup('POST', 'api/changes', { ops: [{ c: 'attachments', id: meta.id, v: meta }] })).body.applied, 1);
     const got = await fetch(s.base + 'api/files/fil_abc123', { headers: { cookie: supC.cookie } });
     assert.strictEqual(got.status, 200);
@@ -197,7 +214,11 @@ test('files on the clinic server: encrypted on disk, need-to-know, removed when 
     // deleting the record removes the stored file; erasing the patient removes theirs
     assert.strictEqual((await sup('POST', 'api/changes', { ops: [{ c: 'attachments', id: meta.id, del: true }] })).body.applied, 1);
     assert.ok(!fs.existsSync(path.join(s.dir, 'files', 'fil_abc123.bin')));
-    assert.strictEqual((await sup('POST', 'api/changes', { ops: [{ c: 'patients', id: own.id, del: true }, { c: 'attachments', id: unf.id, del: true }] })).body.applied, 2);
+    const dir = client(s.base);
+    await dir('POST', 'api/login', { login: 'priya@clinic.example', password: 'demo1234' });
+    assert.strictEqual((await dir('POST', 'api/changes', { ops: [{ c: 'users', id: 'u_sup', v: Object.assign({}, (await dir('GET', 'api/state')).body.state.users.find((u) => u.id === 'u_sup'), { alsoAdmin: true }) }] })).body.applied, 1, 'a small clinic: the director runs administration too');
+    assert.strictEqual((await dir('POST', 'api/changes', { ops: [{ c: 'attachments', id: unf.id, del: true }] })).body.applied, 0, 'never single notes or files');
+    assert.strictEqual((await dir('POST', 'api/changes', { ops: [{ c: 'patients', id: own.id, del: true }, { c: 'attachments', id: unf.id, del: true }] })).body.applied, 2);
     assert.ok(!fs.existsSync(path.join(s.dir, 'files', 'fil_stu001.bin')));
   } finally { await s.stop(); }
 });
@@ -209,7 +230,7 @@ test('email: settings are supervisor-only and never sent back; letters go out wi
   const { hashPassword } = require('../server/server.js');
   const server = createServer({ data: dir, demo: false, sendMail: (cfg, m) => { sent.push({ cfg, m }); return Promise.resolve({ messageId: '<x@y>', response: '250 ok' }); } });
   const st = server.state().state;
-  st.users.push(Object.assign({ id: 'u_s', name: 'Meenakshi', email: 'm@clinic.in', role: 'supervisor' }, hashPassword('a-good-password')),
+  st.users.push(Object.assign({ id: 'u_s', name: 'Meenakshi', email: 'm@clinic.in', role: 'supervisor', alsoAdmin: true }, hashPassword('a-good-password')),
     Object.assign({ id: 'u_t', name: 'Sam', email: 's@clinic.in', role: 'therapist' }, hashPassword('another-password')));
   const tomorrow = new Date(Date.now() + 864e5), iso = tomorrow.getFullYear() + '-' + String(tomorrow.getMonth() + 1).padStart(2, '0') + '-' + String(tomorrow.getDate()).padStart(2, '0');
   st.patients.push({ id: 'p1', name: 'Ravi Kumar', caseCode: 'SLT-26-001', status: 'active', assignedTo: 'u_t', contact: 'ravi.family@example.com', consent: { shareReports: true }, reminders: { optIn: true, channel: 'default', phone: '' } },

@@ -45,7 +45,7 @@
     users: [], patients: [], goals: [], materials: [], appointments: [], logs: [],
     assessments: [], referrals: [], documents: [], audit: [], messages: [], leave: [], deletionReceipts: [], reminders: [], events: [], consents: [], attachments: [], letters: [],
     departments: [], episodes: [], devices: [], fittings: [], evaluations: [], services: [], registers: [], timeclock: [], intakes: [], diary: [],
-    branches: [], hr: [], prefs: [],
+    branches: [], hr: [], prefs: [], approvals: [],
     packed: {} // { 'YYYY-MM-DD': { materialId: true } }
   };
 
@@ -226,7 +226,7 @@
     if (REMOTE) {
       // On a clinic server the keys live in their own file on the server, apart from the records. Only supervisors hold them.
       const u = currentUser();
-      if (!u || u.role !== 'supervisor') return Promise.resolve();
+      if (!u || (u.role !== 'supervisor' && u.role !== 'manager')) return Promise.resolve();
       const body = { keys: Object.assign({}, keyring) };
       writing = writing.then(function () { return flush(); }).then(function () { return api('PUT', 'api/keys', body); }).catch(function (e) { console.warn('Could not save patient keys', e); });
       return writing;
@@ -313,6 +313,7 @@
     if (!u) return Promise.resolve().then(fail);
     // Every account needs a password: a supervisor sets a temporary one, and the person chooses their own at first sign-in.
     if (!u.pwHash) { audit('Refused sign-in: no password set', null, u.name); return Promise.reject(new Error('This account has no password yet. Ask a supervisor to set a temporary one.')); }
+    if (u.pending) { audit('Refused sign-in: waiting for approval', null, u.name); return Promise.reject(new Error('Your account is waiting for the director\u2019s approval.')); }
     return hashPassword(pass, u.pwSalt).then(function (h) {
       if (h.pwHash !== u.pwHash) fail();
       setSession(u.id);
@@ -325,7 +326,8 @@
   function createFirstSupervisor(name, email, pass, clinicName) {
     if (state.users.length) return Promise.reject(new Error('This clinic already has accounts.'));
     return hashPassword(pass).then(function (h) {
-      const u = Object.assign({ id: L.uid('use'), name: name, email: email, role: 'supervisor', mustChange: false }, h);
+      // The first account is the director, who also runs administration until the clinic adds an Administrator.
+      const u = Object.assign({ id: L.uid('use'), name: name, email: email, role: 'supervisor', alsoAdmin: true, mustChange: false }, h);
       state.users.push(u);
       if (clinicName) state.settings.messaging.clinicName = clinicName;
       setSession(u.id);
@@ -1398,8 +1400,9 @@
     s.departments.forEach(function (d) { d.branchIds = runs[d.id] || []; });
     s.users.push(Object.assign({ id: 'u_desk2', name: 'Imran Sheikh', role: 'admin', email: 'imran@clinic.example', deptId: '' }, DEMO_PW));
     s.users.push(Object.assign({ id: 'u_hr', name: 'Pooja Menon', role: 'hr', email: 'pooja@clinic.example', deptId: '', title: 'HR manager' }, DEMO_PW));
+    s.users.push(Object.assign({ id: 'u_mgr', name: 'Geeta Varma', role: 'manager', email: 'geeta@clinic.example', deptId: '' }, DEMO_PW));
     s.users.forEach(function (u) {
-      if (u.id === 'u_sup' || u.id === 'u_hr') return;
+      if (u.id === 'u_sup' || u.id === 'u_hr' || u.id === 'u_mgr') return;
       if (u.id === 'u_desk2') { u.branchId = 'br_vl'; return; }
       if (u.id === 'u_desk') { u.branchId = 'br_an'; return; }
       const d = s.departments.find(function (x) { return x.id === u.deptId; });
@@ -1480,6 +1483,22 @@
       if (new Date(d + 'T12:00:00Z').getUTCDay() === 0) continue;
       s.timeclock.push({ id: 'clk_u_desk2_' + d, userId: 'u_desk2', deptId: '', date: d, in: '08:4' + (back % 6), out: back === 0 ? '' : '17:3' + (back % 5), breaks: back === 0 ? [] : [{ from: '13:00', to: '13:30' }], edits: [] });
     }
+  }
+
+  /* The Administrator's requests waiting for the director: a new account, a new department, and an erasure. */
+  function seedApprovals(s, t) {
+    // Priya oversees; Geeta runs administration.
+    s.users.forEach(function (u) { if (L.isOrgLead(u)) u.alsoAdmin = false; });
+    const at = function (days) { return new Date(Date.parse(L.addDays(t, -days) + 'T10:30:00Z')).toISOString(); };
+    s.users.push(Object.assign({ id: 'u_newot', name: 'Meera Krishnan', role: 'therapist', email: 'meera@clinic.example', deptId: 'dep_ot', branchId: 'br_vl', pending: true }, DEMO_PW));
+    s.departments.push({ id: 'dep_psy', name: 'Clinical psychology', code: 'PSY', discipline: 'medical', specialty: 'psychology', active: false, pending: true, branchIds: ['br_an'] });
+    const gone = s.patients.find(function (p) { return p.status === 'discharged'; });
+    s.approvals = [
+      { id: 'apv_demo1', kind: 'staff', refId: 'u_newot', summary: 'Meera Krishnan · Occupational therapist · Velachery', reason: 'Replaces Neha on Velachery days from next month.', requestedBy: 'u_otsup', requestedAt: at(1), status: 'pending' },
+      { id: 'apv_demo2', kind: 'department', refId: 'dep_psy', summary: 'Clinical psychology (PSY) · Anna Nagar', reason: 'A visiting psychologist two mornings a week; families have asked for it.', requestedBy: 'u_mgr', requestedAt: at(2), status: 'pending' },
+      { id: 'apv_demo3', kind: 'staff', refId: 'u_hr', summary: 'Pooja Menon · HR', reason: 'HR manager joining.', requestedBy: 'u_mgr', requestedAt: at(90), status: 'approved', decidedBy: 'u_sup', decidedAt: at(89), note: '' }
+    ];
+    if (gone) s.approvals.push({ id: 'apv_demo4', kind: 'erasure', refId: gone.id, summary: gone.caseCode + ' (' + L.initials(gone.name) + ')', reason: 'The family asked for the record to be erased (written request on file).', requestedBy: 'u_mgr', requestedAt: at(0), status: 'pending' });
   }
 
   function seed() {
@@ -1721,6 +1740,7 @@
     });
 
     seedBranchesHr(s, t);
+    seedApprovals(s, t);
     s.patients.forEach(function (p) { ledgerFromFlags(s, p, 'paper', true); });
     s.audit.push({ at: new Date().toISOString(), userId: '', user: 'System', action: 'Loaded demo data', patientId: null, target: '', detail: '' });
     return s;
@@ -1909,7 +1929,8 @@
     runRetention: runRetention,
     hasKey: function (pid) { return !!keyring[pid]; },
     keyCount: function () { return Object.keys(keyring).length; },
-    flush: function () { return writing; },
+    // Local: the last write to this device. Clinic server: send what changed now (an approval must arrive before the erasure it allows).
+    flush: function () { return REMOTE ? flush() : writing; },
     storageReport: function () {
       const rows = [];
       if (REMOTE) {
