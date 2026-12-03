@@ -175,6 +175,7 @@ TJS Pay is the billing side of TJS. The TJS front desk records each visit at che
 
 - **The endpoint:** `POST /api/tjs/sync` (`src/index.js`, `tjsSync` in `src/practice.js`). Sending the same sessions again adds nothing; a session paid at the TJS desk after all is withdrawn if it is not invoiced yet.
 - **A clinic’s copy:** set a long random `TJS_KEY` secret here, and the same key in TJS (Privacy → Settings → TJS Pay on a single computer, or `TJS_PAY_URL` and `TJS_PAY_KEY` on the clinic server, which keeps it out of browsers).
+- **Inside TJS:** TJS shows TJS Pay at `/pay/` on its own address (the clinic server forwards it; the published TJS site uses a Cloudflare service binding, `worker/index.js`). TJS says what each person may do with `x-tjs-as` (signed with the TJS key): `billing`, `finance`, `billing+finance`, `finance+view`, `oversee`, or a department id; `canDo` in `src/practice.js` checks every request, and a department never sees patients' bills. The screen then hides its demo role switch.
 - **Currency:** both must use the same one. A fresh copy takes the clinic’s currency from TJS.
 - **India:** PayPal does not take rupee payments inside India. An Indian clinic records cash, UPI and card payments in TJS Pay (as “paid another way”) until an Indian payment provider is added.
 

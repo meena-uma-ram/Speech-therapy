@@ -5,6 +5,50 @@
 // and in the browser review copy (simulated PayPal, standard wording).
 // Rules: the AI writes and reads words only; every amount, split and date is worked out here in plain code.
 
+/*
+ * Who may do what when TJS Pay is used from inside TJS (the "as" TJS sends for the signed-in person):
+ *   billing          the billing office's work (patients, invoices, payments, check-in, insurance, reminders)
+ *   finance          the finance work (budgets, department money requests, payouts, outside providers, expenses)
+ *   billing+finance  both (a front desk that also does finance)
+ *   finance+view     finance, and sees billing without changing it (a director who does finance)
+ *   oversee          sees everything, changes nothing (a director who oversees)
+ *   dep_…            one department: its budget, its spending and its money requests
+ * '' (TJS Pay on its own, with its passcode) may do everything.
+ */
+const BILLING = ['settings', 'patients', 'sessions', 'invoices', 'insurance', 'appointments', 'reminders', 'claims', 'plans'];
+const FINANCE = ['money', 'departments', 'requests', 'payouts', 'expenses', 'partners'];
+const READ = ['state', 'money', 'departments'];
+export function canDo(as, route, b = {}, D = {}) {
+  if (!as) return '';
+  const head = String(route).split('/')[0], sub = String(route).split('/').slice(1);
+  const billing = as === 'billing' || as === 'billing+finance';
+  const finance = as === 'finance' || as === 'billing+finance' || as === 'finance+view';
+  const sees = billing || finance || as === 'oversee';
+  const viewOnly = () => as === 'oversee' ? 'You oversee billing and finance: the front desk does this.' : 'The billing office does this; you see it.';
+  if (head === 'state') return '';
+  if (head === 'seed') return 'Not available from TJS.';
+  if (/^dep_/.test(as)) {
+    if (head === 'departments' && !sub.length) return '';
+    if (head === 'spend' && b.dept_id === as) return '';
+    if (head === 'requests' && !sub.length && b.dept_id === as) return '';
+    return 'Your department sees its own budget, spending and requests.';
+  }
+  if (head === 'assistant') {
+    let t = b.team === 'finance' ? 'finance' : 'billing';
+    if (sub[0] === 'approve') t = (((D.plans || []).find((x) => x.id === b.plan_id)) || {}).team || 'billing';
+    return (t === 'finance' ? finance : billing) ? '' : viewOnly();
+  }
+  if (READ.includes(head) && !(head === 'departments' && sub[0] === 'settings') && sees) return '';
+  if (BILLING.includes(head)) return billing ? '' : sees ? viewOnly() : 'Not yours to do.';
+  if (FINANCE.includes(head) || head === 'spend') return finance ? '' : sees ? (as === 'oversee' ? viewOnly() : 'Finance does this; you see it.') : 'Not yours to do.';
+  return 'Not yours to do.';
+}
+/* A department sees its budget and requests, not patients' bills. */
+export function forRole(as, out) {
+  if (!out || !/^dep_/.test(as) || !out.patients) return out;
+  return { ...out, patients: [], sessions: [], invoices: [], payments: [], claims: [], appointments: [], insurance_claims: [], payment_plans: [], events: [], expenses: [], insurers: [], partner_payouts: [], blockPrices: {} };
+}
+
 // Money is kept in minor units (pence, paise, öre, cents) and shown in the clinic's currency.
 export const LOCALES = { GBP: 'en-GB', INR: 'en-IN', SEK: 'sv-SE', EUR: 'en-IE', USD: 'en-US' };
 export function formatMoney(p, currency = 'GBP') {
@@ -492,7 +536,7 @@ export function makePractice({ paypal, ai, linkFor, checkinLinkFor, aiLimit, cli
       }
       case 'departments': {
         if (p[1] === 'settings') {
-          (Array.isArray(b.departments) ? b.departments : []).forEach((x) => { const d = dept(D, x.id); if (!d) return; if (x.name && String(x.name).trim()) d.name = String(x.name).trim().slice(0, 60); if (x.code && /^[A-Za-z0-9-]{2,12}$/.test(String(x.code).trim()) && !D.departments.some((o) => o !== d && o.code === String(x.code).trim().toUpperCase())) d.code = String(x.code).trim().toUpperCase(); const bp = x.budget === '' || x.budget == null ? null : toPence(x.budget); if (bp != null) d.budget_pence = bp; if (x.payout_email !== undefined) d.payout_email = String(x.payout_email).trim().slice(0, 120); });
+          (Array.isArray(b.departments) ? b.departments : []).forEach((x) => { const d = dept(D, x.id); if (!d) return; if (D.tjs) { x = { ...x, name: undefined, code: undefined }; } if (x.name && String(x.name).trim()) d.name = String(x.name).trim().slice(0, 60); if (x.code && /^[A-Za-z0-9-]{2,12}$/.test(String(x.code).trim()) && !D.departments.some((o) => o !== d && o.code === String(x.code).trim().toUpperCase())) d.code = String(x.code).trim().toUpperCase(); const bp = x.budget === '' || x.budget == null ? null : toPence(x.budget); if (bp != null) d.budget_pence = bp; if (x.payout_email !== undefined) d.payout_email = String(x.payout_email).trim().slice(0, 120); });
           log(D, 'info', 'Department budgets and PayPal emails saved.');
         }
         return budgets(D);

@@ -428,10 +428,11 @@
       ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && L.isDeptHead(me())) ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
       (isStudentCase(p) ? '<a class="btn btn-ghost" href="#/cases/' + p.id + '">Coursework</a>' : '') + '</div></header>' +
       departmentsStrip(p) +
-      (desk ? '' : tabs(base, tab, [['team', 'All departments (' + team.length + ')'], ['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
+      (desk ? '' : tabs(base, tab, [['team', 'All departments (' + team.length + ')'], ['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat((me().role === 'admin' || isDirector()) && payFrameSrc() !== null ? [['billing', 'Billing']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
     if (desk) return html + deskRecord(p);
     if (tab === 'record') return html + recordTab(p);
     if (tab === 'team') return html + careTeamTab(p, team);
+    if (tab === 'billing') return html + payFrame('&patient=' + encodeURIComponent(p.id), 'Billing for ' + nm(p));
     if (tab === 'files') return html + filesTab(p);
     if (tab === 'evals') return html + evalList(p);
     if (tab === 'devices') return html + devicesTab(p);
@@ -955,6 +956,7 @@
     figures: ['supervisor'],
     intake: ['admin', 'supervisor'],
     appointments: ['admin', 'supervisor'],
+    billing: ['admin', 'supervisor'],
     people: ['supervisor'],
     dept: ['supervisor', 'therapist', 'student', 'diagnostician'],
     schedule: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
@@ -977,6 +979,7 @@
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
     if (key === 'overview' || key === 'figures') return L.isOrgLead(u);
     if (key === 'people') return L.isOrgLead(u) || L.isDeptHead(u);
+    if (key === 'billing') return payConnected() && !!L.payRole(u, S.state.settings);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
     if (['diagnostics', 'cases'].indexOf(key) >= 0 && u.role !== 'student' && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
     return true;
@@ -3816,9 +3819,9 @@
    * Access to a page is still decided by NAV_ROLES / navAllowed; this only decides what the sidebar shows.
    */
   function navFor(u) {
-    if (u.role === 'admin') return [['intake', 'Today'], ['appointments', 'Appointments'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
-    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Front desk'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
-    if (u.role === 'supervisor') return [['dept', 'My department'], ['registers', 'Registers'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Family reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
+    if (u.role === 'admin') return [['intake', 'Today'], ['appointments', 'Appointments'], ['billing', 'Billing'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
+    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['billing', 'Billing & finance'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Front desk'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
+    if (u.role === 'supervisor') return [['dept', 'My department'], ['registers', 'Registers'], ['billing', 'Budget'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Family reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['registers', 'Registers'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['registers', 'Registers'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Family reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
   }
@@ -4950,6 +4953,37 @@
     return payLast.ok ? '<span class="small">Last checked ' + esc(when) + (payLast.practice ? ' · ' + esc(payLast.practice) : '') + '.</span>' + (payLast.warnings || []).map(function (w) { return '<div class="small bad">' + esc(w) + '</div>'; }).join('')
       : '<span class="small bad">' + esc(payLast.error) + ' (' + esc(when) + ')</span>';
   }
+  /*
+   * TJS Pay inside TJS: /pay/ on the same address (the clinic server, or the published site's Worker), opened as the
+   * signed-in person's part of it. Returns the address, '' when it can only open in its own tab, null when not for them.
+   */
+  function payFrameSrc(extra) {
+    const role = L.payRole(me(), S.state.settings);
+    if (!role || !payConnected()) return null;
+    const q = '?as=' + encodeURIComponent(role) + (extra || '');
+    if (S.isServer()) return 'pay/' + q;
+    const c = S.state.settings.tjsPay || {};
+    const site = /^https:$/.test(location.protocol) && location.hostname !== 'localhost';
+    return site && c.url === L.PAY_DEMO_URL ? 'pay/' + q : '';
+  }
+  function payFrame(extra, label) {
+    const src = payFrameSrc(extra);
+    if (src === null) return '<p class="muted">Billing is not part of your work in TJS.</p>';
+    if (!src) {
+      const c = payConfig(), href = String(c.url || '').replace(/\/+$/, '') + '/?as=' + encodeURIComponent(L.payRole(me(), S.state.settings)) + (extra || '');
+      return '<section class="card"><p>TJS Pay opens in its own tab from here.</p><a class="btn btn-primary" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">Open TJS Pay ↗</a></section>';
+    }
+    return '<iframe class="pay-frame" title="' + esc(label || 'TJS Pay') + '" src="' + esc(src) + '"></iframe>';
+  }
+  function viewBilling(params) {
+    const u = me(), role = L.payRole(u, S.state.settings);
+    const what = { 'billing+finance': 'Invoices, payments, insurance and check-in links, plus department budgets and money requests.', billing: 'Invoices, payments, insurance and check-in links. Finance (budgets and department requests) is done by the director.',
+      'finance+view': 'Department budgets and money requests are yours; billing is done by the front desk and you see it.', oversee: 'You oversee billing and finance: you see everything; the front desk does the work.' }[role] ||
+      'Your department’s budget for the year, what it has spent, and money you ask for.';
+    return '<header class="page-head"><div><p class="eyebrow">TJS Pay</p><h1>' + esc(role === 'billing' ? 'Billing' : /^dep_/.test(role) ? 'Budget · ' + deptName(role) : 'Billing & finance') + '</h1><p class="muted">' + esc(what) + '</p></div></header>' +
+      payFrame('', 'TJS Pay');
+  }
+
   /* Privacy & settings: connect TJS Pay (director). */
   function paySection() {
     const c = payConfig(), srv = S.isServer();
@@ -4964,6 +4998,10 @@
         (S.isDemo() ? '<p class="small muted">The demo is connected to the TJS Pay demo: the same clinic, departments and patients, in rupees, with PayPal simulated.</p>' : '<p class="small muted">The key is kept on this device only. Anyone who has it can send sessions to TJS Pay and read their billing status.</p>') +
         '<div class="actions"><button class="btn btn-primary" type="submit">Save</button>' + (c.url ? '<button class="btn" type="button" data-action="pay-disconnect">Disconnect</button>' : '') + '</div></form>';
     }
+    const fb = S.state.settings.financeBy === 'director' ? 'director' : 'desk';
+    h += '<form id="finance-form" class="small"><label>Who does finance in TJS Pay (department budgets and departments\u2019 money requests)<select name="financeBy">' +
+      opt('desk', 'The front desk, with billing (the director oversees)', fb === 'desk') + opt('director', 'The director (the front desk does billing)', fb === 'director') + '</select></label>' +
+      '<p class="muted">Department heads see their own budget and ask for money there. The director never does the front desk\u2019s billing.</p><div class="actions"><button class="btn" type="submit">Save</button></div></form>';
     if (payConnected()) h += '<div class="actions wrap"><button class="btn" data-action="pay-sync">Send due sessions and check now</button> ' + payLastLine() + (c.url && !srv ? ' <a class="small" href="' + esc(String(c.url).replace(/\/+$/, '')) + '" target="_blank" rel="noopener noreferrer">Open TJS Pay ↗</a>' : '') + '</div>';
     return h + '</section>';
   }
@@ -4991,6 +5029,11 @@
     }
   });
   Object.assign(SUBMITS, {
+    'finance-form': function (form) {
+      const v = form.querySelector('[name=financeBy]').value === 'director' ? 'director' : 'desk';
+      if ((S.state.settings.financeBy || 'desk') !== v) { S.state.settings.financeBy = v; S.save(); S.audit('Changed who does finance', null, v === 'director' ? 'Director' : 'Front desk'); }
+      toast('Saved'); render();
+    },
     'tjs-pay-form': function (form) {
       const url = form.querySelector('[name=url]').value.trim(), key = form.querySelector('[name=key]').value.trim();
       if (url && !/^https:\/\/[^\s/]+/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(url)) { toast('Use the https:// address of your TJS Pay.'); return; }
@@ -5335,6 +5378,7 @@
     let html;
     if (NAV_ROLES[section] && !navAllowed(section, u)) html = noAccess();
     else if (section === 'intake') html = viewIntake(r.params);
+    else if (section === 'billing') html = viewBilling(r.params);
     else if (section === 'overview') html = viewOverview();
     else if (section === 'appointments') html = viewAppointments(r.params);
     else if (section === 'registers') html = viewRegisters(r.params);
@@ -5563,6 +5607,32 @@
   // Installable app: register the offline worker when served from a website (not from a file or an embedded preview).
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol) && window.self === window.top) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { /* optional */ }); });
+  }
+
+  /*
+   * A tab left open keeps running the version it loaded. When a new release is published, say so (never reload by
+   * itself: a form may be half filled in). Checked when the tab comes back into view, and every 15 minutes.
+   */
+  if (/^https?:$/.test(location.protocol)) {
+    let lastCheck = 0, told = false;
+    const checkRelease = function () {
+      if (told || Date.now() - lastCheck < 60000) return;
+      lastCheck = Date.now();
+      fetch('js/logic.js', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (txt) {
+        const m = /const APP_VERSION = '([^']+)'/.exec(txt || '');
+        if (!m || m[1] === L.APP_VERSION || told) return;
+        told = true;
+        const bar = document.createElement('div');
+        bar.className = 'update-bar';
+        bar.setAttribute('role', 'status');
+        bar.innerHTML = '<span>A new version of TJS is ready (' + esc(m[1]) + '). Save what you are doing, then reload.</span> <button type="button" class="btn btn-sm btn-primary">Reload</button>';
+        bar.querySelector('button').addEventListener('click', function () { location.reload(); });
+        document.body.appendChild(bar);
+      }).catch(function () { /* offline: try again later */ });
+    };
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkRelease(); });
+    window.addEventListener('focus', checkRelease);
+    setInterval(checkRelease, 15 * 60 * 1000);
   }
 
   window.addEventListener('hashchange', function () { if (location.hash.indexOf('#/') === 0 && location.hash !== route) go(location.hash); });

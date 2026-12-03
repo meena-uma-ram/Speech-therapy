@@ -1441,6 +1441,19 @@
       sessions: sessions
     };
   }
+  /*
+   * What the signed-in person does in TJS Pay (see canDo in pay/src/practice.js). The clinic chooses who does finance
+   * (budgets and departments' money requests): the front desk (the default; the director oversees) or the director.
+   */
+  function payRole(user, settings) {
+    if (!user) return '';
+    const financeBy = (settings && settings.financeBy) === 'director' ? 'director' : 'desk';
+    if (user.role === 'admin') return financeBy === 'desk' ? 'billing+finance' : 'billing';
+    if (isOrgLead(user)) return financeBy === 'director' ? 'finance+view' : 'oversee';
+    if (isDeptHead(user)) return user.deptId;
+    return '';
+  }
+
   /* Record what TJS Pay said on each session. A session paid in TJS Pay becomes "Paid" here too. Returns the sessions changed. */
   function applyPayResult(state, res, at) {
     const changed = [], when = at || new Date().toISOString();
@@ -1531,7 +1544,7 @@
   // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
   const DEMO_VERSION = 9;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.02c · case codes by department';
+  const APP_VERSION = '2026.12.03 · TJS Pay inside TJS';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -1555,7 +1568,7 @@
     clinicianFor: clinicianFor, sessionsFor: sessionsFor, pickCover: pickCover, coverCandidates: coverCandidates,
     COURSEWORK: COURSEWORK, docLabel: docLabel, docFields: docFields, DEMO_VERSION: DEMO_VERSION, APP_VERSION: APP_VERSION,
     PAY_STATUS: PAY_STATUS, PAY_METHODS: PAY_METHODS, currencyFor: currencyFor, formatMoney: formatMoney, periodRange: periodRange, periodLabel: periodLabel,
-    PAY_DEMO_URL: PAY_DEMO_URL, PAY_STATES: PAY_STATES, emailIn: emailIn, payBillable: payBillable, payLinked: payLinked, paySyncPayload: paySyncPayload, applyPayResult: applyPayResult,
+    PAY_DEMO_URL: PAY_DEMO_URL, PAY_STATES: PAY_STATES, emailIn: emailIn, payBillable: payBillable, payLinked: payLinked, paySyncPayload: paySyncPayload, applyPayResult: applyPayResult, payRole: payRole,
     apptDept: apptDept, DEPT_OWNED: DEPT_OWNED, recordDept: recordDept, goalDept: goalDept, canEditRecord: canEditRecord, deptByDiscipline: deptByDiscipline,
     registerCounts: registerCounts, yearReport: yearReport, registerReviewers: registerReviewers,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,

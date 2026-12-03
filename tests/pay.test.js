@@ -101,3 +101,45 @@ test('end to end: the clinic server sends due sessions to the real TJS Pay Worke
     assert.ok(!JSON.stringify(st2).includes('shared-key-123'));
   } finally { server.closeAllConnections(); server.close(); }
 });
+
+test('TJS Pay inside TJS: /pay/ on the clinic server, with each person’s part decided by the server', async (t) => {
+  let worker;
+  try { worker = (await import('../pay/src/index.js')).default; } catch (e) { t.skip('TJS Pay’s packages are not installed: run npm ci in pay/'); return; }
+  const rows = new Map();
+  const DB = { prepare(sql) { let a = []; const st = { bind(...x) { a = x; return st; }, async first() { const r = rows.get(a[0]); return r ? { version: r.version, doc: r.doc } : null; },
+    async run() { if (/^CREATE/.test(sql)) return { meta: { changes: 0 } }; if (/^INSERT/.test(sql)) { if (rows.has(a[0])) return { meta: { changes: 0 } }; rows.set(a[0], { version: 1, doc: a[1] }); return { meta: { changes: 1 } }; }
+      const r = rows.get(a[2]); if (!r || r.version !== a[3]) return { meta: { changes: 0 } }; rows.set(a[2], { version: a[3] + 1, doc: a[0] }); return { meta: { changes: 1 } }; } }; return st; } };
+  const PUB = path.join(__dirname, '..', 'pay', 'public');
+  const env = { DB, CLINIC_MODE: 'clinic', PAYPAL_MODE: 'mock', CURRENCY: 'INR', ADMIN_PASSCODE: 'pc', TJS_KEY: 'shared-key-123',
+    ASSETS: { fetch: async (req) => { const p = new URL(req.url).pathname; try { return new Response(fs.readFileSync(path.join(PUB, p === '/' ? 'index.html' : p)), { headers: { 'content-type': 'text/html', 'content-security-policy': "default-src 'self'; frame-ancestors 'none'" } }); } catch (e) { return new Response('nf', { status: 404 }); } } } };
+  const seen = [];
+  const payFetch = (url, init) => { seen.push(init.headers || {}); return worker.fetch(new Request(url, init), env); };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-payin-'));
+  delete process.env.THERAPY_DATA_PASSPHRASE;
+  const server = createServer({ data: dir, demo: true, payUrl: 'https://pay.example', payKey: 'shared-key-123', payFetch });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = 'http://127.0.0.1:' + server.address().port + '/';
+  const as = async (login) => {
+    const res = await fetch(base + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login, password: 'demo1234' }) });
+    const cookie = res.headers.get('set-cookie').split(';')[0];
+    return (method, url, body) => fetch(base + url, { method, redirect: 'manual', headers: Object.assign({ cookie }, body ? { 'content-type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+  };
+  try {
+    assert.strictEqual((await fetch(base + 'pay/api/pay/state', { redirect: 'manual' })).status, 302, 'signed in only');
+    const desk = await as('rina@clinic.example');
+    const page = await desk('GET', 'pay/');
+    assert.strictEqual(page.status, 200);
+    assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'self'/, 'TJS may show it inside its own page');
+    assert.strictEqual((await desk('GET', 'pay/api/pay/state')).status, 200);
+    assert.strictEqual(seen.pop()['X-TJS-As'], 'billing+finance', 'front desk does billing and, by default, finance');
+    // A browser cannot claim another role: the server sets it.
+    await fetch(base + 'pay/api/pay/state', { headers: { cookie: (await (await fetch(base + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: 'priya@clinic.example', password: 'demo1234' }) })).headers.get('set-cookie')).split(';')[0], 'x-tjs-as': 'billing+finance' } });
+    assert.strictEqual(seen.pop()['X-TJS-As'], 'oversee', 'the director oversees');
+    const head = await as('anjali@clinic.example');
+    await head('GET', 'pay/api/pay/state');
+    assert.strictEqual(seen.pop()['X-TJS-As'], 'dep_aud', 'a department head sees their own department');
+    const ther = await as('sam@clinic.example');
+    assert.strictEqual((await ther('GET', 'pay/api/pay/state')).status, 403, 'clinicians have no billing');
+    assert.strictEqual((await desk('POST', 'pay/api/tjs/sync', {})).status, 404, 'only the billing screens go through /pay/');
+  } finally { server.closeAllConnections(); server.close(); }
+});
