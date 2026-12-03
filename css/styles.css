@@ -959,6 +959,9 @@ body.locked .lock-card { box-shadow: 0 10px 40px rgba(14, 107, 107, .12); }
 .summary-card { margin-top: 12px; }
 .summary-dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 18px; margin: 6px 0; }
 .summary-dl > div { min-width: 0; }
+.summary-dl > div.wide { grid-column: 1 / -1; }
+.plain.history-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 3px 18px; margin: 2px 0 4px; }
+.plain.history-rows li { margin: 0; }
 .summary-dl dt { font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .summary-dl dd { margin: 2px 0 0; }
 .journey { list-style: none; display: flex; flex-wrap: wrap; gap: 0; padding: 0; margin: 12px 0 0; }

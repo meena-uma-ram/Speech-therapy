@@ -89,15 +89,18 @@ Every department works the same way: **the patient arrives → assessment → tr
 
 ### 5a. The summary at the top (seen by every department caring for the patient)
 
+The summary carries what every department needs, and nothing department-specific:
+
 | Field | Example |
 |---|---|
-| Name, age, sex, case code | Noah K., 4 y 2 m, PAE-26-012 |
-| First came to the clinic | 12 Jan 2026, **Paediatrics** |
-| How they came | Referred by Dr Mehta (outside) / walk-in / self |
-| Main concern on first visit | "Not talking in sentences, doesn't respond to name" |
-| Diagnoses so far | Global developmental delay (Paediatrics); mild–moderate bilateral hearing loss (Audiology) |
-| Allergies and alerts | needs an interpreter, seizures, etc. |
-| Journey | Paediatrics 12 Jan → Audiology 20 Jan → Speech therapy 2 Feb → BT 15 Feb |
+| Name | Noah K. |
+| Age | 4 years |
+| Chief complaint | "Not talking in sentences, doesn't respond to name" |
+| General case history | since when, getting better or worse, seen before, treatment so far, medicines, allergies, family history, languages at home; for a child also pregnancy, birth, NICU, newborn screen, milestones and school |
+
+Below that: where they first came and how, diagnoses so far, alerts, findings from each department, the diary and the journey.
+
+The general case history comes from the family's pre-visit answers to the general questions. Until those exist, it shows the background already written in a department's first-visit form (birth, development, medical history, family history). **Each department's own case-history questions are not in the summary: they sit in that department's pocket** (Audiology: hearing and giddiness; Speech therapy: speech, language and swallowing; Behaviour therapy: behaviour; Physiotherapy: movement; Special education: learning and school; ENT, Neurology and the other doctors by specialty).
 
 The **journey** is a short timeline: who saw the patient first and who referred them where, and why.
 
@@ -110,9 +113,10 @@ Under the summary is a row of chips, one per department the patient has seen:
 Click a chip to open that department's pocket. Every pocket has the same layout:
 
 1. **Arrival in this department:** date, referred by (which department or person, and why), and the concern as told to this department
+1. **Case history for this department:** its own questions (see above)
 2. **Assessments done:** list with date, test name, who did it and the main finding. Click one to open the full form.
 3. **Treatment plan:** goals, how often, how long
-4. **Progress:** sessions attended of allotted, latest review
+4. **Progress:** sessions attended of allotted (in Audiology, **visits**: patients come for visits, not sessions), latest review
 5. **Status:** referred / waiting / in care / discharged, and the clinician
 
 Your own department's pocket opens first and is editable. The others are read only (as today). This replaces the current *All departments* tab with something faster to scan.
@@ -129,7 +133,7 @@ Your own department's pocket opens first and is editable. The others are read on
 - **Referred by:** department, outside doctor, school, self or walk-in
 - **First date in Audiology**
 - **Chief complaint** (in the family's words)
-- Case history: which ear, onset, tinnitus, vertigo, ear discharge, noise exposure, family history, birth history (NICU, jaundice) for children, earlier hearing aids
+- Audiology's own case history: which ear, onset, how long, tinnitus, vertigo, ear pain or discharge, noise exposure, earlier tests or hearing aids. It shows the family's pre-visit answers until the audiologist records the first visit, then what the audiologist recorded. (Birth, family and medical history are general, so they sit in the summary.)
 
 ### 6b. Tests
 

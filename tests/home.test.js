@@ -114,3 +114,21 @@ test('special education is a department with its own job titles and forms', () =
   assert.strictEqual(L.jobTitle({ role: 'therapist', deptId: 'x' }, [{ id: 'x', discipline: 'sped' }]), 'Special educator');
   assert.deepStrictEqual(L.templatesFor(d).sort(), ['sped-eval', 'sped-iep', 'sped-obs']);
 });
+
+test('the summary keeps the general history; each department keeps its own case-history questions', () => {
+  const a = { concern: 'Not hearing well', areas: ['Hearing', 'Speech or language'], since: 'Months', familyHistory: 'Uncle wears aids', nicu: 'Yes', ear: 'Both', ringing: 'Yes', says: 'Single words' };
+  const gen = L.generalHistory(a, true).map((r) => r.k);
+  assert.deepStrictEqual(gen, ['since', 'familyHistory', 'nicu']); // no concern or areas (shown as the chief complaint), no department questions
+  assert.deepStrictEqual(L.generalHistory(a, false).map((r) => r.k), ['since', 'familyHistory']);
+  assert.deepStrictEqual(L.deptHistory({ discipline: 'audiology' }, a).map((r) => r.k), ['ear', 'ringing']);
+  assert.deepStrictEqual(L.deptHistory({ discipline: 'slp' }, a).map((r) => r.k), ['says']);
+  assert.deepStrictEqual(L.deptHistory({ discipline: 'medical', specialty: 'ent' }, a).map((r) => r.k), ['ear', 'ringing']);
+  assert.deepStrictEqual(L.deptHistory({ discipline: 'medical', specialty: '' }, a), []);
+});
+
+test('audiology counts visits, the therapies count sessions', () => {
+  assert.strictEqual(L.visitWord('audiology', 1), 'visit');
+  assert.strictEqual(L.visitWord('audiology', 3), 'visits');
+  assert.strictEqual(L.visitWord('slp', 2), 'sessions');
+  assert.strictEqual(L.visitWord(undefined, 1), 'session');
+});

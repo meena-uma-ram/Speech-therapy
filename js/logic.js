@@ -1757,6 +1757,38 @@
     const areas = (answers && answers.areas) || [];
     return HISTORY.filter(function (sec) { return !sec.when || (sec.when === 'child' ? isChild : areas.indexOf(sec.when) >= 0); });
   }
+  /*
+   * The summary every department sees holds only the general history (the core questions, and pregnancy, birth and
+   * growing up for a child). Each department keeps its own case-history questions in its pocket.
+   */
+  const GENERAL_SKIP = { concern: 1, areas: 1 };
+  function historyRows(answers, sections) {
+    const out = [];
+    (sections || []).forEach(function (sec) {
+      sec.questions.forEach(function (q) {
+        const v = (answers || {})[q.k];
+        if (GENERAL_SKIP[q.k] || !answered(v)) return;
+        out.push({ section: sec.title, k: q.k, label: q.label, value: Array.isArray(v) ? v.join(', ') : String(v) });
+      });
+    });
+    return out;
+  }
+  function generalHistory(answers, isChild) {
+    return historyRows(answers, HISTORY.filter(function (sec) { return sec.id === 'core' || (sec.id === 'child' && isChild); }));
+  }
+  /* Which parts of the pre-visit history belong to which department: by discipline, and for doctors by specialty. */
+  const DEPT_HISTORY = { audiology: ['hearing', 'giddiness'], slp: ['speech', 'feeding'], 'slp-dx': ['speech', 'feeding'], avt: ['hearing', 'speech'], bt: ['behaviour'],
+    pt: ['movement'], ot: ['movement', 'feeding', 'learning'], sped: ['learning'] };
+  const SPECIALTY_HISTORY = { ent: ['hearing', 'giddiness'], neuro: ['giddiness', 'movement'], devpaeds: ['speech', 'behaviour', 'movement', 'learning'], paeds: ['feeding', 'movement'],
+    psych: ['behaviour'], psychology: ['behaviour', 'learning'], rehab: ['movement'] };
+  function deptHistorySections(dept) {
+    const ids = (dept && (dept.discipline === 'medical' ? SPECIALTY_HISTORY[dept.specialty] : DEPT_HISTORY[dept.discipline])) || [];
+    return ids.map(function (id) { return HISTORY.find(function (sec) { return sec.id === id; }); }).filter(Boolean);
+  }
+  function deptHistory(dept, answers) { return historyRows(answers, deptHistorySections(dept)); }
+  /* Audiology counts visits; the therapies count sessions. */
+  const VISIT_DISCIPLINES = { audiology: 1 };
+  function visitWord(discipline, n) { const v = VISIT_DISCIPLINES[discipline]; return (v ? 'visit' : 'session') + (n === 1 ? '' : 's'); }
   function answered(v) { return Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== ''; }
   /* Key questions (marked core) in the parts that apply, still unanswered. */
   function historyGaps(answers, isChild) {
@@ -1885,7 +1917,7 @@
     apptDept: apptDept, DEPT_OWNED: DEPT_OWNED, recordDept: recordDept, goalDept: goalDept, canEditRecord: canEditRecord, deptByDiscipline: deptByDiscipline,
     registerCounts: registerCounts, yearReport: yearReport, registerReviewers: registerReviewers,
     greeting: greeting, monthGrid: monthGrid, toMin: toMin, clockStatus: clockStatus, workedMinutes: workedMinutes, hoursLabel: hoursLabel, correctClock: correctClock,
-    HISTORY: HISTORY, AREAS_ASKED: AREAS_ASKED, historyQuestions: historyQuestions, historySections: historySections, historyGaps: historyGaps, historySuggestions: historySuggestions, answered: answered,
+    HISTORY: HISTORY, AREAS_ASKED: AREAS_ASKED, historyQuestions: historyQuestions, historySections: historySections, historyGaps: historyGaps, historySuggestions: historySuggestions, answered: answered, generalHistory: generalHistory, deptHistory: deptHistory, deptHistorySections: deptHistorySections, visitWord: visitWord,
     HISTORY_PREFILL: HISTORY_PREFILL, prefillFromHistory: prefillFromHistory, INTAKE_SOURCES: INTAKE_SOURCES, INTAKE_STATUS: INTAKE_STATUS, redFlags: redFlags, DIARY_KINDS: DIARY_KINDS, DIARY_VIA: DIARY_VIA,
     HA_STAGES: HA_STAGES, haJourney: haJourney, handoverLine: handoverLine, REFERRED_BY: REFERRED_BY,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,

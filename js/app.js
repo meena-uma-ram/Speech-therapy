@@ -521,7 +521,7 @@
         '<p class="small muted">' + (e ? epBadge(e) + ' ' : '') + (e && e.assignedTo ? esc(title(S.user(e.assignedTo) || {})) + ': ' + esc(userName(e.assignedTo)) : d.discipline === 'slp' && p.assignedTo ? 'Clinician: ' + esc(userName(p.assignedTo)) : '') + '</p></div>' +
         (mine ? '<span class="badge badge-info">Your department</span>' : '<span class="badge badge-muted" title="Only ' + esc(d.name) + ' can change these records">Read only</span>') + '</div>' +
         pocketArrival(p, d, e) +
-        (d.discipline === 'audiology' && sel !== 'all' ? '</article>' + audiologyPanel(p) + '<article class="card care-card">' : '') +
+        (d.discipline === 'audiology' && sel !== 'all' ? '</article>' + audiologyPanel(p) + '<article class="card care-card">' : pocketHistory(p, d)) +
         '<h3 class="small-head">Assessments done</h3>' + (reports.length ? '<ul class="list">' + reports.join('') + '</ul>' : '<p class="muted small">No reports yet.</p>') +
         '<h3 class="small-head">Treatment plan</h3>' +
         (plan ? '<p class="small pre"><span class="muted">Plan:</span> ' + esc(plan) + '</p>' : '') +
@@ -530,8 +530,8 @@
           return '<li><span class="chip">' + esc(g.area) + '</span> ' + esc(g.title) + (g.timeBound ? ' <span class="muted">· by ' + esc(fmt(g.timeBound)) + '</span>' : '') + (s2.latest != null ? ' <span class="muted">· last ' + s2.latest + '%</span>' : '') + '</li>';
         }).join('') + '</ul>' : '<p class="muted small">No active goals.</p>') +
         (devs.length ? '<p class="small"><span class="muted">Devices:</span> ' + devs.map(function (x) { return esc(deviceTitle(x) + (x.side ? ' (' + x.side + ')' : '')); }).join(', ') + ' · <a href="#/patients/' + p.id + '?tab=devices">Details</a></p>' : '') +
-        '<p class="small"><span class="muted">Next sessions:</span> ' + (next.length ? next.map(function (a) { return '<a href="#/session/' + a.id + '">' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + L.formatTime(a.time)) + '</a>'; }).join(' · ') : 'none booked') + '</p>' +
-        (logs[0] ? '<p class="small"><span class="muted">Last session logged ' + esc(fmt(logs[0].date)) + ':</span> ' + esc(logs[0].notes || ((logs[0].entries || []).map(function (x) { const g = m.goals[x.goalId]; return g ? g.title + (x.accuracy != null ? ' ' + x.accuracy + '%' : '') : ''; }).filter(Boolean).join('; ')) || '—') + '</p>' : '') +
+        '<p class="small"><span class="muted">Next ' + L.visitWord(d.discipline, 2) + ':</span> ' + (next.length ? next.map(function (a) { return '<a href="#/session/' + a.id + '">' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + L.formatTime(a.time)) + '</a>'; }).join(' · ') : 'none booked') + '</p>' +
+        (logs[0] ? '<p class="small"><span class="muted">Last ' + L.visitWord(d.discipline, 1) + ' logged ' + esc(fmt(logs[0].date)) + ':</span> ' + esc(logs[0].notes || ((logs[0].entries || []).map(function (x) { const g = m.goals[x.goalId]; return g ? g.title + (x.accuracy != null ? ' ' + x.accuracy + '%' : '') : ''; }).filter(Boolean).join('; ')) || '—') + '</p>' : '') +
         '</article>';
     }).join('');
   }
@@ -5511,7 +5511,7 @@
   }
   function homeTodo(u, todays) {
     const items = [], t = L.todayISO();
-    if (todays.length) items.push({ label: todays.length + ' session' + (todays.length === 1 ? '' : 's') + ' today' + (todays[0] ? ' · next ' + L.formatTime(todays[0].time) + ' ' + pseud(S.patient(todays[0].patientId)) : ''), href: homeHref(t) });
+    if (todays.length) items.push({ label: todays.length + ' ' + L.visitWord((S.dept(u.deptId) || {}).discipline, todays.length) + ' today' + (todays[0] ? ' · next ' + L.formatTime(todays[0].time) + ' ' + pseud(S.patient(todays[0].patientId)) : ''), href: homeHref(t) });
     const recent = visibleAppts(S.state.appointments).filter(function (a) { return mineAppt(a) && a.date <= t && a.date >= L.addDays(t, -7) && a.status === 'attended' && !S.logForAppointment(a.id); });
     if (recent.length) items.push({ label: recent.length + ' session note' + (recent.length === 1 ? '' : 's') + ' to write', href: '#/session/' + recent[0].id + '?tab=log', alert: true });
     const seen = {};
@@ -5658,9 +5658,26 @@
     const ep = S.episodesFor(p.id).filter(function (e) { return e.status !== 'declined'; }).sort(function (a, b) { return String(a.openedAt).localeCompare(String(b.openedAt)); })[0];
     return ep && ep.reason ? { text: ep.reason, from: 'reason for the first visit' } : null;
   }
+  /*
+   * The general case history for the summary: the family's pre-visit answers to the general questions, or, before
+   * those exist, the background a department's first form already holds. Department questions stay in the pockets.
+   */
+  const GENERAL_FROM_FORMS = [['past', 'Past, birth & development'], ['birth', 'Birth history'], ['development', 'Development'], ['medical', 'Medical history'], ['meds', 'Medicines'], ['allergies', 'Allergies'], ['family', 'Family history']];
+  function generalHistoryOf(p) {
+    const h = historyOf(p.id);
+    const rows = h ? L.generalHistory(h.answers, isChildPatient(p)) : [];
+    if (rows.length) return { rows: rows, from: 'pre-visit history' };
+    const evs = S.state.evaluations.filter(function (x) { return x.patientId === p.id && x.status === 'completed'; }).sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+    const out = [], seen = {};
+    evs.forEach(function (x) { GENERAL_FROM_FORMS.forEach(function (f) { const v = (x.data || {})[f[0]]; if (!seen[f[1]] && L.answered(v)) { seen[f[1]] = 1; out.push({ label: f[1], value: String(v) }); } }); });
+    return { rows: out, from: out.length ? 'first-visit forms' : '' };
+  }
+  function historyList(rows) {
+    return '<ul class="plain small history-rows">' + rows.map(function (r) { return '<li><span class="muted">' + esc(r.label) + ':</span> ' + esc(r.value) + '</li>'; }).join('') + '</ul>';
+  }
   function patientSummary(p) {
     if (me().role === 'admin') return '';
-    const first = L.firstDeptOf(S.state, p), journey = patientJourney(p), concern = firstConcern(p);
+    const first = L.firstDeptOf(S.state, p), journey = patientJourney(p), concern = firstConcern(p), gen = generalHistoryOf(p);
     const firstEp = S.episodesFor(p.id).filter(function (e) { return e.status !== 'declined'; }).sort(function (a, b) { return String(a.openedAt).localeCompare(String(b.openedAt)); })[0];
     const intake = intakesFor(p.id)[intakesFor(p.id).length - 1];
     const how = intake ? 'Online request via ' + (L.INTAKE_SOURCES[intake.source] || intake.source) : firstEp ? (firstEp.origin ? firstEp.origin.label : L.EPISODE_SOURCE[firstEp.source] || '') : '';
@@ -5671,11 +5688,14 @@
       if (s2) findings.push('<li><span class="chip">' + esc(t.dept.name) + '</span> ' + esc(s2) + '</li>');
     });
     const diary = S.state.diary.filter(function (d) { return d.patientId === p.id; }), nd = newDiary(p.id);
-    const row = function (k, v) { return v ? '<div><dt>' + esc(k) + '</dt><dd>' + v + '</dd></div>' : ''; };
+    const row = function (k, v, cls) { return v ? '<div' + (cls ? ' class="' + cls + '"' : '') + '><dt>' + esc(k) + '</dt><dd>' + v + '</dd></div>' : ''; };
     return '<section class="card summary-card" aria-label="Patient summary"><div class="card-head"><h2>Summary</h2><span class="muted small">Seen by every department caring for ' + esc(nm(p)) + '</span></div><dl class="summary-dl">' +
+      row('Name', '<strong>' + esc(nm(p)) + '</strong>') +
+      row('Age', p.dob ? esc(String(L.age(p.dob))) + ' years' : esc(p.ageGroup || '')) +
+      row('Chief complaint', concern ? '“' + esc(concern.text) + '” <span class="muted small">(' + esc(concern.from) + ')</span>' : '<span class="muted">Not recorded yet</span>', 'wide') +
+      row('General case history', gen.rows.length ? historyList(gen.rows) + '<span class="muted small">From the ' + esc(gen.from) + '. Each department’s own questions are in its pocket below.</span>' : '<span class="muted">Not taken yet</span>', 'wide') +
       row('First came', first ? '<strong>' + esc(deptName(first)) + '</strong>' + (p.registeredAt ? ', ' + esc(fmtDay(p.registeredAt)) : '') : '') +
       row('How they came', esc(how)) +
-      row('Main concern at first', concern ? '“' + esc(concern.text) + '” <span class="muted small">(' + esc(concern.from) + ')</span>' : '') +
       row('Diagnosis', esc(p.diagnosis || '')) +
       row('Alerts', p.alerts ? '<span class="badge badge-warn">' + esc(p.alerts) + '</span>' : '') +
       row('Findings so far', findings.length ? '<ul class="plain small">' + findings.join('') + '</ul>' : '') +
@@ -5700,7 +5720,16 @@
     const att = appts.filter(function (a) { return a.status === 'attended'; }).length;
     return '<div class="pocket-arrival small"><div><span class="muted">Arrived</span> ' + esc(fmtDay(e.openedAt)) + '</div><div><span class="muted">Came from</span> ' + esc(e.origin ? e.origin.label : L.EPISODE_SOURCE[e.source] || '—') + '</div>' +
       (e.reason ? '<div><span class="muted">Concern here</span> ' + esc(e.reason) + '</div>' : '') +
-      '<div><span class="muted">Sessions</span> ' + att + ' attended of ' + appts.filter(function (a) { return a.status !== 'cancelled'; }).length + ' booked</div></div>';
+      '<div><span class="muted">' + (d.discipline === 'audiology' ? 'Visits' : 'Sessions') + '</span> ' + att + ' attended of ' + appts.filter(function (a) { return a.status !== 'cancelled'; }).length + ' booked</div></div>';
+  }
+  /* This department's own case-history questions, as the family answered them before the first visit. */
+  function pocketHistory(p, d) {
+    const h = historyOf(p.id), rows = h ? L.deptHistory(d, h.answers) : [];
+    const secs = L.deptHistorySections(d);
+    if (!secs.length) return '';
+    return '<h3 class="small-head">Case history: ' + esc(d.name) + '</h3>' +
+      (rows.length ? historyList(rows) + '<p class="muted small">' + esc(secs.map(function (x) { return x.title; }).join(', ')) + ' questions, from the <a href="#/patients/' + p.id + '?tab=previsit">pre-visit history</a>.</p>'
+        : '<p class="muted small">No ' + esc(secs.map(function (x) { return x.title.toLowerCase(); }).join(' or ')) + ' questions answered yet.</p>');
   }
 
   /* ---------- audiology: first visit, tests and the hearing aid journey ---------- */
@@ -5727,7 +5756,7 @@
     const row = function (k, v) { return '<div><dt>' + esc(k) + '</dt><dd>' + (v || '<span class="muted">—</span>') + '</dd></div>'; };
     let html = '<section class="card aud-panel"><div class="card-head"><div><p class="eyebrow">' + esc(d.name) + '</p><h2>First visit</h2></div>' + (hist ? '<a class="btn btn-sm btn-ghost" href="#/eval/' + hist.id + '">Open</a>' : start('aud-history', 'Record first visit', 'btn-primary')) + '</div>' +
       '<dl class="summary-dl">' + row('Patient', esc(nm(p)) + (p.dob ? ', ' + esc(L.age(p.dob)) : '')) + row('Referred by', esc([hd.referredBy, hd.referrer].filter(Boolean).join(' · ') || (ep && ep.origin ? ep.origin.label : ''))) +
-      row('First date', esc(fmtDay(hd.firstVisit || (ep && ep.openedAt)))) + row('Chief complaint', esc(hd.complaint || (ep && ep.reason) || '')) + '</dl></section>';
+      row('First date', esc(fmtDay(hd.firstVisit || (ep && ep.openedAt)))) + row('Chief complaint', esc(hd.complaint || (ep && ep.reason) || '')) + '</dl>' + audCaseHistory(p, d, hist) + '</section>';
     html += '<section class="card"><div class="card-head"><h2>Tests</h2><div class="actions wrap">' +
       [['aud-pta', 'PTA'], ['aud-tymp', 'Tympanometry'], ['aud-oae', 'OAE'], ['aud-abr', 'ABR'], ['aud-assr', 'ASSR'], ['aud-speech', 'Speech'], ['aud-paeds', 'Child tests'], ['aud-aided', 'Aided']].map(function (t) { return start(t[0], '+ ' + t[1]); }).join('') + '</div></div>' +
       (tests.length ? '<ul class="list">' + tests.map(function (x) {
@@ -5749,6 +5778,17 @@
     html += '<div class="card-head"><h3 class="small-head">Repairs, remoulds and replacements</h3>' + start('ha-repair', '+ Add') + '</div>' +
       (j.repairs.length ? '<ul class="plain small">' + j.repairs.map(function (r) { const rd = r.data || {}; return '<li><a href="#/eval/' + r.id + '">' + esc([rd.what, rd.ear, rd.sentOn ? 'sent ' + fmtDay(rd.sentOn) : '', rd.backOn ? 'back ' + fmtDay(rd.backOn) : 'not back yet'].filter(Boolean).join(' · ')) + '</a></li>'; }).join('') + '</ul>' : '<p class="muted small">None.</p>') + '</section>';
     return html;
+  }
+  /* Audiology's own case-history questions: as the audiologist recorded them, or the family's pre-visit answers until then. */
+  const AUD_HISTORY_KEYS = ['ear', 'onset', 'duration', 'tinnitus', 'vertigo', 'discharge', 'noise', 'previous'];
+  function audCaseHistory(p, d, hist) {
+    if (hist) {
+      const fields = {};
+      L.TEMPLATES['aud-history'].sections.forEach(function (s2) { s2.fields.forEach(function (f) { fields[f.k] = f; }); });
+      const rows = AUD_HISTORY_KEYS.filter(function (k) { return L.answered((hist.data || {})[k]); }).map(function (k) { return { label: fields[k].label, value: String(hist.data[k]) }; });
+      return '<h3 class="small-head">Case history</h3>' + (rows.length ? historyList(rows) : '<p class="muted small">Not filled in yet.</p>');
+    }
+    return pocketHistory(p, d).replace('<h3 class="small-head">Case history: ' + esc(d.name) + '</h3>', '<h3 class="small-head">Case history</h3>');
   }
   function startEval(pid, tpl) {
     const p = S.patient(pid), u = me();
