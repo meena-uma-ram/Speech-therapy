@@ -1865,7 +1865,7 @@
 
   const DEMO_VERSION = 11;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.03c · Several clinics per browser, visit notes';
+  const APP_VERSION = '2026.12.03d · Clinic check-ins, several clinics per browser';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,

@@ -281,7 +281,13 @@ The repository is connected to the Cloudflare Worker **speech-therapy**. Every p
 
 - Only the app is published: `index.html`, `tjs.html`, `css/`, `js/`, `icons/`, the manifest, the offline worker and the licence. `.assetsignore` keeps the server code, database schema, tests and documents off the site.
 - `_headers` adds the security headers (HTTPS only, content security policy, no framing, no referrer).
-- Data still stays in each visitor's browser: the published site has no server behind it. It is the single-device version, so use the **demo** there, or a clinic workspace on your own device.
+- Patient data still stays in each visitor's browser: the published site has no server for it (only the clinic check-ins above). It is the single-device version, so use the **demo** there, or a clinic workspace on your own device.
+
+## Which clinics use TJS (owner page)
+
+Each clinic (never the demo) sends a small check-in to the published site about twice a day: its **name**, **how many accounts** it has, **how many people used it in the last 7 days**, and the app version. Nothing about patients or staff is sent: no names, emails or records. The setup screen and the Privacy page say so.
+
+The owner page at **`/owner`** lists every clinic: users, active this week, when it was last used, whether it is still using TJS, and when it signed up. It asks for the **owner key**, stored as the `OWNER_KEY` secret on the `speech-therapy` Worker (Cloudflare → Workers → speech-therapy → Settings → Variables and secrets). Change it there at any time. The check-ins are kept in the D1 database `tjs-clinics` (one row per clinic).
 
 ## Install it as an app
 

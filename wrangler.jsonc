@@ -11,7 +11,9 @@
     "directory": "./",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/pay", "/pay/*"]
+    "run_worker_first": ["/pay", "/pay/*", "/owner", "/telemetry/*"]
   },
-  "services": [{ "binding": "PAY", "service": "tjs-pay" }]
+  "services": [{ "binding": "PAY", "service": "tjs-pay" }],
+  // Clinic check-ins (name, number of accounts, last used) for the owner page at /owner. The OWNER_KEY secret guards it.
+  "d1_databases": [{ "binding": "CLINICS", "database_name": "tjs-clinics", "database_id": "f08844df-b038-44bf-a156-5ebfa44caf6d" }]
 }

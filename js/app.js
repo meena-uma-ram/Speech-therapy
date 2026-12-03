@@ -1750,7 +1750,8 @@
         '<li>' + tick(info.encryptedAtRest) + '<div><strong>Encrypted at rest on the server</strong> ' + (info.encryptedAtRest ? '(AES-256-GCM).' : '– not yet. Start the server with THERAPY_DATA_PASSPHRASE set, and turn on full-disk encryption.') + '</div></li>' +
         '<li>' + tick(info.https) + '<div><strong>Encrypted in transit</strong> ' + (info.https ? 'with HTTPS.' : '– only if you connect through the clinic VPN (Tailscale/WireGuard encrypt everything). Add HTTPS for the browser too.') + '</div></li>' +
         '<li>' + tick(true) + '<div><strong>Checked on the server.</strong> The server sends each person only the records their role may see and refuses changes they may not make.</div></li>'
-      : '<li>' + tick(true) + '<div><strong>Stays on this device.</strong> Nothing is uploaded, and the app makes no requests to other websites (no web fonts, analytics or trackers).</div></li>' +
+      : '<li>' + tick(true) + '<div><strong>Stays on this device.</strong> Patient and staff records are never uploaded, and the app loads nothing from other websites (no web fonts, analytics or trackers).' +
+          (S.isDemo() ? '' : ' <strong>One thing is sent:</strong> about twice a day, a check-in to the maker of TJS with this clinic\u2019s name, how many accounts it has, how many people used it in the last 7 days, and the app version. Nothing about patients or staff, no names or emails.') + '</div></li>' +
         (S.isDemo() && !lockOn
           ? '<li>' + neutral() + '<div><strong>Encrypted at rest:</strong> not needed for the demo\u2019s fake data. In your clinic workspace a passphrase is <strong>required</strong> before any patient can be added (AES-256).</div></li>'
           : '<li>' + tick(lockOn) + '<div><strong>Encrypted at rest</strong> ' + (lockOn ? 'with your passphrase (AES-256). Locks after ' + esc(set.autoLockMinutes) + ' minutes idle.' : '– not yet. Set a passphrase below.') + '</div></li>')) +
@@ -2595,6 +2596,7 @@
       S.signIn(form.querySelector('[name=login]').value, form.querySelector('[name=pass]').value).then(function () {
         lastActivity = Date.now(); lastViewed = null; route = '#/';
         noteSignIn(me().id);
+        sendCheckIn(false);
         render();
         // Signing in is not timing in: ask once a day, then show unread messages.
         promptClockIn().then(function () { showNotices(); });
@@ -3433,6 +3435,7 @@
       '<h2>Encrypt this device’s data</h2><p class="small">Patients can only be added once the data is encrypted. Choose a passphrase of at least 10 characters, different from your password. <strong>If it is lost, the data cannot be recovered</strong>, so keep it somewhere safe and make backups.</p>' +
       '<div class="grid-2"><label>Passphrase<input type="password" name="k1" minlength="10" required autocomplete="new-password"></label><label>Repeat passphrase<input type="password" name="k2" minlength="10" required autocomplete="new-password"></label></div>' +
       '<p class="form-error" id="setup-error" role="alert" hidden></p>' +
+      '<p class="small muted">So the maker of TJS knows which clinics use it, TJS sends your clinic\'s name, how many accounts it has, how many people used it this week and the app version, about twice a day. Nothing about patients or staff is ever sent.</p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit" id="setup-go">Create clinic</button></div>' +
       '<p class="small">' + others.map(function (c) { return '<button type="button" class="link" data-action="choose-workspace" data-ws="' + esc(c.ws) + '">Back to ' + esc(clinicName(c)) + '</button> · '; }).join('') +
       '<button type="button" class="link" data-action="choose-workspace" data-ws="demo">Open the demo instead</button></p></form></div>';
@@ -3517,9 +3520,44 @@
       S.createFirstSupervisor(v('name').trim(), v('email').trim(), v('p1'), v('clinic').trim())
         .then(function () { S.state.settings.region = v('region'); S.save(); })
         .then(function () { return S.setPassphrase(v('k1')); })
-        .then(function () { S.audit('Turned on encryption'); lastActivity = Date.now(); route = '#/'; render(); toast('Your clinic is ready. Add people under Privacy → People & sign-in.'); }, function (e) { fail(e.message); });
+        .then(function () { S.audit('Turned on encryption'); lastActivity = Date.now(); route = '#/'; sendCheckIn(true); render(); toast('Your clinic is ready. Add people under Privacy → People & sign-in.'); }, function (e) { fail(e.message); });
     }
   });
+
+  /*
+   * Check-in to the maker of TJS: the clinic's name, how many accounts it has, how many signed in in the last 7 days,
+   * and the app version. Nothing about patients or staff. At most twice a day, after setup and sign-ins; demos never.
+   * A random id (not linked to anything else) keeps one row per clinic. Failure is silent: it never blocks the app.
+   */
+  const CHECKIN_URL = 'https://speech-therapy.meena-uma.workers.dev/telemetry/ping';
+  const CHECKIN_EVERY = 12 * 3600 * 1000;
+  function checkInData() {
+    const st = S.state, since = new Date(Date.now() - 7 * 864e5).toISOString();
+    if (!st.settings.checkInId) {
+      st.settings.checkInId = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(20)), function (b) { return (b % 36).toString(36); }).join('');
+      S.save();
+    }
+    const ids = {};
+    // Active = did anything recorded in the last 7 days (signed in, opened a record, logged a session…).
+    st.audit.forEach(function (e) { if (e.at >= since && e.userId) ids[e.userId] = true; });
+    if (S.currentUser()) ids[S.currentUser().id] = true;
+    return { id: st.settings.checkInId, name: (st.settings.messaging || {}).clinicName || '', users: st.users.length,
+      active7: st.users.filter(function (u) { return ids[u.id]; }).length, version: L.APP_VERSION };
+  }
+  function sendCheckIn(now) {
+    try {
+      if (S.isServer() || S.isDemo() || !S.state.users.length || !window.fetch) return;
+      const k = 'tjs-checkin-' + S.workspace();
+      const last = Number(localStorage.getItem(k) || 0);
+      if (!now && Date.now() - last < CHECKIN_EVERY) return;
+      const d = checkInData();
+      localStorage.setItem(k, String(Date.now()));
+      const same = location.origin === new URL(CHECKIN_URL).origin;
+      // Plain text, so the browser sends it straight (no preflight); the site answers any origin, as a downloaded copy has none.
+      fetch(same ? '/telemetry/ping' : CHECKIN_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(d), keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer' })
+        .catch(function () { localStorage.removeItem(k); });
+    } catch (e) { /* never block the app */ }
+  }
 
   /* ---------- files: scanned reports, letters, photos, voice notes, videos ---------- */
 
@@ -6326,6 +6364,7 @@
       return;
     }
     const cur = S.currentUser();
+    if (cur) sendCheckIn(false); // clinics left open all day still check in
     document.body.classList.toggle('demo-mode', S.isDemo());
     if (S.demoRefreshed && S.demoRefreshed()) setTimeout(function () { toast('The demo was updated: it now has every department, a front desk and new staff.'); }, 300);
     if (!S.isServer() && !S.workspace()) { document.body.classList.add('locked'); bar.innerHTML = ''; view.innerHTML = welcomeScreen(); return; }
