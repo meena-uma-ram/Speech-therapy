@@ -45,6 +45,7 @@
     users: [], patients: [], goals: [], materials: [], appointments: [], logs: [],
     assessments: [], referrals: [], documents: [], audit: [], messages: [], leave: [], deletionReceipts: [], reminders: [], events: [], consents: [], attachments: [], letters: [],
     departments: [], episodes: [], devices: [], fittings: [], evaluations: [], services: [], registers: [], timeclock: [], intakes: [], diary: [],
+    branches: [], hr: [], prefs: [],
     packed: {} // { 'YYYY-MM-DD': { materialId: true } }
   };
 
@@ -98,7 +99,7 @@
   function migrate(s) {
     s.settings = Object.assign({}, EMPTY.settings, s.settings);
     s.settings.messaging = Object.assign({}, EMPTY.settings.messaging, s.settings.messaging);
-    ['users', 'assessments', 'referrals', 'documents', 'audit', 'messages', 'leave', 'deletionReceipts', 'reminders', 'events', 'consents', 'attachments', 'letters', 'timeclock', 'intakes', 'diary'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
+    ['users', 'assessments', 'referrals', 'documents', 'audit', 'messages', 'leave', 'deletionReceipts', 'reminders', 'events', 'consents', 'attachments', 'letters', 'timeclock', 'intakes', 'diary', 'branches', 'hr', 'prefs'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
     Sync.ensureIds(s);
     if (!REMOTE) Sync.migrateDepartments(s);
     s.appointments.forEach(function (a) {
@@ -1379,6 +1380,108 @@
     }
   }
 
+
+  /*
+   * Demo for branches and HR: the clinic has two branches (Anna Nagar and Velachery). Audiology, ENT and neurology run
+   * only at Velachery, AVT and behaviour therapy only at Anna Nagar, so Kavya has AVT at one and audiology at the other.
+   * Pooja is HR; every member of staff has a staff file, with a registration about to expire, one already expired,
+   * a new joiner with documents to collect and an appraisal overdue.
+   */
+  function seedBranchesHr(s, t) {
+    const U = function (id) { return s.users.find(function (u) { return u.id === id; }); };
+    s.branches = [
+      { id: 'br_an', name: 'Anna Nagar', code: 'AN', address: '12, 2nd Avenue, Anna Nagar, Chennai 600040', phone: '+91 44 2626 1100', active: true },
+      { id: 'br_vl', name: 'Velachery', code: 'VL', address: '45, Velachery Main Road, Chennai 600042', phone: '+91 44 2243 5500', active: true }
+    ];
+    const runs = { dep_dx: ['br_an'], dep_slt: ['br_an', 'br_vl'], dep_aud: ['br_vl'], dep_avt: ['br_an'], dep_ot: ['br_an', 'br_vl'], dep_pt: ['br_an', 'br_vl'],
+      dep_bt: ['br_an'], dep_paed: ['br_an'], dep_neuro: ['br_vl'], dep_ent: ['br_vl'], dep_sped: ['br_an'] };
+    s.departments.forEach(function (d) { d.branchIds = runs[d.id] || []; });
+    s.users.push(Object.assign({ id: 'u_desk2', name: 'Imran Sheikh', role: 'admin', email: 'imran@clinic.example', deptId: '' }, DEMO_PW));
+    s.users.push(Object.assign({ id: 'u_hr', name: 'Pooja Menon', role: 'hr', email: 'pooja@clinic.example', deptId: '', title: 'HR manager' }, DEMO_PW));
+    s.users.forEach(function (u) {
+      if (u.id === 'u_sup' || u.id === 'u_hr') return;
+      if (u.id === 'u_desk2') { u.branchId = 'br_vl'; return; }
+      if (u.id === 'u_desk') { u.branchId = 'br_an'; return; }
+      const d = s.departments.find(function (x) { return x.id === u.deptId; });
+      u.branchId = d && d.branchIds.length === 1 ? d.branchIds[0] : 'br_an';
+    });
+    // Arjun (physio) is based at Velachery and does two days at Anna Nagar; Neha (OT) works at both.
+    U('u_pt').branchId = 'br_vl'; U('u_pt').branchIds = ['br_an'];
+    U('u_ot').branchIds = ['br_vl'];
+    U('u_ent').branchIds = ['br_an'];
+    const home = { p_arjun: 'br_vl', p_suresh: 'br_vl', p_ananya: 'br_vl', p_ishaan: 'br_vl' };
+    s.patients.forEach(function (p) { p.homeBranchId = home[p.id] || 'br_an'; });
+    s.episodes.forEach(function (e) {
+      const p = s.patients.find(function (x) { return x.id === e.patientId; }) || {};
+      e.branchId = L.defaultBranchFor(s, e.deptId, [p.homeBranchId]);
+    });
+    s.referrals.forEach(function (r) {
+      if (!r.toDeptId) return;
+      const ep = s.episodes.find(function (e) { return e.referralId === r.id; });
+      const from = s.episodes.find(function (e) { return e.patientId === r.patientId && e.deptId === r.fromDeptId; });
+      r.toBranchId = (ep && ep.branchId) || ''; r.fromBranchId = (from && from.branchId) || (U(r.fromId) || {}).branchId || '';
+    });
+    // A referral across branches, waiting for the AVT head: Ishaan is seen in Velachery, AVT runs only at Anna Nagar.
+    const r = L.referToDept(s, { patientId: 'p_ishaan', toDeptId: 'dep_avt', priority: 'Soon', reason: 'Fluctuating conductive loss with unclear speech sounds; listening programme while ENT treats the glue ear' }, U('u_aud'));
+    if (r && r.notes) r.notes.forEach(function (n) { n.to.forEach(function (to) { s.messages.push({ id: L.uid('msg'), to: to, from: 'u_aud', at: new Date().toISOString(), subject: n.subject, body: n.body, link: n.link, kind: n.kind, patientId: n.patientId, read: false }); }); });
+    s.appointments.forEach(function (a) { if (!a.branchId) a.branchId = L.apptBranch(s, a); });
+
+    // Staff files.
+    const ago = function (days) { return L.addDays(t, -days); };
+    const REG = { 'slp-dx': 'RCI', slp: 'RCI', audiology: 'RCI', avt: 'RCI', sped: 'RCI', bt: 'RCI', ot: 'AIOTA', pt: 'Tamil Nadu Physiotherapy Council', medical: 'Tamil Nadu Medical Council' };
+    const QUAL = { 'slp-dx': 'MASLP', slp: 'MASLP', audiology: 'MSc Audiology', avt: 'BASLP, LSLS Cert. AVT', sped: 'B.Ed (Special Education)', bt: 'MSc Psychology, BCBA', ot: 'MOT', pt: 'MPT (Neuro)', medical: 'MBBS, MD' };
+    let n = 0;
+    s.users.forEach(function (u) {
+      n++;
+      const d = s.departments.find(function (x) { return x.id === u.deptId; });
+      const docs = {};
+      L.HR_DOCS.forEach(function (k) { docs[k] = true; });
+      const rec = { id: 'hr_' + u.id, userId: u.id, employeeId: 'BS-' + String(100 + n), type: u.role === 'student' ? 'intern' : 'full', startDate: ago(400 + n * 37), probationEnd: '',
+        endDate: '', hoursPerWeek: u.role === 'student' ? 20 : 45, reportsTo: '', phone: '+91 98' + String(40000000 + n * 1234567).slice(0, 8), emergency: { name: '', phone: '', relation: '' },
+        qualifications: d ? QUAL[d.discipline] || '' : '', registrations: [], docs: docs, entitlement: {}, cpd: [], appraisals: [], cpdTarget: 0, notes: '' };
+      if (d && u.role !== 'student' && REG[d.discipline]) rec.registrations.push({ body: REG[d.discipline], number: (REG[d.discipline] === 'RCI' ? 'A' : 'R') + String(31000 + n * 97), expires: L.addDays(t, 200 + n * 23) });
+      if (u.role !== 'student') {
+        rec.appraisals.push({ date: ago(140 + n * 5), by: u.role === 'supervisor' && u.deptId ? 'u_sup' : (s.users.find(function (x) { return x.role === 'supervisor' && x.deptId === u.deptId && x.id !== u.id; }) || { id: 'u_sup' }).id, rating: 'Meets expectations', summary: 'Good year; steady caseload and clear notes.', nextDate: L.addDays(t, 220 - n * 5) });
+        rec.cpd.push({ date: ago(60 + n), title: n % 2 ? 'Clinical supervision workshop' : 'Online course: evidence-based practice', hours: 6 + (n % 4) });
+        if (n % 5) rec.cpd.push({ date: ago(150 + n), title: 'National conference (' + (d ? d.name : 'clinic') + ')', hours: 14 });
+        rec.cpdTarget = 20;
+      }
+      const sup = s.users.find(function (x) { return x.role === 'supervisor' && x.deptId === u.deptId && x.id !== u.id; });
+      rec.reportsTo = u.role === 'supervisor' ? (u.deptId ? 'u_sup' : '') : sup ? sup.id : 'u_sup';
+      s.hr.push(rec);
+    });
+    const H = function (uid) { return s.hr.find(function (h) { return h.userId === uid; }); };
+    // Kiran's RCI registration runs out in six weeks; Farah's ran out ten days ago.
+    H('u_aud').registrations[0].expires = L.addDays(t, 40);
+    H('u_bt').registrations[0].expires = ago(10);
+    // Imran joined the Velachery front desk last month: two documents still to bring, probation ends soon.
+    Object.assign(H('u_desk2'), { startDate: ago(70), probationEnd: L.addDays(t, 20), docs: Object.assign({}, H('u_desk2').docs, { 'Police verification': false, 'Degree certificates': false }) });
+    // Sam's appraisal is overdue; Arjun works part-time.
+    H('u_ther').appraisals = [{ date: ago(400), by: 'u_sltsup', rating: 'Exceeds expectations', summary: 'Strong with families; mentor for students.', nextDate: ago(35) }];
+    Object.assign(H('u_pt'), { type: 'part', hoursPerWeek: 24, entitlement: { annual: 9, sick: 6, study: 3 } });
+    Object.assign(H('u_ent'), { type: 'visiting', hoursPerWeek: 8, notes: 'Consultant fee per clinic, invoiced monthly. Tuesdays at Velachery, alternate Fridays at Anna Nagar.' });
+    H('u_ther').notes = 'Asked about moving to four days a week from April. Discuss at the appraisal.';
+    H('u_hr').qualifications = 'MBA (HR)';
+    H('u_ther').emergency = { name: 'Grace Okafor', phone: '+91 98450 22110', relation: 'Spouse' };
+    // Leave already taken this year, so the balances have something to show.
+    const yr = t.slice(0, 4);
+    const past = function (id, uid, from, days, reason, status) {
+      if (from.slice(0, 4) !== yr) return;
+      s.leave.push({ id: id, userId: uid, from: from, to: L.addDays(from, days - 1), reason: reason, note: '', status: status || 'approved', createdAt: new Date().toISOString(), apptIds: [] });
+    };
+    past('lv_sam_a', 'u_ther', ago(70), 5, 'Annual leave');
+    past('lv_neha_s', 'u_ot', ago(25), 2, 'Sick leave');
+    past('lv_lak_t', 'u_avt', ago(45), 2, 'Conference / training');
+    past('lv_rina_a', 'u_desk', ago(100), 6, 'Annual leave');
+    past('lv_arjun_a', 'u_pt', ago(30), 4, 'Annual leave');
+    // Imran timed in this month at Velachery.
+    for (let back = 20; back >= 0; back--) {
+      const d = L.addDays(t, -back);
+      if (new Date(d + 'T12:00:00Z').getUTCDay() === 0) continue;
+      s.timeclock.push({ id: 'clk_u_desk2_' + d, userId: 'u_desk2', deptId: '', date: d, in: '08:4' + (back % 6), out: back === 0 ? '' : '17:3' + (back % 5), breaks: back === 0 ? [] : [{ from: '13:00', to: '13:30' }], edits: [] });
+    }
+  }
+
   function seed() {
     const t = L.todayISO();
     const s = blank();
@@ -1617,6 +1720,7 @@
       else if (p.caseCode && p.firstDeptId) p.caseCode = p.caseCode.replace(/^[A-Z0-9]+-/, L.deptCodeOf(s.departments, p.firstDeptId) + '-');
     });
 
+    seedBranchesHr(s, t);
     s.patients.forEach(function (p) { ledgerFromFlags(s, p, 'paper', true); });
     s.audit.push({ at: new Date().toISOString(), userId: '', user: 'System', action: 'Loaded demo data', patientId: null, target: '', detail: '' });
     return s;
@@ -1733,6 +1837,10 @@
     mirrorSpeech: function (p) { L.mirrorSpeech(state, p); },
     dept: function (id) { return L.deptOf(state.departments, id); },
     departments: function (all) { return state.departments.filter(function (d) { return all || d.active !== false; }); },
+    branches: function (all) { return (state.branches || []).filter(function (b) { return all || b.active !== false; }); },
+    branch: function (id) { return L.branchOf(state, id); },
+    hrOf: function (uid) { return L.hrRecordOf(state, uid); },
+    prefs: function (uid) { return L.prefsOf(state, uid); },
     evaluationsFor: function (pid) { return state.evaluations.filter(function (e) { return e.patientId === pid; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }); },
     evaluation: function (id) { return state.evaluations.find(function (e) { return e.id === id; }); },
     episodesFor: function (pid) { return state.episodes.filter(function (e) { return e.patientId === pid; }); },

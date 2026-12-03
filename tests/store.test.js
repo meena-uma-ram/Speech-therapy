@@ -93,10 +93,11 @@ test('the demo shows every department: staff, referrals in every state, devices 
   assert.ok(st.episodes.some((e) => e.status === 'desk'), 'an accepted request is waiting at the front desk');
 });
 
-test('demo: a director, a front desk, and a supervisor, clinician and student per department', () => {
+test('demo: a director, a front desk at each branch, HR, and a supervisor, clinician and student per department', () => {
   const { S } = boot('demo');
   const st = S.state;
-  assert.strictEqual(st.users.filter((u) => u.role === 'admin').length, 1);
+  assert.deepStrictEqual(st.users.filter((u) => u.role === 'admin').map((u) => u.branchId).sort(), st.branches.map((b) => b.id).sort());
+  assert.strictEqual(st.users.filter((u) => u.role === 'hr').length, 1);
   assert.strictEqual(st.users.filter((u) => u.role === 'supervisor' && !u.deptId).length, 1);
   st.departments.forEach((d) => {
     const people = st.users.filter((u) => u.deptId === d.id);

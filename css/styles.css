@@ -1042,3 +1042,20 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 .seg-toggle a { padding: 6px 10px; text-decoration: none; color: inherit; }
 .seg-toggle a.on { background: var(--primary); color: var(--primary-ink); }
 @media print { .me-menu, .mic-btn { display: none !important; } }
+
+/* ---------- branches, HR and customisable menus ---------- */
+.nav-customise { margin: 14px 0 0; padding: 7px 12px; width: 100%; text-align: left; font: inherit; font-size: .82rem; color: var(--rail-muted, var(--muted)); background: none; border: 1px dashed rgba(255, 255, 255, .16); border-radius: 8px; cursor: pointer; }
+.nav-customise:hover, .nav-customise:focus-visible { color: #fff; border-color: var(--accent); }
+.rb-branch select { font: inherit; font-size: .85rem; min-height: 32px; padding: 3px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.branch-chip { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+.tab-gear { position: sticky; right: 0; background: var(--bg); border: 0; border-bottom: 2px solid transparent; cursor: pointer; font: inherit; color: var(--muted); margin-left: auto; padding-inline: 12px; }
+.tab-gear:hover, .tab-gear:focus-visible { color: var(--primary); }
+.cust-list { list-style: none; margin: 8px 0 14px; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+.cust-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--border); }
+.cust-list li:first-child { border-top: 0; }
+.cust-move { display: flex; gap: 2px; flex-shrink: 0; }
+.cust-move .btn { min-width: 34px; padding-inline: 8px; }
+.module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 18px; margin: 10px 0 14px; }
+.doc-check li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+td .bad, strong.bad { color: var(--bad, #b3261e); }
+@media (max-width: 760px) { .nav-customise { display: none; } .rb-branch select { max-width: 150px; } }

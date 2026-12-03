@@ -226,7 +226,8 @@
     therapist: { label: 'Speech therapist', dept: 'Therapy' },
     supervisor: { label: 'Clinical supervisor', dept: 'Therapy' },
     student: { label: 'Student clinician', dept: 'Therapy' },
-    admin: { label: 'Front desk', dept: 'Front desk' }
+    admin: { label: 'Front desk', dept: 'Front desk' },
+    hr: { label: 'HR', dept: 'HR' }
   };
 
   /*
@@ -277,6 +278,7 @@
   function jobTitle(user, departments) {
     if (!user) return '';
     if (user.role === 'admin') return ROLES.admin.label;
+    if (user.role === 'hr') return user.title || 'HR';
     if (isOrgLead(user)) return 'Director';
     const d = deptOf(departments, user.deptId);
     if (!d) return (ROLES[user.role] || {}).label || user.role;
@@ -416,9 +418,10 @@
     if (!ep) {
       ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: 'waiting', assignedTo: '', source: a.source || 'direct',
         referralId: a.referralId || '', priority: a.priority || 'Routine', reason: a.reason || '', openedAt: todayISO(), closedAt: '',
-        origin: a.origin || (a.source === 'intake' ? { kind: 'walk-in', label: 'Walk-in' } : originOf(by, state.departments)) };
+        origin: a.origin || (a.source === 'intake' ? { kind: 'walk-in', label: 'Walk-in' } : originOf(by, state.departments)),
+        branchId: a.branchId || defaultBranchFor(state, d.id, [p.homeBranchId, by && by.branchId]) };
       state.episodes.push(ep);
-    } else ep.status = 'waiting';
+    } else { ep.status = 'waiting'; if (a.branchId) ep.branchId = a.branchId; else if (!ep.branchId) ep.branchId = defaultBranchFor(state, d.id, [p.homeBranchId, by && by.branchId]); }
     enterSpeechQueues(state, p, d, ep, by && by.id, a.priority, a.reason);
     const notes = [];
     if (a.source === 'intake') {
@@ -436,17 +439,23 @@
     if (!d || d.active === false) return { error: 'Choose an active department.' };
     if (openEpisodeIn(state, p.id, d.id)) return { error: p.caseCode + ' is already with ' + d.name + '.' };
     if (!String(a.reason || '').trim()) return { error: 'Say why you are referring.' };
-    const ref = { id: uid('ref'), patientId: p.id, fromId: by ? by.id : '', fromDeptId: a.fromDeptId != null ? a.fromDeptId : (by && by.deptId) || '',
+    if (a.toBranchId && !runsAt(state, d.id, a.toBranchId)) return { error: d.name + ' does not run at ' + ((branchOf(state, a.toBranchId) || {}).name || 'that branch') + '.' };
+    const fromDeptId = a.fromDeptId != null ? a.fromDeptId : (by && by.deptId) || '';
+    const fromEp = fromDeptId ? (state.episodes || []).find(function (e) { return e.patientId === p.id && e.deptId === fromDeptId && e.branchId && e.status !== 'declined'; }) : null;
+    const fromBranchId = (fromEp && fromEp.branchId) || (by && by.branchId) || '';
+    const toBranchId = a.toBranchId || defaultBranchFor(state, d.id, [fromBranchId, p.homeBranchId]);
+    const ref = { id: uid('ref'), patientId: p.id, fromId: by ? by.id : '', fromDeptId: fromDeptId,
       toDeptId: d.id, source: 'referral', reason: String(a.reason).trim(), priority: a.priority || 'Routine', status: 'pending', at: todayISO(),
-      shareDocs: a.shareDocs || [], origin: originOf(by, state.departments, a.outsideName) };
+      shareDocs: a.shareDocs || [], origin: originOf(by, state.departments, a.outsideName), fromBranchId: fromBranchId, toBranchId: toBranchId };
     state.referrals.push(ref);
     const ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: 'referred', assignedTo: '', source: 'referral', referralId: ref.id,
-      priority: ref.priority, reason: ref.reason, openedAt: todayISO(), closedAt: '', origin: ref.origin };
+      priority: ref.priority, reason: ref.reason, openedAt: todayISO(), closedAt: '', origin: ref.origin, branchId: toBranchId };
     state.episodes.push(ep);
     const from = deptOf(state.departments, ref.fromDeptId);
+    const other = crossBranch(ref) ? ' · at ' + ((branchOf(state, toBranchId) || {}).name || '') + ' (another branch)' : '';
     return { referral: ref, episode: ep, notes: [{ to: headsOf(state, d.id), kind: 'referral', patientId: p.id, link: '#/dept?dept=' + d.id + '&tab=in',
-      subject: 'Referral (' + ref.priority + ') to ' + d.name + ' – ' + (p.caseCode || ''),
-      body: 'From ' + (by ? by.name : '') + (from ? ', ' + from.name : '') + '.\n' + ref.reason }] };
+      subject: 'Referral (' + ref.priority + ') to ' + d.name + other + ' – ' + (p.caseCode || ''),
+      body: 'From ' + (by ? by.name : '') + (from ? ', ' + from.name : '') + (fromBranchId && multiBranch(state) ? ' at ' + ((branchOf(state, fromBranchId) || {}).name || '') : '') + '.\n' + ref.reason }] };
   }
 
   /* Only the receiving department's own staff run it; the director oversees but does not answer or allot. */
@@ -487,7 +496,8 @@
       condition: a.condition || '', caseCode: a.caseCode || '', firstDeptId: a.toDeptId || '', status: 'requested', requestedBy: by ? by.id : '', requestedAt: new Date().toISOString(), consent: {},
       reminders: { channel: 'default', phone: '', optIn: false, optInAt: '', optInBy: '' }, sessionsAllotted: 0 };
     state.patients.push(p);
-    const r = referToDept(state, { patientId: p.id, toDeptId: a.toDeptId, reason: a.reason, priority: a.priority, outsideName: a.outsideName, fromDeptId: by && by.role === 'admin' ? '' : undefined }, by);
+    if (a.homeBranchId) p.homeBranchId = a.homeBranchId;
+    const r = referToDept(state, { patientId: p.id, toDeptId: a.toDeptId, toBranchId: a.toBranchId, reason: a.reason, priority: a.priority, outsideName: a.outsideName, fromDeptId: by && by.role === 'admin' ? '' : undefined }, by);
     if (r.error) { state.patients.splice(state.patients.indexOf(p), 1); return r; }
     r.patient = p;
     return r;
@@ -500,7 +510,7 @@
     if (!by || by.role !== 'admin') return { error: 'The front desk registers patients.' };
     const p = (state.patients || []).find(function (x) { return x.id === ep.patientId; });
     if (p && p.status === 'requested') { p.status = 'registered'; p.registeredAt = new Date().toISOString(); p.registeredBy = by.id; }
-    const r = admitToDept(state, { patientId: ep.patientId, deptId: ep.deptId, source: ep.source, referralId: ep.referralId, priority: ep.priority, reason: ep.reason, origin: ep.origin }, by);
+    const r = admitToDept(state, { patientId: ep.patientId, deptId: ep.deptId, source: ep.source, referralId: ep.referralId, priority: ep.priority, reason: ep.reason, origin: ep.origin, branchId: ep.branchId }, by);
     if (r.error) return r;
     r.episode.registeredBy = by.id; r.episode.registeredAt = todayISO();
     const d = deptOf(state.departments, ep.deptId) || { name: '' };
@@ -1855,9 +1865,228 @@
   };
   const DIARY_VIA = { phone: 'Told us by phone', visit: 'Told us at a visit', message: 'Sent by message', family: 'Entered by the family', clinician: 'Clinician’s note' };
 
-  const DEMO_VERSION = 10;
+
+  /* ---------- branches: one organisation, several sites ----------
+   * A department runs at some branches (d.branchIds; none listed means every branch). Each department episode records
+   * the branch where that department sees the patient, so one patient can have therapy at one branch and audiology at
+   * another. Staff have a home branch (u.branchId) and may also work at others (u.branchIds). With one branch or none,
+   * nothing about branches shows anywhere.
+   */
+  function activeBranches(state) { return ((state && state.branches) || []).filter(function (b) { return b.active !== false; }); }
+  function multiBranch(state) { return activeBranches(state).length > 1; }
+  function branchOf(state, id) { return id ? ((state && state.branches) || []).find(function (b) { return b.id === id; }) || null : null; }
+  function deptBranches(state, deptId) {
+    const all = activeBranches(state), d = deptOf(state && state.departments, deptId);
+    if (!d || !(d.branchIds || []).length) return all;
+    return all.filter(function (b) { return d.branchIds.indexOf(b.id) >= 0; });
+  }
+  function runsAt(state, deptId, branchId) { return !branchId || deptBranches(state, deptId).some(function (b) { return b.id === branchId; }); }
+  function userBranchIds(user) {
+    const out = [];
+    [user && user.branchId].concat((user && user.branchIds) || []).forEach(function (id) { if (id && out.indexOf(id) < 0) out.push(id); });
+    return out;
+  }
+  /* Staff with no branch set work everywhere (the director, HR, visiting consultants not yet placed). */
+  function worksAt(user, branchId) { const ids = userBranchIds(user); return !branchId || !ids.length || ids.indexOf(branchId) >= 0; }
+  /* The first of the preferred branches that runs the department, else the only (or first) one that does. */
+  function defaultBranchFor(state, deptId, prefer) {
+    const opts = deptBranches(state, deptId);
+    if (!opts.length) return '';
+    const hit = (prefer || []).find(function (id) { return id && opts.some(function (b) { return b.id === id; }); });
+    return hit || opts[0].id;
+  }
+  /* Where a session happens: as booked, else where the patient's department sees them, else their usual branch. */
+  function apptBranch(state, a) {
+    if (!a) return '';
+    if (a.branchId) return a.branchId;
+    const dept = apptDept(state, a);
+    const ep = (state.episodes || []).find(function (e) { return e.patientId === a.patientId && e.deptId === dept && e.branchId && e.status !== 'declined'; });
+    if (ep) return ep.branchId;
+    const p = (state.patients || []).find(function (x) { return x.id === a.patientId; });
+    return (p && p.homeBranchId) || '';
+  }
+  /* Filter helper: records with no branch known show in every branch's view, so nothing is ever lost from sight. */
+  function inBranch(branchId, recBranch) { return !branchId || branchId === 'all' || !recBranch || recBranch === branchId; }
+  /* Which branch each department sees this patient at: [{ deptId, branchId, status }]. */
+  function patientBranches(state, pid) {
+    return (state.episodes || []).filter(function (e) { return e.patientId === pid && OPEN_EPISODE.indexOf(e.status) >= 0 && e.branchId; })
+      .map(function (e) { return { deptId: e.deptId, branchId: e.branchId, status: e.status }; });
+  }
+  function crossBranch(ref) { return !!(ref && ref.fromBranchId && ref.toBranchId && ref.fromBranchId !== ref.toBranchId); }
+  /* One row per branch for a period: patients in care, sessions, attended, income received and referrals between branches. */
+  function branchSummary(state, from, to) {
+    const rows = activeBranches(state).map(function (b) {
+      return { branch: b, inCare: 0, newPatients: 0, sessions: 0, attended: 0, missed: 0, income: 0, referralsIn: 0, referralsOut: 0, staff: 0, depts: 0 };
+    });
+    const row = function (id) { return rows.find(function (r) { return r.branch.id === id; }); };
+    (state.episodes || []).forEach(function (e) {
+      const r = row(e.branchId);
+      if (!r) return;
+      if (e.status === 'active') r.inCare++;
+      const o = String(e.openedAt || '').slice(0, 10);
+      if (o >= from && o <= to && e.status !== 'declined') r.newPatients++;
+    });
+    (state.appointments || []).forEach(function (a) {
+      if (a.busy || a.date < from || a.date > to || a.status === 'cancelled') return;
+      const r = row(apptBranch(state, a));
+      if (!r) return;
+      r.sessions++;
+      if (a.status === 'attended' || a.status === 'completed') r.attended++;
+      if (a.status === 'missed') r.missed++;
+      if (a.payment && (a.payment.status === 'paid' || a.payment.status === 'insurance')) r.income += Number(a.payment.amount) || 0;
+    });
+    (state.referrals || []).forEach(function (f) {
+      if (!crossBranch(f) || f.at < from || f.at > to) return;
+      const a = row(f.toBranchId), b = row(f.fromBranchId);
+      if (a) a.referralsIn++;
+      if (b) b.referralsOut++;
+    });
+    (state.users || []).forEach(function (u) { userBranchIds(u).forEach(function (id) { const r = row(id); if (r) r.staff++; }); });
+    rows.forEach(function (r) { r.depts = (state.departments || []).filter(function (d) { return d.active !== false && runsAt(state, d.id, r.branch.id); }).length; });
+    return rows;
+  }
+
+  /* ---------- HR: staff files, leave balances, registrations, CPD and appraisals ----------
+   * Staff files live in their own collection (state.hr, one per person, id 'hr_' + userId) because the users list is
+   * shared with everyone. HR and the director read and change them; the person reads their own, without HR's notes.
+   * HR never sees patients.
+   */
+  const EMPLOYMENT_TYPES = { full: 'Full-time', part: 'Part-time', contract: 'Contract', visiting: 'Visiting consultant', intern: 'Intern / trainee', volunteer: 'Volunteer' };
+  const HR_DOCS = ['Photo ID', 'Address proof', 'Degree certificates', 'Professional registration', 'Signed contract', 'Confidentiality agreement', 'Police verification', 'Bank details for salary'];
+  const LEAVE_BUCKETS = { annual: 'Annual', sick: 'Sick', study: 'Study & training', other: 'Other' };
+  const DEFAULT_ENTITLEMENT = { annual: 18, sick: 12, study: 5 };
+  function leaveBucket(reason) {
+    const r = String(reason || '').toLowerCase();
+    if (/annual|holiday|vacation|casual/.test(r)) return 'annual';
+    if (/sick|medical|ill/.test(r)) return 'sick';
+    if (/study|exam|conference|training|course|cpd/.test(r)) return 'study';
+    return 'other';
+  }
+  /* Working days (Monday to Saturday) between two dates, both included, counting only those inside [from, to]. */
+  function workdaysBetween(a, b, from, to) {
+    let n = 0;
+    const start = from && a < from ? from : a, end = to && b > to ? to : b;
+    for (let d = start; d <= end; d = addDays(d, 1)) { if (new Date(d + 'T12:00:00Z').getUTCDay() !== 0) n++; }
+    return n;
+  }
+  function hrRecordOf(state, userId) { return ((state && state.hr) || []).find(function (h) { return h.userId === userId; }) || null; }
+  /* Leave for one person in one year: per bucket, allowed (entitlement), taken (approved, past), booked (approved, future, or asked for) and left. */
+  function leaveBalance(state, userId, year, today) {
+    today = today || todayISO();
+    const rec = hrRecordOf(state, userId) || {};
+    const ent = Object.assign({}, DEFAULT_ENTITLEMENT, rec.entitlement || {});
+    const from = year + '-01-01', to = year + '-12-31';
+    const out = {};
+    Object.keys(LEAVE_BUCKETS).forEach(function (k) { out[k] = { allowed: k === 'other' ? null : Number(ent[k]) || 0, taken: 0, booked: 0, left: null }; });
+    (state.leave || []).forEach(function (l) {
+      if (l.busy || l.userId !== userId || l.status === 'declined' || l.to < from || l.from > to) return;
+      const b = out[leaveBucket(l.reason)];
+      const pastTo = l.to < today ? l.to : addDays(today, -1);
+      const past = l.status === 'requested' ? 0 : (l.from < today ? workdaysBetween(l.from, pastTo, from, to) : 0);
+      b.taken += past;
+      b.booked += workdaysBetween(l.from, l.to, from, to) - past;
+    });
+    Object.keys(out).forEach(function (k) { if (out[k].allowed != null) out[k].left = out[k].allowed - out[k].taken - out[k].booked; });
+    return out;
+  }
+  function daysUntil(iso, today) { return iso ? Math.round((Date.parse(iso + 'T12:00:00Z') - Date.parse((today || todayISO()) + 'T12:00:00Z')) / 86400000) : null; }
+  /* What HR should act on for one person: registrations, documents, probation, appraisal, CPD. Level 'bad' or 'warn'. */
+  function hrAlerts(rec, user, today) {
+    today = today || todayISO();
+    const out = [];
+    if (!rec) return user && user.role !== 'student' ? [{ kind: 'file', level: 'warn', text: 'No staff file yet' }] : [];
+    if (rec.endDate && rec.endDate < today) return [];
+    (rec.registrations || []).forEach(function (r) {
+      const d = daysUntil(r.expires, today);
+      if (d == null) return;
+      if (d < 0) out.push({ kind: 'registration', level: 'bad', text: (r.body || 'Registration') + ' expired ' + formatDate(r.expires, { day: 'numeric', month: 'short', year: 'numeric' }) });
+      else if (d <= 60) out.push({ kind: 'registration', level: 'warn', text: (r.body || 'Registration') + ' expires in ' + d + ' day' + (d === 1 ? '' : 's') });
+    });
+    const missing = HR_DOCS.filter(function (k) { return !(rec.docs || {})[k]; });
+    if (missing.length) out.push({ kind: 'docs', level: 'warn', text: missing.length + ' document' + (missing.length === 1 ? '' : 's') + ' to collect' });
+    const pd = daysUntil(rec.probationEnd, today);
+    if (pd != null && pd >= 0 && pd <= 30) out.push({ kind: 'probation', level: 'warn', text: 'Probation ends in ' + pd + ' day' + (pd === 1 ? '' : 's') });
+    const last = (rec.appraisals || []).map(function (a) { return a.date; }).sort().pop() || '';
+    const next = (rec.appraisals || []).map(function (a) { return a.nextDate; }).filter(Boolean).sort().pop() || '';
+    // Students, interns and volunteers have supervision and coursework, not appraisals.
+    const appraised = !(user && user.role === 'student') && ['intern', 'volunteer'].indexOf(rec.type) < 0;
+    const due = !appraised ? '' : next || (last ? addYears(last, 1) : rec.startDate ? addYears(rec.startDate, 1) : '');
+    if (due && due <= addDays(today, 30)) out.push({ kind: 'appraisal', level: due < today ? 'bad' : 'warn', text: 'Appraisal ' + (due < today ? 'overdue since ' : 'due ') + formatDate(due, { day: 'numeric', month: 'short', year: 'numeric' }) });
+    if (rec.cpdTarget) {
+      const y = today.slice(0, 4), h = (rec.cpd || []).filter(function (c) { return String(c.date).slice(0, 4) === y; }).reduce(function (n, c) { return n + (Number(c.hours) || 0); }, 0);
+      if (today.slice(5) >= '10-01' && h < rec.cpdTarget) out.push({ kind: 'cpd', level: 'warn', text: 'CPD ' + h + ' of ' + rec.cpdTarget + ' hours this year' });
+    }
+    return out;
+  }
+  function seesHr(user) { return !!user && (user.role === 'hr' || isOrgLead(user)); }
+  /* One row per person for a month: days in, hours, leave days and missing time-outs, for payroll. */
+  function payrollRows(state, ym, today) {
+    today = today || todayISO();
+    const from = ym + '-01';
+    const last = toISODate(new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0));
+    return (state.users || []).filter(function (u) { return !u.busy; }).map(function (u) {
+      const recs = (state.timeclock || []).filter(function (r) { return r.userId === u.id && r.date >= from && r.date <= last; });
+      const mins = recs.reduce(function (n, r) { return n + (workedMinutes(r) || 0); }, 0);
+      const leave = {};
+      Object.keys(LEAVE_BUCKETS).forEach(function (k) { leave[k] = 0; });
+      (state.leave || []).forEach(function (l) {
+        if (l.busy || l.userId !== u.id || ['approved', 'covered'].indexOf(l.status) < 0 || l.to < from || l.from > last) return;
+        leave[leaveBucket(l.reason)] += workdaysBetween(l.from, l.to, from, last);
+      });
+      const h = hrRecordOf(state, u.id) || {};
+      return { user: u, employeeId: h.employeeId || '', type: EMPLOYMENT_TYPES[h.type] || '', days: recs.filter(function (r) { return r.in; }).length, minutes: mins,
+        missing: recs.filter(function (r) { return clockStatus(r, today) === 'missing'; }).length, leave: leave };
+    });
+  }
+  function csvCell(v) { const s = String(v == null ? '' : v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+  function payrollCsv(rows, departments) {
+    const head = ['Employee ID', 'Name', 'Department', 'Employment', 'Days in', 'Hours', 'Annual leave days', 'Sick leave days', 'Study leave days', 'Other leave days', 'Missing time-outs'];
+    return [head].concat(rows.map(function (r) {
+      return [r.employeeId, r.user.name, (deptOf(departments, r.user.deptId) || {}).name || '', r.type, r.days, (r.minutes / 60).toFixed(2), r.leave.annual, r.leave.sick, r.leave.study, r.leave.other, r.missing];
+    })).map(function (row) { return row.map(csvCell).join(','); }).join('\n');
+  }
+
+  /* ---------- a menu each person can shape ----------
+   * Clinic modules (the director switches a feature off for everyone) and each person's own menu and tabs:
+   * hidden items and their order. Hiding is tidiness, not access: pages keep their own access rules.
+   */
+  const MODULES = {
+    billing: { label: 'Billing & budgets', nav: ['billing'], tabs: ['billing'] },
+    registers: { label: 'Registers', nav: ['registers'] },
+    materials: { label: 'Materials', nav: ['materials'] },
+    reports: { label: 'Family reports & reminders', nav: ['reports'] },
+    goals: { label: 'Goals page', nav: ['goals'] },
+    team: { label: 'Team calendar', nav: ['team'] },
+    requests: { label: 'Online requests', nav: ['requests'] },
+    attendance: { label: 'Time in / time out', nav: ['attendance'] },
+    hr: { label: 'HR', nav: ['hr'] },
+    diary: { label: 'Symptom diary', tabs: ['diary'] },
+    previsit: { label: 'Pre-visit history', tabs: ['previsit'] },
+    coursework: { label: 'Students & coursework', nav: ['cases'], tabs: ['review'] }
+  };
+  const LOCKED_NAV = ['home', 'privacy'];
+  function moduleOn(settings, key) { return !(settings && settings.modules && settings.modules[key] === false); }
+  /* Nav keys or tab keys switched off by the clinic. kind: 'nav' or 'tabs'. */
+  function modulesOff(settings, kind) {
+    const out = [];
+    Object.keys(MODULES).forEach(function (k) { if (!moduleOn(settings, k)) (MODULES[k][kind] || []).forEach(function (x) { out.push(x); }); });
+    return out;
+  }
+  /* Apply a person's choices to a list of [key, label] items: their order first, then anything new, without what they hid. */
+  function arrange(items, pref, locked) {
+    pref = pref || {};
+    locked = locked || [];
+    const keys = items.map(function (t) { return t[0]; });
+    const order = (pref.order || []).filter(function (k) { return keys.indexOf(k) >= 0; });
+    keys.forEach(function (k) { if (order.indexOf(k) < 0) order.push(k); });
+    const hidden = (pref.hidden || []).filter(function (k) { return locked.indexOf(k) < 0; });
+    return order.filter(function (k) { return hidden.indexOf(k) < 0; }).map(function (k) { return items[keys.indexOf(k)]; });
+  }
+  function prefsOf(state, userId) { return ((state && state.prefs) || []).find(function (p) { return p.userId === userId; }) || null; }
+
+  const DEMO_VERSION = 11;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.03 · Home, time clock, holistic record';
+  const APP_VERSION = '2026.12.04 · Branches, HR, your own menu';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -1891,7 +2120,12 @@
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
     weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink,
     MEETING_APPS: MEETING_APPS, meetingLink: meetingLink, icsCalendar: icsCalendar, calendarLinks: calendarLinks,
-    CHANNELS: CHANNELS, reminderChannel: reminderChannel, fillTemplate: fillTemplate, templateWarnings: templateWarnings, smsParts: smsParts, maskPhone: maskPhone
+    CHANNELS: CHANNELS, reminderChannel: reminderChannel, fillTemplate: fillTemplate, templateWarnings: templateWarnings, smsParts: smsParts, maskPhone: maskPhone,
+    activeBranches: activeBranches, multiBranch: multiBranch, branchOf: branchOf, deptBranches: deptBranches, runsAt: runsAt, userBranchIds: userBranchIds, worksAt: worksAt,
+    defaultBranchFor: defaultBranchFor, apptBranch: apptBranch, inBranch: inBranch, patientBranches: patientBranches, crossBranch: crossBranch, branchSummary: branchSummary,
+    EMPLOYMENT_TYPES: EMPLOYMENT_TYPES, HR_DOCS: HR_DOCS, LEAVE_BUCKETS: LEAVE_BUCKETS, DEFAULT_ENTITLEMENT: DEFAULT_ENTITLEMENT, leaveBucket: leaveBucket, workdaysBetween: workdaysBetween,
+    hrRecordOf: hrRecordOf, leaveBalance: leaveBalance, hrAlerts: hrAlerts, seesHr: seesHr, payrollRows: payrollRows, payrollCsv: payrollCsv,
+    MODULES: MODULES, LOCKED_NAV: LOCKED_NAV, moduleOn: moduleOn, modulesOff: modulesOff, arrange: arrange, prefsOf: prefsOf
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

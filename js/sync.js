@@ -9,7 +9,7 @@
   const L = typeof module !== 'undefined' && module.exports ? require('./logic.js') : root.Logic;
 
   // Per-device display preferences: never sent to the server.
-  const LOCAL_SETTINGS = ['currentUserId', 'hideNames', 'scheduleView'];
+  const LOCAL_SETTINGS = ['currentUserId', 'hideNames', 'scheduleView', 'branchView'];
   // Settings anyone may change (the rest are clinic-wide and belong to supervisors).
   const SHARED_SETTINGS = ['nextCaseNo', 'lastRetentionRun'];
   const MAPS = ['settings', 'packed'];
@@ -63,7 +63,7 @@
    * them (supervisors stay organisation-wide) and open an episode for every patient. Safe to run more than once.
    */
   function migrateDepartments(state) {
-    ['departments', 'episodes', 'devices', 'fittings', 'evaluations', 'services', 'registers', 'timeclock', 'intakes', 'diary'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
+    ['departments', 'episodes', 'devices', 'fittings', 'evaluations', 'services', 'registers', 'timeclock', 'intakes', 'diary', 'branches', 'hr', 'prefs'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
     if (!state.departments.length) state.departments = clone(L.DEFAULT_DEPARTMENTS);
     const has = {};
     state.departments.forEach(function (d) { has[d.id] = true; });
@@ -126,6 +126,12 @@
   /* Can this user see the full record? (Some records are shown as "busy" stubs otherwise.) */
   function canRead(user, c, rec, s, vis) {
     if (L.isOrgLead(user)) return true;
+    // A person's own menu and tabs: theirs alone.
+    if (c === 'prefs') return rec.userId === user.id;
+    // Staff files: HR, and the person themselves (HR's private notes are taken out in viewFor).
+    if (c === 'hr') return user.role === 'hr' || rec.userId === user.id;
+    // HR sees everyone's leave and time records (for balances and payroll), and never a patient.
+    if (user.role === 'hr' && (c === 'leave' || c === 'timeclock')) return true;
     vis = vis || visiblePatients(user, s);
     if (user.role === 'admin' && LINKED.indexOf(c) >= 0 && FRONT_DESK.indexOf(c) < 0) return false;
     switch (c) {
@@ -138,7 +144,7 @@
       case 'audit': case 'deletionReceipts': return false;
       // Files not yet filed under a patient: the person who added them (and supervisors).
       case 'attachments': return rec.patientId ? !!vis[rec.patientId] && user.role !== 'admin' : rec.addedBy === user.id;
-      case 'users': case 'departments': case 'services': return true;
+      case 'users': case 'departments': case 'services': case 'branches': return true;
       // A person's register: them and their supervisor. A department's monthly register: its supervisor and the director.
       case 'registers': return rec.scope === 'dept' ? (L.isDeptHead(user) && rec.deptId === user.deptId) : rec.userId === user.id || L.registerReviewers(s, rec).indexOf(user.id) >= 0;
       case 'materials': return L.canSeeMaterial(user, rec);
@@ -176,6 +182,13 @@
     return x;
   }
 
+  /* A person's own staff file, without HR's private notes. */
+  function ownStaffFile(h) {
+    const x = clone(h);
+    delete x.notes;
+    return x;
+  }
+
   /* What the server sends to one signed-in person. */
   function viewFor(user, s) {
     const out = {}, vis = visiblePatients(user, s), pm = {};
@@ -186,7 +199,7 @@
       else if (Array.isArray(v)) {
         out[c] = [];
         v.forEach(function (rec) {
-          if (canRead(user, c, rec, s, vis)) out[c].push(c === 'patients' && user.role === 'admin' ? frontDeskPatient(rec) : clone(rec));
+          if (canRead(user, c, rec, s, vis)) out[c].push(c === 'patients' && user.role === 'admin' ? frontDeskPatient(rec) : c === 'hr' && !L.seesHr(user) ? ownStaffFile(rec) : clone(rec));
           else { const st = stub(c, rec, s, pm); if (st) out[c].push(st); }
         });
       } else out[c] = clone(v);
@@ -274,6 +287,9 @@
       }
       if (lead) return directorDeskWork(op, old, s);
       if (op.c === 'departments') return 'Only the organisation lead can change departments';
+      if (op.c === 'branches') return 'Only the director can change branches';
+      if (op.c === 'hr') return user.role === 'hr' ? '' : 'Only HR or the director keeps staff files';
+      if (op.c === 'prefs') return (old && old.userId !== user.id) || (!op.del && op.v.userId !== user.id) ? 'Only you change your own menu' : '';
       if (op.c === 'services') {
         const sv = op.v || old || {};
         return L.isDeptHead(user) && sv.deptId === user.deptId && (!old || old.deptId === user.deptId) ? '' : 'Each department\u2019s supervisor sets its own fees';

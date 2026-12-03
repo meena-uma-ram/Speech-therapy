@@ -381,10 +381,10 @@
   function viewPatients(params) {
     const st = S.state;
     const fAge = params.age || '', fCond = params.condition || '', fFirst = params.first || '';
-    const mine = visiblePatients();
+    const mine = visiblePatients().filter(patientInView);
     const conds = mine.map(function (p) { return p.condition; }).filter(function (c, i, arr) { return c && arr.indexOf(c) === i; }).sort();
     const shown = mine.filter(function (p) { return (!fAge || L.ageGroup(p) === fAge) && (!fCond || p.condition === fCond) && (!fFirst || L.firstDeptOf(S.state, p) === fFirst); });
-    let html = '<header class="page-head"><div><h1>Patients</h1><p class="muted">' + mine.length + ' records you can access</p></div>' +
+    let html = '<header class="page-head"><div><h1>Patients</h1><p class="muted">' + mine.length + ' records you can access' + (branchView() ? ' at ' + esc(branchName(branchView())) + ' <span class="small">(choose the branch in the top bar)</span>' : '') + '</p></div>' +
       (me().role !== 'student' ? '<button class="btn btn-primary" data-action="new-patient">' + (me().role === 'admin' ? '+ Register walk-in' : '+ Request a patient') + '</button>' : '') + '</header>';
     if (!mine.length) return html + '<div class="empty"><p>No patients yet.</p></div>';
     html += '<div class="filters" id="patient-filters">' +
@@ -396,7 +396,7 @@
       const goals = S.goalsForPatient(p.id).filter(function (g) { return g.status === 'active'; });
       const next = st.appointments.filter(function (a) { return a.patientId === p.id && a.date >= L.todayISO() && a.status !== 'cancelled'; })
         .sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); })[0];
-      return '<li><a class="row" href="#/patients/' + p.id + '"><div><strong>' + esc(nm(p)) + '</strong> ' + caseTag(p) + statusPill(p) +
+      return '<li><a class="row" href="#/patients/' + p.id + '"><div><strong>' + esc(nm(p)) + '</strong> ' + caseTag(p) + statusPill(p) + patientBranchTags(p) +
         '<div class="muted small">' + (me().role === 'admin' ? '' : esc(p.diagnosis || '')) + (p.dob ? ' · Age ' + L.age(p.dob) : '') + '</div></div>' +
         '<div class="right small"><div>' + goals.length + ' active goal' + (goals.length === 1 ? '' : 's') + '</div>' +
         '<div class="muted">' + (next ? 'Next: ' + esc(L.formatDate(next.date, { month: 'short', day: 'numeric' })) + ' ' + esc(L.formatTime(next.time)) : 'No upcoming session') + '</div></div></a></li>';
@@ -412,7 +412,10 @@
     const desk = me().role === 'admin';
     const deptCare = S.episodesFor(p.id).some(function (e) { return ['waiting', 'active'].indexOf(e.status) >= 0 && !isSpeechDept(S.dept(e.deptId)); }) || S.evaluationsFor(p.id).length > 0;
     const team = careTeam(p);
-    const tab = desk ? 'record' : params.tab || (team.length > 1 ? 'team' : p.status === 'active' ? 'goals' : deptCare ? 'evals' : 'record');
+    const tabList = desk ? [] : arrangeTabs('patientTabs', [['team', 'Departments (' + team.length + ')'], ['previsit', 'Pre-visit history' + (intakesFor(p.id).length ? '' : '')], ['diary', 'Diary (' + S.state.diary.filter(function (d) { return d.patientId === p.id; }).length + ')'], ['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat((me().role === 'admin' || isDirector()) && payFrameSrc() !== null ? [['billing', 'Billing']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']]));
+    const tabKeys = tabList.map(function (t) { return t[0]; });
+    const wanted = params.tab || (team.length > 1 ? 'team' : p.status === 'active' ? 'goals' : deptCare ? 'evals' : 'record');
+    const tab = desk ? 'record' : tabKeys.indexOf(wanted) >= 0 || params.tab ? wanted : tabKeys[0] || 'record';
     const base = '#/patients/' + p.id;
     const goals = S.goalsForPatient(p.id);
     const logs = S.logsForPatient(p.id);
@@ -428,7 +431,7 @@
       ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && L.isDeptHead(me())) ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
       (isStudentCase(p) ? '<a class="btn btn-ghost" href="#/cases/' + p.id + '">Coursework</a>' : '') + '</div></header>' +
       departmentsStrip(p) + patientSummary(p) +
-      (desk ? '' : tabs(base, tab, [['team', 'Departments (' + team.length + ')'], ['previsit', 'Pre-visit history' + (intakesFor(p.id).length ? '' : '')], ['diary', 'Diary (' + S.state.diary.filter(function (d) { return d.patientId === p.id; }).length + ')'], ['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat((me().role === 'admin' || isDirector()) && payFrameSrc() !== null ? [['billing', 'Billing']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
+      (desk ? '' : patientTabs(base, tab, tabList));
     if (desk) return html + deskRecord(p);
     if (tab === 'record') return html + recordTab(p);
     if (tab === 'team') return html + careTeamTab(p, team, params.dept);
@@ -685,6 +688,7 @@
       (desk ? '<span></span>' : '<label>Diagnosis details<input name="diagnosis" placeholder="e.g. Left MCA stroke, anomia" value="' + esc(p.diagnosis) + '"></label>') + '</div>' +
       '<div class="grid-2"><label>Parent / guardian / carer<input name="guardian" placeholder="Blank = address adult directly" value="' + esc(p.guardian) + '"></label>' +
       '<label>Email or phone<input name="contact" value="' + esc(p.contact) + '"></label></div>' +
+      (multiBranch() ? '<label>Usual branch<select name="homeBranchId">' + opt('', 'Not set') + S.branches().map(function (b) { return opt(b.id, b.name, b.id === (p.homeBranchId || (!id ? branchView() || who.branchId : ''))); }).join('') + '</select></label>' : '') +
       (desk ? '' : '<label>Alerts for every department<input name="alerts" placeholder="e.g. Seizures; needs a Tamil interpreter; allergic to latex" value="' + esc(p.alerts) + '"></label>') +
       (desk ? '' : '<label>Notes<textarea name="notes" rows="2">' + esc(p.notes) + '</textarea></label>') +
       (intake ? '<fieldset class="intake-route"><legend>Send to department</legend><div class="grid-2"><label>Department<select name="intakeDept" required>' + opt('', 'Choose…') +
@@ -702,6 +706,7 @@
           guardian: fd.get('guardian').trim(), contact: fd.get('contact').trim(), consent: p.consent || {}, reminders: readReminderFields(fd, p)
         };
         if (!desk) { fields.diagnosis = fd.get('diagnosis').trim(); fields.notes = fd.get('notes'); fields.alerts = fd.get('alerts').trim(); }
+        if (fd.has('homeBranchId')) fields.homeBranchId = fd.get('homeBranchId');
         let start = {};
         if (fresh) {
           // The department the patient first comes to: the one the front desk sends them to, else the person's own
@@ -958,8 +963,9 @@
   /* ---------- people, access and privacy helpers ---------- */
 
   const NAV_ROLES = {
-    home: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
-    attendance: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
+    home: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr'],
+    attendance: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr'],
+    hr: ['supervisor', 'hr'],
     requests: ['admin', 'supervisor'],
     overview: ['supervisor'],
     registers: ['supervisor', 'therapist', 'student', 'diagnostician'],
@@ -977,15 +983,18 @@
     goals: ['supervisor', 'therapist', 'student', 'diagnostician'],
     materials: ['supervisor', 'therapist', 'student', 'diagnostician'],
     reports: ['supervisor', 'therapist', 'student', 'diagnostician'],
-    privacy: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
-    inbox: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
-    leave: ['supervisor', 'therapist', 'student', 'diagnostician']
+    privacy: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr'],
+    inbox: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr'],
+    leave: ['supervisor', 'therapist', 'student', 'diagnostician', 'hr']
   };
   const SEVERITY = ['Mild', 'Mild–moderate', 'Moderate', 'Moderate–severe', 'Severe', 'Profound'];
   const PRIORITY = ['Routine', 'Soon', 'Urgent'];
 
   function navAllowed(key, u) {
     if (!NAV_ROLES[key] || NAV_ROLES[key].indexOf(u.role) < 0) return false;
+    // Features the clinic has switched off (Settings → Modules) are off for everyone.
+    if (L.modulesOff(S.state.settings, 'nav').indexOf(key) >= 0) return false;
+    if (key === 'hr') return L.seesHr(u);
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
     if (key === 'overview' || key === 'figures' || key === 'requests') return L.isOrgLead(u) || (key === 'requests' && u.role === 'admin');
     if (key === 'people') return L.isOrgLead(u) || L.isDeptHead(u);
@@ -1018,7 +1027,9 @@
   function visiblePatients() { return S.state.patients.filter(canSee); }
   /* This department's materials (the director sees every department's). */
   function myMaterials() { return S.state.materials.filter(function (m) { return L.canSeeMaterial(me(), m); }); }
-  function visibleAppts(list) {
+  /* Sessions this person may see, in the branch chosen in the top bar. */
+  function visibleAppts(list) { return branchView() ? visibleApptsAll(list).filter(apptInView) : visibleApptsAll(list); }
+  function visibleApptsAll(list) {
     const u = me(), pm = S.byId(S.state.patients);
     if (L.isOrgLead(u) || u.role === 'admin') return list;
     if (u.role === 'supervisor') return list.filter(function (a) { return !a.busy && (apptDeptId(a) === u.deptId || observing(a, u.id) || a.coverBy === u.id); });
@@ -1057,6 +1068,15 @@
 
   function quickLinks(u) {
     const st = S.state;
+    if (u.role === 'hr') {
+      const alerts = staffAlerts(), bad = alerts.filter(function (a) { return a.level === 'bad'; }).length;
+      const away = st.leave.filter(function (l) { return !l.busy && ['approved', 'covered'].indexOf(l.status) >= 0 && l.from <= L.todayISO() && l.to >= L.todayISO(); }).length;
+      return [
+        { label: 'Staff alerts', n: alerts.length, href: '#/hr?tab=alerts', alert: bad > 0 },
+        { label: 'On leave today', n: away, href: '#/hr?tab=leave' },
+        { label: 'Leave waiting for approval', n: st.leave.filter(function (l) { return !l.busy && l.status === 'requested'; }).length, href: '#/hr?tab=leave' }
+      ];
+    }
     const pending = st.referrals.filter(function (r) { return r.status === 'pending' && !r.toDeptId; }).length;
     const since = L.addDays(L.todayISO(), -14);
     if (u.role === 'admin') {
@@ -1124,11 +1144,11 @@
   function rolebar() {
     const u = me(), st = S.state;
     const toFile = unfiled().length;
-    return '<div class="rb-left"><span class="rb-dept">' + esc(u.deptId ? deptName(u.deptId) : u.role === 'supervisor' ? 'Organisation' : L.ROLES[u.role].dept) + '</span>' +
+    return '<div class="rb-left"><span class="rb-dept">' + esc(u.deptId ? deptName(u.deptId) : u.role === 'supervisor' ? 'Organisation' : (L.ROLES[u.role] || {}).dept || '') + (multiBranch() && u.branchId ? ' · ' + esc(branchName(u.branchId)) : '') + '</span>' +
       quickLinks(u).concat(toFile ? [{ label: 'Files to file', n: toFile, href: '#/files-to-file', alert: true }] : []).map(function (l) {
         return '<a class="rb-link' + (l.alert ? ' alert' : '') + '" href="' + l.href + '">' + esc(l.label) + ' <span class="rb-count">' + l.n + '</span></a>';
       }).join('') + '</div>' +
-      '<div class="rb-right">' + (S.isServer() ? syncPill() : '') +
+      '<div class="rb-right">' + branchSwitcher() + (S.isServer() ? syncPill() : '') +
       '<button class="rb-btn" data-action="toggle-names" aria-pressed="' + !!st.settings.hideNames + '">' + (st.settings.hideNames ? 'Show names' : 'Hide names') + '</button>' +
       meMenu() + '</div>';
   }
@@ -1648,6 +1668,8 @@
     const srv = S.isServer(), info = S.serverInfo();
     let html = '<header class="page-head"><div><h1>Privacy &amp; settings</h1><p class="muted">Privacy by design for patient data ' + (srv ? 'on your clinic\u2019s server' : 'on this device') + ' · ' + esc(region().name) + ': ' + esc(region().law) + '</p></div></header>';
 
+    html += myMenuSection();
+    if (isLead) html += modulesSection();
     html += storageSection();
     if (isLead) html += messagingSection() + mailSection() + paySection();
     html += '<section class="card"><h2>How patient data is protected</h2><ul class="safeguards">' +
@@ -2411,9 +2433,10 @@
     html += '<ul class="list flat">' + people.map(function (x) {
       const n = st.patients.filter(function (p) { return p.assignedTo === x.id; }).length + st.episodes.filter(function (e) { return e.assignedTo === x.id && e.status === 'active'; }).length;
       const may = x.id !== u.id && L.canManageAccount(u, x);
-      return '<li><div class="row"><div><strong>' + esc(x.name) + '</strong><div class="muted small">' + esc(title(x)) + ' · ' + esc(x.deptId ? deptName(x.deptId) : x.role === 'supervisor' ? 'Whole organisation' : 'No department') + (x.year ? ' · ' + esc(x.year) : '') + (x.email ? ' · ' + esc(x.email) : '') + ' · ' + n + ' cases' +
+      return '<li><div class="row"><div><strong>' + esc(x.name) + '</strong><div class="muted small">' + esc(title(x)) + ' · ' + esc(x.deptId ? deptName(x.deptId) : x.role === 'supervisor' ? 'Whole organisation' : 'No department') + (multiBranch() ? ' · ' + esc(L.userBranchIds(x).map(branchName).join(' + ') || 'All branches') : '') + (x.year ? ' · ' + esc(x.year) : '') + (x.email ? ' · ' + esc(x.email) : '') + ' · ' + n + ' cases' +
         (x.mustChange ? ' · <span class="badge badge-warn">Invited</span>' : '') + '</div></div><div class="head-actions">' +
-        (lead && x.role !== 'admin' ? '<button class="btn btn-sm btn-ghost" data-action="user-dept" data-id="' + x.id + '">Department</button>' : '') +
+        (lead && (x.role !== 'admin' || multiBranch()) ? '<button class="btn btn-sm btn-ghost" data-action="user-dept" data-id="' + x.id + '">' + (multiBranch() ? 'Department & branch' : 'Department') + '</button>' : '') +
+        (L.seesHr(u) ? '<a class="btn btn-sm btn-ghost" href="#/staff/' + x.id + '">Staff file</a>' : '') +
         (may ? '<button class="btn btn-sm btn-ghost" data-action="reset-pw" data-id="' + x.id + '">Reset password</button>' : '') +
         (may && !n ? '<button class="btn btn-sm btn-ghost" data-action="remove-user" data-id="' + x.id + '">Remove</button>' : '') + '</div></div></li>';
     }).join('') + '</ul>';
@@ -2424,6 +2447,7 @@
       '<label>Role<select name="role">' + roles.map(function (k) { return opt(k, roleLabel(k), k === roles[0]); }).join('') + '</select></label>' +
       '<label>Year / group<input name="year" placeholder="Students, e.g. Year 3"></label></div>' +
       (lead ? '<label>Department<select name="dept">' + opt('', 'None / whole organisation') + S.departments().map(function (x) { return opt(x.id, x.name); }).join('') + '</select></label>' : '<input type="hidden" name="dept" value="' + esc(u.deptId) + '">') +
+      (multiBranch() ? '<label>Home branch<select name="branch">' + opt('', 'All branches') + S.branches().map(function (b) { return opt(b.id, b.name, b.id === (u.branchId || '')); }).join('') + '</select></label>' : '') +
       '<div class="actions"><button class="btn" type="submit">Create account</button></div></form></section>';
     return html;
   }
@@ -2508,7 +2532,8 @@
       const v = function (n) { return form.querySelector('[name=' + n + ']').value.trim(); };
       if (S.state.users.some(function (x) { return (x.email || '').toLowerCase() === v('email').toLowerCase(); })) { toast('Someone already uses that email.'); return; }
       const dsel = form.querySelector('[name=dept]');
-      const x = S.upsert('users', { name: v('name'), email: v('email'), role: v('role'), year: v('year'), deptId: v('role') === 'admin' || !dsel ? '' : dsel.value });
+      const bsel = form.querySelector('[name=branch]');
+      const x = S.upsert('users', { name: v('name'), email: v('email'), role: v('role'), year: v('year'), deptId: v('role') === 'admin' || v('role') === 'hr' || !dsel ? '' : dsel.value, branchId: bsel ? bsel.value : '' });
       const pass = tempPassword();
       S.setPassword(x.id, pass, true).then(function () {
         S.audit('Created account', null, x.name);
@@ -2544,6 +2569,7 @@
       render();
     }
     if (t.id === 'dept-switch') { go(deptHash(t.value, 'in')); return; }
+    if (t.id === 'branch-view') { setBranchView(t.value); render(); return; }
     if (t.id === 'currency-pick') { S.state.settings.currency = t.value; S.save(); S.audit('Changed currency', null, t.value); render(); return; }
     if (t.id === 'appt-dept') { const r0 = parseHash(); go('#/appointments?date=' + (r0.params.date || L.todayISO()) + (t.value ? '&dept=' + t.value : '')); return; }
     if (t.name === 'region' && t.closest('#settings-form')) document.getElementById('org-duties').innerHTML = orgDuties(t.value);
@@ -3840,11 +3866,17 @@
    * Access to a page is still decided by NAV_ROLES / navAllowed; this only decides what the sidebar shows.
    */
   function navFor(u) {
-    return [['home', 'Home']].concat(navForRole(u));
+    return L.arrange(navDefault(u), (myPrefs() || {}).nav, L.LOCKED_NAV);
+  }
+  /* The role's menu as TJS sets it, less what the clinic switched off: what a person can choose from. */
+  function navDefault(u) {
+    const off = L.modulesOff(S.state.settings, 'nav');
+    return [['home', 'Home']].concat(navForRole(u)).filter(function (n) { return off.indexOf(n[0]) < 0 && (n[0] !== 'hr' || L.seesHr(u)); });
   }
   function navForRole(u) {
+    if (u.role === 'hr') return [['hr', 'HR'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     if (u.role === 'admin') return [['intake', 'Today'], ['requests', 'Online requests'], ['appointments', 'Appointments'], ['billing', 'Billing'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
-    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['billing', 'Billing & finance'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Front desk'], ['requests', 'Online requests'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
+    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['billing', 'Billing & finance'], ['dept', 'Departments'], ['people', 'People'], ['hr', 'HR'], ['patients', 'Patients'], ['intake', 'Front desk'], ['requests', 'Online requests'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
     if (u.role === 'supervisor') return [['dept', 'My department'], ['registers', 'Registers'], ['billing', 'Budget'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Family reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['registers', 'Registers'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['registers', 'Registers'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Family reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
@@ -3872,7 +3904,8 @@
       else if (head && e.status === 'waiting') act = speech ? '<a class="btn btn-sm btn-ghost" href="' + (d.discipline === 'slp' ? '#/cases?tab=allot' : '#/diagnostics') + '">Open queue</a>'
         : '<button class="btn btn-sm btn-ghost" data-action="allot-ep" data-id="' + e.id + '">Allot</button>';
       else if (!speech && (head || e.assignedTo === u.id) && (e.status === 'active' || e.status === 'discharged')) act = '<button class="btn btn-sm btn-ghost" data-action="close-ep" data-id="' + e.id + '">' + (e.status === 'discharged' ? 'Reopen' : 'Discharge') + '</button>';
-      return '<span class="dept-chip"><strong>' + esc(d ? d.name : 'Unknown department') + '</strong> ' + epBadge(e) +
+      if (multiBranch() && ['referred', 'desk', 'waiting', 'active'].indexOf(e.status) >= 0 && (head || u.role === 'admin') && L.deptBranches(S.state, e.deptId).length > 1) act += ' <button class="btn btn-sm btn-ghost" data-action="ep-branch" data-id="' + e.id + '">Change branch</button>';
+      return '<span class="dept-chip"><strong>' + esc(d ? d.name : 'Unknown department') + '</strong>' + (multiBranch() && e.branchId ? ' <span class="muted small">· ' + esc(branchName(e.branchId)) + '</span>' : '') + ' ' + epBadge(e) +
         (e.assignedTo ? ' <span class="muted small">' + esc(userName(e.assignedTo)) + '</span>' : '') + (act ? ' ' + act : '') + '</span>';
     }).join('') : '<span class="muted small">Not with any department yet.</span>') +
       (u.role !== 'student' ? ' <button class="btn btn-sm" data-action="refer-dept" data-patient="' + p.id + '">Refer to department</button>' : '') + '</section>';
@@ -3885,17 +3918,19 @@
     if (!choices.length) { toast(pseud(p) + ' is already with every department.'); return; }
     const form = openModal('Refer ' + pseud(p) + ' to a department',
       '<label>Department<select name="dept" required>' + opt('', 'Choose…') + choices.map(function (d) { return opt(d.id, d.name + ' – ' + deptLabel(d)); }).join('') + '</select></label>' +
+      (multiBranch() ? '<label>Branch<select name="branch" id="refer-branch"><option value="">Choose a department first</option></select></label><p class="small muted" id="refer-branch-note"></p>' : '') +
       '<label>Priority<select name="priority">' + PRIORITY.map(function (x) { return opt(x, x); }).join('') + '</select></label>' +
       '<label>Reason for referral<textarea name="reason" rows="3" required placeholder="What you would like them to see the patient for"></textarea></label>' +
       '<p class="small muted">The head of that department can open the record to decide, then accepts or declines. ' + (u.deptId ? 'You stay on the case in ' + esc(deptName(u.deptId)) + '.' : '') + '</p>' +
       '<p class="form-error" id="refer-error" hidden></p>',
       function (fd) {
-        const r = S.pathway('referToDept', { patientId: pid, toDeptId: fd.get('dept'), priority: fd.get('priority'), reason: fd.get('reason') });
+        const r = S.pathway('referToDept', { patientId: pid, toDeptId: fd.get('dept'), toBranchId: fd.get('branch') || '', priority: fd.get('priority'), reason: fd.get('reason') });
         if (r.error) { showFormError('refer-error', r.error); return false; }
-        S.audit('Referred to ' + deptName(r.referral.toDeptId), pid, r.referral.priority + ' priority');
-        toast('Referred to ' + deptName(r.referral.toDeptId));
+        S.audit('Referred to ' + deptName(r.referral.toDeptId), pid, r.referral.priority + ' priority' + (r.referral.toBranchId && multiBranch() ? ' · ' + branchName(r.referral.toBranchId) : ''));
+        toast('Referred to ' + deptName(r.referral.toDeptId) + (L.crossBranch(r.referral) ? ' at ' + branchName(r.referral.toBranchId) : ''));
       });
     form.querySelector('[type=submit]').textContent = 'Send referral';
+    if (multiBranch()) wireReferBranch(form, p);
   }
 
   function declineForm(refId) {
@@ -4026,9 +4061,9 @@
     const disc = d.discipline, dx = disc === 'slp-dx', slt = disc === 'slp';
     const acts = headOf(d.id);          // this department's supervisor
     const director = L.isOrgLead(u);    // sees every department, runs none
-    const eps = st.episodes.filter(function (e) { return e.deptId === d.id; });
+    const eps = st.episodes.filter(function (e) { return e.deptId === d.id && epInView(e); });
     const ids = deptPatientIds(d.id);
-    const incoming = st.referrals.filter(function (r) { return r.toDeptId === d.id && r.status === 'pending'; });
+    const incoming = st.referrals.filter(function (r) { return r.toDeptId === d.id && r.status === 'pending' && L.inBranch(branchView(), r.toBranchId); });
     const waitingEps = eps.filter(function (e) { return e.status === 'waiting'; });
     const speechAssessed = function (pid) { return st.assessments.some(function (a) { return a.patientId === pid && a.status === 'completed'; }); };
     const waitList = dx ? st.patients.filter(function (p) { return p.status === 'waiting'; }) : waitingEps.filter(function (e) { return !assessedIn(e) && !(slt && speechAssessed(e.patientId)); });
@@ -4056,6 +4091,8 @@
       ['review', "Students' work" + n(review)], ['reschedules', 'Reschedules' + n(moves)], ['letters', 'Letters to send' + n(letters)], ['consent', 'Consent to ask again' + n(consent)], ['out', 'Referred out' + n(out)]];
     if (lead && disc === 'audiology') list.push(['devices', 'Devices due' + n(devAlerts)]);
     if (lead && pendingTests) list.push(['tests', 'Investigations pending' + n(pendingTests)]);
+    list = arrangeTabs('deptTabs', list);
+    if (!list.length) list = [['care', 'Caseload' + n(care)]];
     const tab = list.some(function (t) { return t[0] === params.tab; }) ? params.tab : list[0][0] === 'in' && !incoming.length ? 'waiting' : list[0][0];
     let html = '<header class="page-head"><div><p class="eyebrow">' + esc(deptLabel(d)) + (d.code ? ' · ' + esc(d.code) : '') + '</p><h1>' + esc(d.name) + '</h1>' +
       '<p class="muted">' + (director ? 'Overview of this department. Its supervisor, ' + esc(L.headsOf(st, d.id).filter(function (id) { return id !== u.id; }).map(userName).join(', ') || 'when appointed') + ', runs referrals, allotment and students.' : lead ? 'Referrals, waiting list, allotment, caseload and students' : u.role === 'student' ? 'Cases your supervisor allotted to you' : 'Your patients, assessments and letters') + '</p></div>' +
@@ -4064,7 +4101,7 @@
       (lead ? deptKpis(d, { incoming: incoming, waitList: waitList, toAllot: toAllot, review: review }) : '') +
       '<nav class="tabs dept-tabs" role="tablist">' + list.map(function (t) {
         return '<a role="tab" class="tab' + (t[0] === tab ? ' active' : '') + '" href="' + deptHash(d.id, t[0]) + '"' + (t[0] === tab ? ' aria-selected="true"' : '') + '>' + esc(t[1]) + '</a>';
-      }).join('') + '</nav>';
+      }).join('') + tabGear('deptTabs') + '</nav>';
     const empty = function (text) { return html + '<div class="empty"><p>' + text + '</p></div>'; };
     const epTable = function (rows, cols, cells) {
       return html + '<div class="table-wrap"><table class="tbl"><thead><tr>' + cols.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(cells).join('') + '</tbody></table></div>';
@@ -4083,6 +4120,7 @@
       return html + incoming.sort(byPrio).map(function (r) {
         const p = S.patient(r.patientId) || {}, c = p.consent || {};
         return '<article class="card referral"><div class="card-head"><div>' + patientCell(r.patientId) + '</div>' + prioBadge(r.priority) + '</div>' +
+          (multiBranch() && r.toBranchId ? '<p class="small">At <strong>' + esc(branchName(r.toBranchId)) + '</strong>' + (L.crossBranch(r) ? ' <span class="badge badge-warn">Another branch</span> <span class="muted">referred from ' + esc(branchName(r.fromBranchId)) + '</span>' : '') + '</p>' : '') +
           '<p class="small muted">From ' + esc(r.origin ? r.origin.label : userName(r.fromId)) + ((S.patient(r.patientId) || {}).status === 'requested' ? ' · <span class="badge badge-warn">New patient, not registered yet</span>' : '') + ' · ' + since(r.at) + '</p>' +
           '<p>' + esc(r.reason) + '</p><p class="small consent-line">Treatment ' + tick(c.therapy) + ' · Student clinicians ' + tick(c.students) + '</p>' +
           (acts ? '<div class="actions wrap"><button class="btn btn-sm btn-primary" data-action="accept-ref" data-id="' + r.id + '">Accept</button>' +
@@ -4233,23 +4271,23 @@
     const st = S.state, today = L.todayISO();
     const arrivals = visibleAppts(S.appointmentsOn(today)).filter(function (a) { return a.status !== 'cancelled'; });
     const arrived = arrivals.filter(function (a) { return a.checkedInAt; }).length;
-    const noConsent = st.patients.filter(function (p) { return !st.consents.some(function (c) { return c.patientId === p.id; }); });
-    const recent = st.patients.slice().sort(function (a, b) { return String(b.registeredAt || '').localeCompare(String(a.registeredAt || '')); }).slice(0, 20);
+    const noConsent = st.patients.filter(function (p) { return patientInView(p) && !st.consents.some(function (c) { return c.patientId === p.id; }); });
+    const recent = st.patients.filter(patientInView).sort(function (a, b) { return String(b.registeredAt || '').localeCompare(String(a.registeredAt || '')); }).slice(0, 20);
     const counts = S.departments().map(function (d) {
-      const eps = st.episodes.filter(function (e) { return e.deptId === d.id; });
+      const eps = st.episodes.filter(function (e) { return e.deptId === d.id && epInView(e); });
       return { d: d, referred: eps.filter(function (e) { return e.status === 'referred' || e.status === 'desk'; }).length, waiting: eps.filter(function (e) { return e.status === 'waiting'; }).length };
     }).filter(function (c) { return c.referred || c.waiting; });
     let html = (isDirector() ? '<div class="callout"><strong>You are overseeing the front desk.</strong><span>Registering, booking, check-in and payments are done by the front desk; you see everything they do.</span></div>' : '') +
-      '<header class="page-head"><div><p class="eyebrow">Front desk · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><h1>Today</h1>' +
+      '<header class="page-head"><div><p class="eyebrow">Front desk' + (branchView() ? ' · ' + esc(branchName(branchView())) : multiBranch() ? ' · All branches' : '') + ' · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><h1>Today</h1>' +
       '<p class="muted">Arrivals, registrations and patients waiting for a department</p></div>' +
       '<div class="head-actions"><button class="btn" data-action="outside-referral">Outside referral</button><button class="btn" data-action="book-appt">Book a session</button><button class="btn btn-primary" data-action="new-intake">+ Register walk-in</button></div></header>';
     html += requestsCard(8);
-    const reg = toRegister();
+    const reg = toRegister().filter(epInView);
     if (reg.length) html += '<section class="card to-register"><h2>To register (' + reg.length + ')</h2><p class="small muted">Accepted by the department. Register them and they join its waiting list.</p><div class="table-wrap"><table class="tbl"><thead><tr><th>Patient</th><th>For</th><th>Came from</th><th>Accepted</th><th></th></tr></thead><tbody>' +
       reg.map(function (e) {
         const p = S.patient(e.patientId) || {};
         return '<tr><td><strong>' + esc(p.name || '') + '</strong>' + (p.status === 'requested' ? ' <span class="badge badge-warn">New</span>' : '<div class="muted small">' + esc(p.caseCode || '') + '</div>') + (p.contact ? '<div class="muted small">' + esc(p.contact) + '</div>' : '') + '</td>' +
-          '<td>' + esc(deptName(e.deptId)) + '<div class="muted small">' + esc(e.reason || '') + '</div></td><td>' + esc(originLabel(e)) + '</td><td class="nowrap">' + esc(e.acceptedAt ? L.formatDate(e.acceptedAt, { day: 'numeric', month: 'short' }) : '') + '</td>' +
+          '<td>' + esc(deptName(e.deptId)) + (multiBranch() && e.branchId ? ' · ' + esc(branchName(e.branchId)) : '') + '<div class="muted small">' + esc(e.reason || '') + '</div></td><td>' + esc(originLabel(e)) + '</td><td class="nowrap">' + esc(e.acceptedAt ? L.formatDate(e.acceptedAt, { day: 'numeric', month: 'short' }) : '') + '</td>' +
           '<td><button class="btn btn-sm btn-primary" data-action="register-ep" data-id="' + e.id + '">Register</button></td></tr>';
       }).join('') + '</tbody></table></div></section>';
     html += '<section class="kpi-grid">' +
@@ -4307,12 +4345,14 @@
       '<label>Patient and clinician<select name="who" required>' + opt('', 'Choose…') + options.map(function (o) { return opt(o.v, o.label); }).join('') + '</select></label>' +
       '<div class="grid-3"><label>Date<input type="date" name="date" required value="' + esc(date || L.todayISO()) + '"></label><label>Time<input type="time" name="time" required value="09:00"></label>' +
       '<label>Minutes<input type="number" min="5" step="5" name="duration" value="45"></label></div>' +
-      '<div class="grid-2"><label>Room<input name="room"></label><label>Repeat weekly for<select name="repeat">' + [1, 2, 4, 6, 8, 12].map(function (n) { return opt(n, n === 1 ? 'Just this once' : n + ' weeks'); }).join('') + '</select></label></div>',
+      '<div class="grid-2"><label>Room<input name="room"></label><label>Repeat weekly for<select name="repeat">' + [1, 2, 4, 6, 8, 12].map(function (n) { return opt(n, n === 1 ? 'Just this once' : n + ' weeks'); }).join('') + '</select></label></div>' +
+      (multiBranch() ? '<label>Branch<select name="branch">' + opt('', 'Where this department sees the patient') + S.branches().map(function (b) { return opt(b.id, b.name, b.id === branchView()); }).join('') + '</select></label>' : ''),
       function (fd) {
         const v = fd.get('who');
         let base;
         if (v.indexOf('slt:') === 0) base = { patientId: v.slice(4) };
         else { const e = S.state.episodes.find(function (x) { return x.id === v; }); base = { patientId: e.patientId, clinicianId: e.assignedTo, deptId: e.deptId }; }
+        base.branchId = fd.get('branch') || L.apptBranch(S.state, base);
         const n = Number(fd.get('repeat')) || 1;
         for (let i = 0; i < n; i++) {
           S.upsert('appointments', Object.assign({ time: fd.get('time'), duration: Number(fd.get('duration')) || 45, room: fd.get('room').trim(), goalIds: [], extraMaterialIds: [], status: 'scheduled',
@@ -4328,7 +4368,7 @@
   function viewPeople() {
     const u = me();
     if (L.isOrgLead(u)) return '<header class="page-head"><div><p class="eyebrow">Organisation</p><h1>People</h1><p class="muted">Departments, their supervisors, clinicians and students, and sign-in</p></div></header>' +
-      departmentsSection() + peopleSection();
+      departmentsSection() + branchesSection() + peopleSection();
     if (!L.isDeptHead(u)) return noAccess();
     return '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(u.deptId)) + '</p><h1>People</h1><p class="muted">Clinicians and students in your department, and their sign-in</p></div></header>' + peopleSection();
   }
@@ -4368,12 +4408,12 @@
     const st = S.state;
     return '<section class="card"><div class="card-head"><h2>Departments</h2><button class="btn btn-sm" data-action="edit-dept">+ Add department</button></div>' +
       '<p class="small muted">Each department has its own head, staff, referrals and caseload. Patients can be with several departments at once.</p>' +
-      '<div class="table-wrap"><table class="tbl"><thead><tr><th>Department</th><th>Discipline</th><th>Head</th><th>Staff</th><th>In care</th><th></th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="tbl"><thead><tr><th>Department</th><th>Discipline</th>' + (multiBranch() ? '<th>Runs at</th>' : '') + '<th>Head</th><th>Staff</th><th>In care</th><th></th></tr></thead><tbody>' +
       S.departments(true).map(function (d) {
         const staff = st.users.filter(function (u) { return u.deptId === d.id; });
         const heads = staff.filter(function (u) { return u.role === 'supervisor'; });
         return '<tr' + (d.active === false ? ' class="muted"' : '') + '><td><strong>' + esc(d.name) + '</strong>' + (d.code ? ' <span class="muted small">' + esc(d.code) + '</span>' : '') + (d.active === false ? ' <span class="badge badge-muted">Inactive</span>' : '') + '</td>' +
-          '<td>' + esc(deptLabel(d)) + '</td><td>' + (heads.length ? heads.map(function (h) { return esc(h.name); }).join(', ') : '<span class="muted">Organisation lead</span>') + '</td>' +
+          '<td>' + esc(deptLabel(d)) + '</td>' + (multiBranch() ? '<td>' + esc(L.deptBranches(S.state, d.id).map(function (b) { return b.name; }).join(', ')) + '</td>' : '') + '<td>' + (heads.length ? heads.map(function (h) { return esc(h.name); }).join(', ') : '<span class="muted">Organisation lead</span>') + '</td>' +
           '<td>' + staff.length + '</td><td>' + st.episodes.filter(function (e) { return e.deptId === d.id && e.status === 'active'; }).length + '</td>' +
           '<td><button class="btn btn-sm btn-ghost" data-action="edit-dept" data-id="' + d.id + '">Edit</button></td></tr>';
       }).join('') + '</tbody></table></div></section>';
@@ -4385,22 +4425,35 @@
       '<label>Code<input name="code" maxlength="6" value="' + esc(d.code) + '" placeholder="AUD"></label></div>' +
       '<div class="grid-2"><label>Discipline<select name="discipline">' + Object.keys(L.DISCIPLINES).map(function (k) { return opt(k, L.DISCIPLINES[k].label, k === d.discipline); }).join('') + '</select></label>' +
       '<label>Specialty (medical departments)<select name="specialty">' + opt('', '—') + Object.keys(L.SPECIALTIES).map(function (k) { return opt(k, L.SPECIALTIES[k].label, k === d.specialty); }).join('') + '</select></label></div>' +
-      '<label class="check"><input type="checkbox" name="active"' + (d.active !== false ? ' checked' : '') + '> Active (can receive referrals)</label>',
+      '<label class="check"><input type="checkbox" name="active"' + (d.active !== false ? ' checked' : '') + '> Active (can receive referrals)</label>' +
+      (S.branches().length > 1 ? '<fieldset class="pick"><legend>Runs at</legend>' + S.branches().map(function (b) { return '<label class="check"><input type="checkbox" name="branchIds" value="' + b.id + '"' + ((d.branchIds || []).indexOf(b.id) >= 0 ? ' checked' : '') + '> ' + esc(b.name) + '</label>'; }).join('') +
+        '<p class="small muted">Leave all unticked if it runs at every branch. Referrals offer only these branches.</p></fieldset>' : ''),
       function (fd) {
         const name = fd.get('name').trim();
         if (S.departments(true).some(function (o) { return o.id !== d.id && o.name.toLowerCase() === name.toLowerCase(); })) { toast('There is already a department called ' + name + '.'); return false; }
         const x = S.upsert('departments', Object.assign({}, d, { id: d.id || L.uid('dep'), name: name, code: fd.get('code').trim().toUpperCase(),
-          discipline: fd.get('discipline'), specialty: fd.get('discipline') === 'medical' ? fd.get('specialty') : '', active: !!fd.get('active') }));
+          discipline: fd.get('discipline'), specialty: fd.get('discipline') === 'medical' ? fd.get('specialty') : '', active: !!fd.get('active'),
+          branchIds: S.branches().length > 1 ? fd.getAll('branchIds') : (d.branchIds || []) }));
         S.audit(el.dataset.id ? 'Edited department' : 'Added department', null, x.name);
         toast(x.name + ' saved');
       });
   };
   ACTIONS['user-dept'] = function (el) {
     const x = S.user(el.dataset.id);
-    openModal('Department – ' + x.name,
-      '<label>Department<select name="dept">' + opt('', x.role === 'supervisor' ? 'Whole organisation (lead)' : 'None') + S.departments(true).map(function (d) { return opt(d.id, d.name, d.id === x.deptId); }).join('') + '</select></label>' +
-      (x.role === 'supervisor' ? '<p class="small muted">A supervisor with a department heads that department. Without one they lead the whole organisation: accounts, departments and settings.</p>' : ''),
-      function (fd) { x.deptId = fd.get('dept'); S.upsert('users', x); S.audit('Changed department', null, x.name + ' → ' + (x.deptId ? deptName(x.deptId) : 'organisation')); });
+    const noDept = x.role === 'admin' || x.role === 'hr';
+    openModal((multiBranch() ? 'Department & branch – ' : 'Department – ') + x.name,
+      (noDept ? '' : '<label>Department<select name="dept">' + opt('', x.role === 'supervisor' ? 'Whole organisation (lead)' : 'None') + S.departments(true).map(function (d) { return opt(d.id, d.name, d.id === x.deptId); }).join('') + '</select></label>' +
+      (x.role === 'supervisor' ? '<p class="small muted">A supervisor with a department heads that department. Without one they lead the whole organisation: accounts, departments and settings.</p>' : '')) +
+      (multiBranch() ? '<label>Home branch<select name="branch">' + opt('', 'All branches (not tied to one)') + S.branches().map(function (b) { return opt(b.id, b.name, b.id === x.branchId); }).join('') + '</select></label>' +
+        '<fieldset class="pick"><legend>Also works at</legend>' + S.branches().map(function (b) { return '<label class="check"><input type="checkbox" name="branchIds" value="' + b.id + '"' + ((x.branchIds || []).indexOf(b.id) >= 0 ? ' checked' : '') + '> ' + esc(b.name) + '</label>'; }).join('') +
+        '<p class="small muted">For visiting consultants and staff who split their week. The front desk at those branches can book them.</p></fieldset>' : ''),
+      function (fd) {
+        const was = [x.deptId, x.branchId].join('|');
+        if (!noDept) x.deptId = fd.get('dept');
+        if (multiBranch()) { x.branchId = fd.get('branch'); x.branchIds = fd.getAll('branchIds').filter(function (b) { return b !== x.branchId; }); }
+        S.upsert('users', x);
+        if (was !== [x.deptId, x.branchId].join('|')) S.audit('Changed department or branch', null, x.name + ' → ' + (x.deptId ? deptName(x.deptId) : 'organisation') + (x.branchId ? ' · ' + branchName(x.branchId) : ''));
+      });
   };
 
   /* ---------- evaluations for every discipline: one form engine for the templates in logic.js ---------- */
@@ -5390,6 +5443,7 @@
       '<div class="kpi' + (totDue ? ' alert' : '') + '"><span class="kpi-label">Still due</span><span class="kpi-value">' + esc(money(totDue)) + '</span><span class="kpi-sub">to collect</span></div>' +
       '<div class="kpi"><span class="kpi-label">New patients</span><span class="kpi-value">' + totNew + '</span><span class="kpi-sub">in ' + year + '</span></div>' +
       '<div class="kpi"><span class="kpi-label">Sessions held</span><span class="kpi-value">' + totSessions + '</span><span class="kpi-sub">attended</span></div></section>';
+    if (multiBranch()) html += branchReport();
     // Which department brings in most
     const maxInc = Math.max.apply(null, rep.map(function (r) { return r.total.income; }).concat([1]));
     html += '<section class="card"><h2>Income by department, ' + year + '</h2><ul class="bars">' + rep.map(function (r) {
@@ -5551,7 +5605,7 @@
       '<p class="small"><a href="#/attendance">My hours this month ›</a></p></section>';
   }
   function promptClockIn() {
-    if (myClock() && myClock().in) return Promise.resolve();
+    if (!clockOn() || (myClock() && myClock().in)) return Promise.resolve();
     return choose('Time in now? ' + L.formatTime(nowHM()), [['no', 'Not now'], ['yes', 'Time in', true]], 'Signing in does not time you in, because you may be signing in from home or a second device.').then(function (v) { if (v === 'yes') { clockIn(); render(); } });
   }
 
@@ -5560,12 +5614,13 @@
     const u = me(), st = clockState(u.id), rec = myClock();
     const prev = signIns(u.id).filter(function (x) { return x !== signedInAt(u.id); })[0] || '';
     const row = function (k, v) { return '<div class="me-row"><span class="muted">' + esc(k) + '</span><span>' + v + '</span></div>'; };
-    return '<details class="me-menu"><summary><span class="clock-dot" data-state="' + st + '" title="' + esc(CLOCK_TEXT[st]) + '"></span><strong>' + esc(u.name) + '</strong><span class="muted rb-title"> · ' + esc(title(u)) + '</span></summary>' +
+    return '<details class="me-menu"><summary>' + (clockOn() ? '<span class="clock-dot" data-state="' + st + '" title="' + esc(CLOCK_TEXT[st]) + '"></span>' : '') + '<strong>' + esc(u.name) + '</strong><span class="muted rb-title"> · ' + esc(title(u)) + '</span></summary>' +
       '<div class="me-panel" role="group" aria-label="Your account"><p class="me-name"><strong>' + esc(u.name) + '</strong><br><span class="muted small">' + esc(title(u)) + (u.deptId ? ' · ' + esc(deptName(u.deptId)) : '') + '</span></p>' +
       row('Email', esc(u.email || '—')) + row('Signed in', esc(stampLabel(signedInAt(u.id)))) + row('Sign-in before this', esc(prev ? stampLabel(prev) : '—')) +
-      row('Today', '<span class="clock-dot" data-state="' + st + '"></span> ' + esc(clockLine(rec))) +
+      (clockOn() ? row('Today', '<span class="clock-dot" data-state="' + st + '"></span> ' + esc(clockLine(rec))) : '') +
+      (multiBranch() ? row('Branch', esc(L.userBranchIds(u).map(branchName).join(' + ') || 'All branches')) : '') +
       '<p class="small muted">Sign-in times are kept on this device.</p><div class="actions wrap">' +
-      (st === 'none' ? '<button class="btn btn-sm btn-primary" data-action="clock-in">Time in</button>' : st === 'in' || st === 'break' ? '<button class="btn btn-sm btn-primary" data-action="clock-out">Time out</button>' : '') +
+      (!clockOn() ? '' : st === 'none' ? '<button class="btn btn-sm btn-primary" data-action="clock-in">Time in</button>' : st === 'in' || st === 'break' ? '<button class="btn btn-sm btn-primary" data-action="clock-out">Time out</button>' : '') +
       '<a class="btn btn-sm btn-ghost" href="#/privacy">' + (u.role === 'admin' ? 'My account' : 'Settings') + '</a>' +
       (S.hasPassphrase() ? '<button class="btn btn-sm btn-ghost" data-action="lock-now">Lock</button>' : '') +
       '<button class="btn btn-sm" data-action="sign-out">Sign out</button></div></div></details>';
@@ -5635,11 +5690,13 @@
   }
   function teamTodayCard() {
     const u = me();
-    const people = S.state.users.filter(function (x) { return x.id !== u.id && (isDirector() ? true : x.deptId === u.deptId && L.handlesLeaveOf(S.state, u, x.id)); });
-    if (!people.length || !(isDirector() || L.isDeptHead(u))) return '';
+    if (!clockOn()) return '';
+    const everyone = isDirector() || u.role === 'hr';
+    const people = S.state.users.filter(function (x) { return x.id !== u.id && (everyone ? true : x.deptId === u.deptId && L.handlesLeaveOf(S.state, u, x.id)); });
+    if (!people.length || !(everyone || L.isDeptHead(u))) return '';
     const counts = { in: 0, break: 0, done: 0, none: 0, leave: 0 };
     people.forEach(function (x) { if (onLeaveToday(x.id)) counts.leave++; else counts[L.clockStatus(clockOf(x.id, L.todayISO())) === 'missing' ? 'none' : L.clockStatus(clockOf(x.id, L.todayISO()))]++; });
-    return '<section class="card"><div class="card-head"><h2>' + (isDirector() ? 'Supervisors and staff today' : 'Your team today') + '</h2><a class="btn btn-sm btn-ghost" href="#/attendance?view=team">Attendance</a></div>' +
+    return '<section class="card"><div class="card-head"><h2>' + (everyone ? 'Everyone today' : 'Your team today') + '</h2><a class="btn btn-sm btn-ghost" href="#/attendance?view=team">Attendance</a></div>' +
       '<p class="small"><span class="clock-dot" data-state="in"></span> ' + (counts.in + counts.break) + ' in · <span class="clock-dot" data-state="done"></span> ' + counts.done + ' gone home · <span class="clock-dot" data-state="none"></span> ' + counts.none + ' not timed in · ' + counts.leave + ' on leave</p></section>';
   }
   function viewHome(params) {
@@ -5654,7 +5711,8 @@
         const inner = '<span class="todo-box" aria-hidden="true"></span><span>' + esc(x.label) + '</span>';
         return '<li' + (x.alert ? ' class="alert"' : '') + '>' + (x.action ? '<button class="link todo-link" data-action="' + x.action + '" data-date="' + esc(x.date || '') + '" data-field="out">' + inner + '</button>' : '<a class="todo-link" href="' + x.href + '">' + inner + '</a>') + '</li>';
       }).join('') + '</ul>' : '<p class="muted small">Nothing waiting for you. Enjoy the day.</p>') + '</section>';
-    if (u.role === 'admin' || isDirector()) {
+    if (u.role === 'hr') html += hrHomeCard();
+    else if (u.role === 'admin' || isDirector()) {
       html += '<section class="card"><div class="card-head"><h2>Today in the clinic</h2><a class="btn btn-sm btn-ghost" href="' + (u.role === 'admin' ? '#/intake' : '#/overview') + '">' + (u.role === 'admin' ? 'Front desk' : 'Overview') + ' ›</a></div>' +
         '<p>' + all.length + ' session' + (all.length === 1 ? '' : 's') + ' booked · ' + all.filter(function (a) { return a.checkedInAt; }).length + ' checked in</p></section>';
     } else {
@@ -5663,15 +5721,16 @@
         return '<li><a class="row" href="#/session/' + a.id + '"><div><strong>' + esc(L.formatTime(a.time)) + '</strong> ' + esc(pseud(p)) + '<div class="muted small">' + esc([deptName(apptDeptId(a)), a.room].filter(Boolean).join(' · ')) + '</div></div>' + statusBadge(a) + '</a></li>';
       }).join('') + '</ul>' : '<p class="muted small">No sessions booked for you today.</p>') + '</section>';
     }
-    html += '</div><div class="stack">' + clockCard() + teamTodayCard() + miniCalendar(params.month) + '</div></div>';
+    html += '</div><div class="stack">' + (clockOn() ? clockCard() : '') + teamTodayCard() + miniCalendar(params.month) + '</div></div>';
     return html;
   }
 
   /* ---------- attendance: my month, and my team's ---------- */
   function viewAttendance(params) {
     const u = me(), ym = /^\d{4}-\d{2}$/.test(params.month || '') ? params.month : L.todayISO().slice(0, 7);
-    const team = params.view === 'team' && (isDirector() || L.isDeptHead(u));
-    const people = team ? S.state.users.filter(function (x) { return x.id !== u.id && (isDirector() || (x.deptId === u.deptId && L.handlesLeaveOf(S.state, u, x.id))); }) : [u];
+    const everyone = isDirector() || u.role === 'hr';
+    const team = params.view === 'team' && (everyone || L.isDeptHead(u));
+    const people = team ? S.state.users.filter(function (x) { return x.id !== u.id && (everyone || (x.deptId === u.deptId && L.handlesLeaveOf(S.state, u, x.id))); }) : [u];
     const recs = function (uid) { return S.state.timeclock.filter(function (r) { return r.userId === uid && r.date.slice(0, 7) === ym; }).sort(function (a, b) { return a.date.localeCompare(b.date); }); };
     const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7)) - 1;
     const prev = mo === 0 ? (y - 1) + '-12' : y + '-' + String(mo).padStart(2, '0');
@@ -5679,7 +5738,7 @@
     const base = '#/attendance?' + (team ? 'view=team&' : '');
     let html = '<header class="page-head"><div><h1>' + (team ? 'Team attendance' : 'My hours') + '</h1><p class="muted">' + esc(new Date(Date.UTC(y, mo, 1)).toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' })) + '</p></div>' +
       '<div class="head-actions"><a class="btn btn-ghost" href="' + base + 'month=' + prev + '">‹ Previous</a><a class="btn btn-ghost" href="' + base + 'month=' + next + '">Next ›</a></div></header>';
-    if (isDirector() || L.isDeptHead(u)) html += tabs('#/attendance', team ? 'team' : 'me', [['me', 'Mine'], ['team', isDirector() ? 'Everyone' : 'My team']]).replace(/#\/attendance\?tab=(\w+)/g, function (m, k) { return '#/attendance?view=' + k + '&month=' + ym; });
+    if (everyone || L.isDeptHead(u)) html += tabs('#/attendance', team ? 'team' : 'me', [['me', 'Mine'], ['team', everyone ? 'Everyone' : 'My team']]).replace(/#\/attendance\?tab=(\w+)/g, function (m, k) { return '#/attendance?view=' + k + '&month=' + ym; });
     if (team) {
       const today = L.todayISO();
       html += '<section class="card"><h2>Today</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Status</th><th>Time</th></tr></thead><tbody>' + people.map(function (x) {
@@ -5753,6 +5812,7 @@
     return '<section class="card summary-card" aria-label="Patient summary"><div class="card-head"><h2>Summary</h2><span class="muted small">Seen by every department caring for ' + esc(nm(p)) + '</span></div><dl class="summary-dl">' +
       row('First came', first ? '<strong>' + esc(deptName(first)) + '</strong>' + (p.registeredAt ? ', ' + esc(fmtDay(p.registeredAt)) : '') : '') +
       row('How they came', esc(how)) +
+      row('Attends', attendsLine(p)) +
       row('Main concern at first', concern ? '“' + esc(concern.text) + '” <span class="muted small">(' + esc(concern.from) + ')</span>' : '') +
       row('Diagnosis', esc(p.diagnosis || '')) +
       row('Alerts', p.alerts ? '<span class="badge badge-warn">' + esc(p.alerts) + '</span>' : '') +
@@ -6255,7 +6315,7 @@
     let section = r.parts[0];
     if (section === 'settings') section = 'privacy';
     const navList = navFor(u);
-    if (!section) section = navList[0][0];
+    if (!section) { const start = (myPrefs() || {}).start; section = start && navList.some(function (n) { return n[0] === start; }) ? start : navList[0][0]; }
     // The speech pages now live on the Department page as tabs.
     if (section === 'diagnostics' || (section === 'cases' && !r.parts[1] && u.role !== 'student')) {
       const disc = section === 'diagnostics' ? 'slp-dx' : 'slp';
@@ -6283,6 +6343,8 @@
     if (section === 'family-form') bar.innerHTML = '';
     if (NAV_ROLES[section] && !navAllowed(section, u)) html = noAccess();
     else if (section === 'home') html = viewHome(r.params);
+    else if (section === 'hr') html = viewHr(r.params);
+    else if (section === 'staff') html = viewStaff(r.parts[1]);
     else if (section === 'attendance') html = viewAttendance(r.params);
     else if (section === 'requests') html = viewRequests(r.params);
     else if (section === 'request') html = viewRequest(r.parts[1]);
@@ -6322,7 +6384,7 @@
     if (cf) consentFormState(cf);
 
     initSigPads();
-    const navKey = { request: u.role === 'admin' || isDirector() ? 'requests' : 'patients', attendance: 'home', 'family-form': 'requests', register: L.isOrgLead(u) ? 'figures' : 'registers', eval: u.role === 'admin' ? 'patients' : 'patients', session: u.role === 'admin' ? 'appointments' : 'schedule', assessment: 'diagnostics', doc: 'cases', consent: 'patients', 'consent-receipt': 'patients', 'files-to-file': 'inbox' }[section] || section;
+    const navKey = { staff: L.seesHr(u) ? 'hr' : 'privacy', request: u.role === 'admin' || isDirector() ? 'requests' : 'patients', attendance: 'home', 'family-form': 'requests', register: L.isOrgLead(u) ? 'figures' : 'registers', eval: u.role === 'admin' ? 'patients' : 'patients', session: u.role === 'admin' ? 'appointments' : 'schedule', assessment: 'diagnostics', doc: 'cases', consent: 'patients', 'consent-receipt': 'patients', 'files-to-file': 'inbox' }[section] || section;
     collectShared();
     if (S.isServer() && !mailStatus) loadMailStatus().then(function (m) { if (m && (section === 'reports' || section === 'diagnostics' || section === 'patients' || section === 'assessment')) render(); });
     document.querySelectorAll('.nav a').forEach(function (a) {
@@ -6335,6 +6397,441 @@
       if (erased.length) toast(erased.length + ' record' + (erased.length === 1 ? '' : 's') + ' erased by the retention rule – see Privacy → Deletion receipts');
     }
   }
+
+  /* ---------- branches: one organisation, several sites ---------- */
+
+  function multiBranch() { return L.multiBranch(S.state); }
+  function branchName(id) { const b = S.branch(id); return b ? b.name : ''; }
+  /*
+   * The branch chosen in the top bar ('' = all branches). Remembered per person on this device. The front desk starts on
+   * its own branch; everyone else on all branches.
+   */
+  function branchView() {
+    if (!multiBranch()) return '';
+    const u = me(), saved = (S.state.settings.branchView || {})[u.id];
+    if (saved === 'all') return '';
+    const b = saved && S.branch(saved);
+    if (b && b.active !== false) return saved;
+    return u.role === 'admin' && u.branchId ? u.branchId : '';
+  }
+  function apptInView(a) { return L.inBranch(branchView(), a.busy ? a.branchId : L.apptBranch(S.state, a)); }
+  function epInView(e) { return L.inBranch(branchView(), e.branchId); }
+  /* A patient belongs to a branch's view if it is their usual branch or a department sees them there. */
+  function patientInView(p) {
+    const bv = branchView();
+    if (!bv) return true;
+    const eps = S.episodesFor(p.id).filter(function (e) { return e.status !== 'declined' && e.branchId; });
+    if (p.homeBranchId === bv || eps.some(function (e) { return e.branchId === bv; })) return true;
+    return !p.homeBranchId && !eps.length;
+  }
+  function patientBranchTags(p) {
+    if (!multiBranch()) return '';
+    const ids = [];
+    L.patientBranches(S.state, p.id).forEach(function (x) { if (ids.indexOf(x.branchId) < 0) ids.push(x.branchId); });
+    if (!ids.length && p.homeBranchId) ids.push(p.homeBranchId);
+    return ids.map(function (id) { return ' <span class="chip branch-chip">' + esc(branchName(id)) + '</span>'; }).join('');
+  }
+  function branchSwitcher() {
+    if (!multiBranch()) return '';
+    const v = branchView();
+    return '<label class="rb-branch"><span class="sr-only">Branch</span><select id="branch-view" title="Show one branch, or all">' + opt('all', 'All branches', !v) +
+      S.branches().map(function (b) { return opt(b.id, b.name, b.id === v); }).join('') + '</select></label>';
+  }
+  function setBranchView(v) {
+    const u = me();
+    S.state.settings.branchView = Object.assign({}, S.state.settings.branchView || {});
+    S.state.settings.branchView[u.id] = v;
+    S.save();
+  }
+  /* Where each department sees the patient, for the summary. */
+  function attendsLine(p) {
+    if (!multiBranch()) return '';
+    const pb = L.patientBranches(S.state, p.id);
+    const usual = p.homeBranchId ? ' <span class="muted small">(usual branch: ' + esc(branchName(p.homeBranchId)) + ')</span>' : '';
+    if (!pb.length) return p.homeBranchId ? esc(branchName(p.homeBranchId)) : '';
+    return '<ul class="plain small">' + pb.map(function (x) { return '<li>' + esc(deptName(x.deptId)) + ' at <strong>' + esc(branchName(x.branchId)) + '</strong></li>'; }).join('') + '</ul>' + usual;
+  }
+  /* The referral form's branch list follows the department chosen, suggesting the branch the patient already uses. */
+  function wireReferBranch(form, p) {
+    const dsel = form.querySelector('[name=dept]'), bsel = form.querySelector('#refer-branch'), note = form.querySelector('#refer-branch-note');
+    const mine = S.episodesFor(p.id).find(function (e) { return e.deptId === me().deptId && e.branchId && e.status !== 'declined'; });
+    const here = (mine && mine.branchId) || me().branchId || '';
+    const upd = function () {
+      note.textContent = here && bsel.value && bsel.value !== here ? 'Another branch: the family will go to ' + branchName(bsel.value) + ' for ' + deptName(dsel.value) + '.' : '';
+    };
+    const fill = function () {
+      if (!dsel.value) { bsel.innerHTML = '<option value="">Choose a department first</option>'; note.textContent = ''; return; }
+      const def = L.defaultBranchFor(S.state, dsel.value, [here, p.homeBranchId]);
+      bsel.innerHTML = L.deptBranches(S.state, dsel.value).map(function (b) { return opt(b.id, b.name + (b.id === p.homeBranchId ? ' (usual branch)' : ''), b.id === def); }).join('');
+      upd();
+    };
+    dsel.addEventListener('change', fill);
+    bsel.addEventListener('change', upd);
+    fill();
+  }
+  function branchesSection() {
+    const list = S.branches(true), st = S.state;
+    return '<section class="card"><div class="card-head"><h2>Branches</h2><button class="btn btn-sm" data-action="edit-branch">+ Add branch</button></div>' +
+      '<p class="small muted">' + (list.length > 1 ? 'Each department runs at the branches ticked on it, and each department sees a patient at one branch, so a patient can have therapy at one branch and audiology at another. Case codes stay unique across all branches.'
+        : 'One site? Leave this empty. Add two or more branches and TJS asks which branch for referrals, bookings and staff, and adds a branch switcher to the top bar.') + '</p>' +
+      (list.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Branch</th><th>Address</th><th>Departments</th><th>Staff</th><th>In care</th><th></th></tr></thead><tbody>' + list.map(function (b) {
+        const depts = S.departments().filter(function (d) { return L.runsAt(st, d.id, b.id); });
+        return '<tr' + (b.active === false ? ' class="muted"' : '') + '><td><strong>' + esc(b.name) + '</strong>' + (b.code ? ' <span class="muted small">' + esc(b.code) + '</span>' : '') + (b.active === false ? ' <span class="badge badge-muted">Inactive</span>' : '') + '</td>' +
+          '<td class="small">' + esc(b.address || '') + (b.phone ? '<div class="muted">' + esc(b.phone) + '</div>' : '') + '</td>' +
+          '<td class="small">' + esc(depts.map(function (d) { return d.name; }).join(', ')) + '</td>' +
+          '<td>' + st.users.filter(function (u) { return L.userBranchIds(u).indexOf(b.id) >= 0; }).length + '</td>' +
+          '<td>' + st.episodes.filter(function (e) { return e.branchId === b.id && e.status === 'active'; }).length + '</td>' +
+          '<td><button class="btn btn-sm btn-ghost" data-action="edit-branch" data-id="' + b.id + '">Edit</button></td></tr>';
+      }).join('') + '</tbody></table></div>' : '') +
+      (list.length > 1 ? '<p class="small muted">Records from before you added branches have none set; they show in every branch until you set one (on the patient page, <em>Change branch</em> by the department).</p>' : '') + '</section>';
+  }
+  /* Reports: one row per branch for the last 30 days. */
+  function branchReport() {
+    const t = L.todayISO(), from = L.addDays(t, -29);
+    const rows = L.branchSummary(S.state, from, t);
+    const cross = S.state.referrals.filter(function (r) { return L.crossBranch(r) && r.at >= from; });
+    return '<section class="card"><div class="card-head"><h2>Branches, last 30 days</h2><span class="muted small">' + esc(L.formatDate(from, { day: 'numeric', month: 'short' })) + ' to ' + esc(L.formatDate(t, { day: 'numeric', month: 'short' })) + '</span></div>' +
+      '<div class="table-wrap"><table class="tbl"><thead><tr><th>Branch</th><th>Departments</th><th>Staff</th><th>In care</th><th>New to a department</th><th>Sessions</th><th>Attended</th><th>Did not attend</th><th>Income</th><th>Referrals from other branches</th></tr></thead><tbody>' +
+      rows.map(function (r) {
+        return '<tr><td><strong>' + esc(r.branch.name) + '</strong></td><td>' + r.depts + '</td><td>' + r.staff + '</td><td>' + r.inCare + '</td><td>' + r.newPatients + '</td><td>' + r.sessions + '</td><td>' + r.attended + '</td><td>' + r.missed + '</td><td>' + esc(money(r.income)) + '</td><td>' + r.referralsIn + ' in · ' + r.referralsOut + ' out</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      (cross.length ? '<p class="small muted">' + cross.length + ' referral' + (cross.length === 1 ? '' : 's') + ' between branches in these 30 days, e.g. ' + esc(deptName(cross[0].toDeptId)) + ' at ' + esc(branchName(cross[0].toBranchId)) + ' from ' + esc(branchName(cross[0].fromBranchId)) + '.</p>' : '') + '</section>';
+  }
+
+  Object.assign(ACTIONS, {
+    'edit-branch': function (el) {
+      const b = el.dataset.id ? S.branch(el.dataset.id) : { active: true };
+      openModal(el.dataset.id ? 'Edit branch' : 'New branch',
+        '<div class="grid-3"><label class="span-2">Name<input name="name" required value="' + esc(b.name) + '" placeholder="e.g. Velachery"></label><label>Short code<input name="code" maxlength="4" value="' + esc(b.code) + '" placeholder="VL"></label></div>' +
+        '<label>Address<input name="address" value="' + esc(b.address) + '"></label><label>Phone<input name="phone" value="' + esc(b.phone) + '"></label>' +
+        '<label class="check"><input type="checkbox" name="active"' + (b.active !== false ? ' checked' : '') + '> Open (offered for referrals and bookings)</label>',
+        function (fd) {
+          const name = fd.get('name').trim();
+          if (S.branches(true).some(function (o) { return o.id !== b.id && o.name.toLowerCase() === name.toLowerCase(); })) { toast('There is already a branch called ' + name + '.'); return false; }
+          const x = S.upsert('branches', Object.assign({}, b, { id: b.id || L.uid('br'), name: name, code: fd.get('code').trim().toUpperCase(), address: fd.get('address').trim(), phone: fd.get('phone').trim(), active: !!fd.get('active') }));
+          S.audit(el.dataset.id ? 'Edited branch' : 'Added branch', null, x.name);
+          toast(x.name + ' saved');
+        });
+    },
+    'ep-branch': function (el) {
+      const e = S.state.episodes.find(function (x) { return x.id === el.dataset.id; });
+      if (!e) return;
+      const p = S.patient(e.patientId), today = L.todayISO();
+      const upcoming = S.state.appointments.filter(function (a) { return !a.busy && a.patientId === e.patientId && apptDeptId(a) === e.deptId && a.date >= today && a.status === 'scheduled'; });
+      openModal('Change branch – ' + deptName(e.deptId),
+        '<label>' + esc(deptName(e.deptId)) + ' sees ' + esc(pseud(p)) + ' at<select name="branch">' + L.deptBranches(S.state, e.deptId).map(function (b) { return opt(b.id, b.name + (b.id === p.homeBranchId ? ' (usual branch)' : ''), b.id === e.branchId); }).join('') + '</select></label>' +
+        (upcoming.length ? '<label class="check"><input type="checkbox" name="moveSessions" checked> Move the ' + upcoming.length + ' upcoming session' + (upcoming.length === 1 ? '' : 's') + ' too</label>' : '') +
+        '<p class="small muted">Other departments keep their own branch.' + (e.assignedTo ? ' ' + esc(userName(e.assignedTo)) + ' is told.' : '') + '</p>',
+        function (fd) {
+          const from = e.branchId, to = fd.get('branch');
+          if (to === from) return;
+          e.branchId = to;
+          S.upsert('episodes', e);
+          if (fd.get('moveSessions')) upcoming.forEach(function (a) { a.branchId = to; S.upsert('appointments', a); });
+          S.audit('Changed branch', p.id, deptName(e.deptId) + ': ' + (branchName(from) || 'none') + ' → ' + branchName(to));
+          if (e.assignedTo && e.assignedTo !== me().id) S.send(e.assignedTo, { kind: 'note', patientId: p.id, link: '#/patients/' + p.id, subject: pseud(p) + ' – ' + deptName(e.deptId) + ' now at ' + branchName(to), body: 'Changed by ' + me().name + '.' });
+          toast(deptName(e.deptId) + ' now at ' + branchName(to));
+        });
+    }
+  });
+
+  /* ---------- a menu and tabs each person can shape ---------- */
+
+  function myPrefs() { const u = S.currentUser(); return u ? S.prefs(u.id) : null; }
+  function savePrefs(key, value) {
+    const u = me();
+    const rec = Object.assign({ id: 'prf_' + u.id, userId: u.id }, myPrefs() || {});
+    if (value == null || value === '') delete rec[key]; else rec[key] = value;
+    S.upsert('prefs', rec);
+  }
+  function clockOn() { return L.moduleOn(S.state.settings, 'attendance'); }
+  // The tabs each page offered when it was last drawn, so the customise dialog can list them all, hidden ones included.
+  const tabCatalog = {};
+  const TAB_KINDS = { patientTabs: 'Patient page tabs', deptTabs: 'Department page tabs' };
+  /* A page's tabs, less those the clinic switched off, in this person's order, without those they hid (always at least one). */
+  function arrangeTabs(kind, list) {
+    const off = L.modulesOff(S.state.settings, 'tabs');
+    const all = list.filter(function (t) { return off.indexOf(t[0]) < 0; });
+    tabCatalog[kind] = all;
+    const out = L.arrange(all, (myPrefs() || {})[kind]);
+    return out.length ? out : all.slice(0, 1);
+  }
+  function tabGear(kind) { return '<button type="button" class="tab tab-gear" data-action="customise-tabs" data-kind="' + kind + '" title="Choose and order these tabs" aria-label="Customise tabs">⚙</button>'; }
+  function patientTabs(base, current, list) { return tabs(base, current, list).replace(/<\/nav>$/, tabGear('patientTabs') + '</nav>'); }
+  function plainLabel(l) { return String(l).replace(/\s*\(\d+\)$/, ''); }
+
+  function customiseForm(kind, items, title, note) {
+    const pref = (myPrefs() || {})[kind] || {};
+    const locked = kind === 'nav' ? L.LOCKED_NAV : [];
+    const ordered = L.arrange(items, { order: pref.order });
+    const hidden = (pref.hidden || []).filter(function (k) { return locked.indexOf(k) < 0; });
+    const start = (myPrefs() || {}).start || '';
+    const body = '<p class="small muted">' + esc(note) + '</p><ol class="cust-list">' + ordered.map(function (t) {
+      const lock = locked.indexOf(t[0]) >= 0;
+      return '<li data-key="' + esc(t[0]) + '"><label class="check"><input type="checkbox" name="show" value="' + esc(t[0]) + '"' + (hidden.indexOf(t[0]) < 0 ? ' checked' : '') + (lock ? ' disabled' : '') + '> ' + esc(plainLabel(t[1])) +
+        (lock ? ' <span class="muted small">always shown</span>' : '') + '</label><span class="cust-move"><button type="button" class="btn btn-sm btn-ghost" data-move="-1" aria-label="Move ' + esc(plainLabel(t[1])) + ' up">↑</button>' +
+        '<button type="button" class="btn btn-sm btn-ghost" data-move="1" aria-label="Move ' + esc(plainLabel(t[1])) + ' down">↓</button></span></li>';
+    }).join('') + '</ol>' +
+      (kind === 'nav' ? '<label>Open TJS on<select name="start">' + opt('', 'Home') + ordered.filter(function (t) { return t[0] !== 'home'; }).map(function (t) { return opt(t[0], plainLabel(t[1]), start === t[0]); }).join('') + '</select></label>' : '') +
+      '<p><button type="submit" class="btn btn-sm btn-ghost" value="reset" formnovalidate>Reset to the default</button></p>';
+    const form = openModal(title, body, function (fd, f) {
+      if (f.dataset.intent === 'reset') { savePrefs(kind, null); if (kind === 'nav') savePrefs('start', null); toast('Back to the default'); return; }
+      const order = Array.prototype.map.call(f.querySelectorAll('.cust-list li'), function (li) { return li.dataset.key; });
+      const shown = fd.getAll('show');
+      const hide = order.filter(function (k) { return shown.indexOf(k) < 0 && locked.indexOf(k) < 0; });
+      if (hide.length >= order.length) { toast('Keep at least one.'); return false; }
+      savePrefs(kind, { order: order, hidden: hide });
+      if (kind === 'nav') savePrefs('start', hide.indexOf(fd.get('start')) >= 0 ? null : fd.get('start'));
+      toast('Saved. Only you see this change.');
+    });
+    form.querySelector('.cust-list').addEventListener('click', function (ev) {
+      const b = ev.target.closest('[data-move]');
+      if (!b) return;
+      const li = b.closest('li');
+      if (b.dataset.move === '-1' && li.previousElementSibling) li.parentNode.insertBefore(li, li.previousElementSibling);
+      else if (b.dataset.move === '1' && li.nextElementSibling) li.parentNode.insertBefore(li.nextElementSibling, li);
+      b.focus();
+    });
+  }
+  Object.assign(ACTIONS, {
+    'customise-nav': function () {
+      customiseForm('nav', navDefault(me()), 'Customise your menu', 'Tick what you want in the menu on the left, and move items up or down. Hidden pages still open from links in messages. Home and Settings always stay.');
+    },
+    'customise-tabs': function (el) {
+      const kind = el.dataset.kind;
+      if (!tabCatalog[kind]) { toast('Open a ' + (kind === 'deptTabs' ? 'Department page' : 'patient') + ' first, then use ⚙ at the end of its tabs.'); return; }
+      customiseForm(kind, tabCatalog[kind], 'Customise ' + TAB_KINDS[kind].toLowerCase(), 'Tick the tabs you use and put them in your order. The first one opens by default. This changes only your view.');
+    }
+  });
+  function myMenuSection() {
+    const u = me(), mine = S.hrOf(u.id);
+    const p = myPrefs() || {};
+    const changed = ['nav', 'patientTabs', 'deptTabs'].filter(function (k) { return p[k] && ((p[k].hidden || []).length || (p[k].order || []).length); }).length;
+    return '<section class="card"><h2>Your menu and tabs</h2><p class="small muted">Show only what you use, in your order. Only you see these changes, on any device you sign in on.' + (changed ? ' You have customised ' + changed + ' of them.' : '') + '</p>' +
+      '<div class="actions wrap"><button class="btn" data-action="customise-nav">Customise menu</button>' +
+      (u.role !== 'admin' && u.role !== 'hr' ? '<button class="btn" data-action="customise-tabs" data-kind="patientTabs">Patient page tabs</button>' : '') +
+      (navAllowed('dept', u) ? '<button class="btn" data-action="customise-tabs" data-kind="deptTabs">Department page tabs</button>' : '') +
+      (mine && !L.seesHr(u) ? '<a class="btn btn-ghost" href="#/staff/' + u.id + '">My staff file</a>' : '') + '</div></section>';
+  }
+  function modulesSection() {
+    const set = S.state.settings;
+    return '<form class="card" id="modules-form"><h2>Modules</h2><p class="small muted">Switch off what your clinic does not use. Its menu items and tabs disappear for everyone. Nothing is deleted: switch it back on and everything is there.</p>' +
+      '<div class="module-grid">' + Object.keys(L.MODULES).map(function (k) {
+        return '<label class="check"><input type="checkbox" name="mod" value="' + k + '"' + (L.moduleOn(set, k) ? ' checked' : '') + '> ' + esc(L.MODULES[k].label) + '</label>';
+      }).join('') + '</div><div class="actions"><button class="btn btn-primary" type="submit">Save modules</button></div></form>';
+  }
+  SUBMITS['modules-form'] = function (form) {
+    const on = Array.prototype.map.call(form.querySelectorAll('[name=mod]:checked'), function (x) { return x.value; });
+    const m = {};
+    Object.keys(L.MODULES).forEach(function (k) { if (on.indexOf(k) < 0) m[k] = false; });
+    S.state.settings.modules = m;
+    S.save();
+    S.audit('Changed modules', null, Object.keys(m).length ? 'Off: ' + Object.keys(m).map(function (k) { return L.MODULES[k].label; }).join(', ') : 'All on');
+    toast('Modules saved');
+    render();
+  };
+
+  /* ---------- HR: staff files, leave balances, attendance and payroll ---------- */
+
+  function staffList() { return S.state.users.filter(function (x) { return !x.busy; }).sort(function (a, b) { return a.name.localeCompare(b.name); }); }
+  function staffInView() { const bv = branchView(); return staffList().filter(function (x) { return !bv || L.worksAt(x, bv); }); }
+  function staffAlerts(people) {
+    return (people || staffList()).reduce(function (out, x) {
+      return out.concat(L.hrAlerts(S.hrOf(x.id), x).map(function (a) { return Object.assign({ user: x }, a); }));
+    }, []).sort(function (a, b) { return (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1); });
+  }
+  function alertBadge(a) { return '<span class="badge ' + (a.level === 'bad' ? 'badge-bad' : 'badge-warn') + '">' + esc(a.text) + '</span>'; }
+  function onLeaveOn(uid, date) { return S.state.leave.some(function (l) { return !l.busy && l.userId === uid && ['approved', 'covered'].indexOf(l.status) >= 0 && l.from <= date && l.to >= date; }); }
+  function hrHomeCard() {
+    const people = staffInView(), alerts = staffAlerts(people), t = L.todayISO();
+    const away = people.filter(function (x) { return onLeaveOn(x.id, t); });
+    return '<section class="card"><div class="card-head"><h2>Staff</h2><a class="btn btn-sm btn-ghost" href="#/hr">HR ›</a></div>' +
+      '<p>' + people.length + ' people' + (branchView() ? ' at ' + esc(branchName(branchView())) : '') + ' · ' + away.length + ' on leave today' + (away.length ? ' (' + esc(away.map(function (x) { return x.name; }).join(', ')) + ')' : '') + '</p>' +
+      (alerts.length ? '<ul class="feed">' + alerts.slice(0, 6).map(function (a) { return '<li><a href="#/staff/' + a.user.id + '"><strong>' + esc(a.user.name) + '</strong></a> ' + alertBadge(a) + '</li>'; }).join('') + '</ul>' +
+        (alerts.length > 6 ? '<p class="small"><a href="#/hr?tab=alerts">All ' + alerts.length + ' alerts ›</a></p>' : '') : '<p class="muted small">No staff alerts.</p>') + '</section>';
+  }
+  function viewHr(params) {
+    const u = me();
+    if (!L.seesHr(u)) return noAccess();
+    const st = S.state, t = L.todayISO(), year = Number(t.slice(0, 4));
+    const tab = ['staff', 'leave', 'payroll', 'alerts'].indexOf(params.tab) >= 0 ? params.tab : 'staff';
+    const people = staffInView(), alerts = staffAlerts(people);
+    const away = people.filter(function (x) { return onLeaveOn(x.id, t); });
+    const ym = /^\d{4}-\d{2}$/.test(params.month || '') ? params.month : t.slice(0, 7);
+    const rows = L.payrollRows(st, ym).filter(function (r) { return people.indexOf(r.user) >= 0; });
+    let html = '<header class="page-head"><div><p class="eyebrow">HR' + (branchView() ? ' · ' + esc(branchName(branchView())) : multiBranch() ? ' · All branches' : '') + '</p><h1>Staff</h1>' +
+      '<p class="muted">Staff files, leave, hours and renewals. HR never sees patient records.</p></div></header>' +
+      '<section class="kpi-grid">' +
+      '<a class="kpi" href="#/hr?tab=staff"><span class="kpi-label">Staff</span><span class="kpi-value">' + people.length + '</span><span class="kpi-sub">' + people.filter(function (x) { return x.role === 'student'; }).length + ' students</span></a>' +
+      '<a class="kpi" href="#/hr?tab=leave"><span class="kpi-label">On leave today</span><span class="kpi-value">' + away.length + '</span><span class="kpi-sub">' + st.leave.filter(function (l) { return !l.busy && l.status === 'requested'; }).length + ' waiting for approval</span></a>' +
+      '<a class="kpi' + (alerts.some(function (a) { return a.level === 'bad'; }) ? ' alert' : '') + '" href="#/hr?tab=alerts"><span class="kpi-label">Alerts</span><span class="kpi-value">' + alerts.length + '</span><span class="kpi-sub">renewals, documents, appraisals</span></a>' +
+      '<a class="kpi" href="#/hr?tab=payroll"><span class="kpi-label">Hours this month</span><span class="kpi-value">' + Math.round(rows.reduce(function (n, r) { return n + r.minutes; }, 0) / 60) + '</span><span class="kpi-sub">timed in</span></a></section>' +
+      tabs('#/hr', tab, [['staff', 'Staff (' + people.length + ')'], ['leave', 'Leave balances'], ['payroll', 'Attendance & payroll'], ['alerts', 'Alerts (' + alerts.length + ')']]);
+    if (tab === 'staff') {
+      return html + '<div class="table-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Department</th>' + (multiBranch() ? '<th>Branch</th>' : '') + '<th>Employment</th><th>Started</th><th>Registration</th><th>Needs attention</th></tr></thead><tbody>' +
+        people.map(function (x) {
+          const h = S.hrOf(x.id), reg = h && (h.registrations || [])[0];
+          return '<tr><td><a href="#/staff/' + x.id + '"><strong>' + esc(x.name) + '</strong></a><div class="muted small">' + esc(title(x)) + (h && h.employeeId ? ' · ' + esc(h.employeeId) : '') + '</div></td>' +
+            '<td>' + esc(x.deptId ? deptName(x.deptId) : '—') + '</td>' + (multiBranch() ? '<td class="small">' + esc(L.userBranchIds(x).map(branchName).join(' + ') || 'All') + '</td>' : '') +
+            '<td>' + esc(h ? L.EMPLOYMENT_TYPES[h.type] || '' : '') + (h && h.hoursPerWeek ? '<div class="muted small">' + esc(h.hoursPerWeek) + ' h/week</div>' : '') + '</td>' +
+            '<td class="nowrap">' + esc(h && h.startDate ? fmtDay(h.startDate) : '—') + '</td>' +
+            '<td class="small">' + (reg ? esc(reg.body + ' ' + reg.number) + '<div class="muted">to ' + esc(fmtDay(reg.expires)) + '</div>' : '<span class="muted">—</span>') + '</td>' +
+            '<td>' + L.hrAlerts(h, x).map(alertBadge).join(' ') + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    if (tab === 'leave') {
+      const cell = function (b) { return b.allowed == null ? String(b.taken + b.booked) : '<strong' + (b.left < 0 ? ' class="bad"' : '') + '>' + b.left + '</strong> <span class="muted small">of ' + b.allowed + '</span>'; };
+      const soon = st.leave.filter(function (l) { return !l.busy && l.status !== 'declined' && l.to >= t && l.from <= L.addDays(t, 30) && people.some(function (x) { return x.id === l.userId; }); }).sort(function (a, b) { return a.from.localeCompare(b.from); });
+      return html + '<section class="card"><h2>Coming up (next 30 days)</h2>' + (soon.length ? '<ul class="feed">' + soon.map(function (l) {
+        return '<li><strong>' + esc(userName(l.userId)) + '</strong> · ' + esc(L.formatDate(l.from, { day: 'numeric', month: 'short' }) + (l.to !== l.from ? ' – ' + L.formatDate(l.to, { day: 'numeric', month: 'short' }) : '')) + ' · ' + esc(l.reason) +
+          ' <span class="badge ' + (l.status === 'requested' ? 'badge-warn' : 'badge-info') + '">' + esc(l.status === 'requested' ? 'Waiting for ' + (L.leaveApprovers(st, S.user(l.userId)).map(userName).join(', ') || 'approval') : 'Approved') + '</span></li>';
+      }).join('') + '</ul>' : '<p class="muted small">No leave in the next 30 days.</p>') + '<p class="small muted">Each person’s department head approves their leave and arranges cover; HR sees the balances.</p></section>' +
+        '<section class="card"><h2>Days left in ' + year + '</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Annual</th><th>Sick</th><th>Study &amp; training</th><th>Other (taken)</th><th>Booked or asked</th></tr></thead><tbody>' +
+        people.filter(function (x) { return x.role !== 'student'; }).map(function (x) {
+          const b = L.leaveBalance(st, x.id, year);
+          return '<tr><td><a href="#/staff/' + x.id + '">' + esc(x.name) + '</a>' + (onLeaveOn(x.id, t) ? ' <span class="badge badge-info">Away today</span>' : '') + '</td><td>' + cell(b.annual) + '</td><td>' + cell(b.sick) + '</td><td>' + cell(b.study) + '</td><td>' + b.other.taken + '</td><td>' + (b.annual.booked + b.sick.booked + b.study.booked + b.other.booked) + '</td></tr>';
+        }).join('') + '</tbody></table></div><p class="small muted">Working days, Monday to Saturday. Entitlements are set in each staff file (default ' + L.DEFAULT_ENTITLEMENT.annual + ' annual, ' + L.DEFAULT_ENTITLEMENT.sick + ' sick, ' + L.DEFAULT_ENTITLEMENT.study + ' study).</p></section>';
+    }
+    if (tab === 'payroll') {
+      const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7)) - 1;
+      const prev = mo === 0 ? (y - 1) + '-12' : y + '-' + String(mo).padStart(2, '0');
+      const next = mo === 11 ? (y + 1) + '-01' : y + '-' + String(mo + 2).padStart(2, '0');
+      return html + '<div class="date-nav"><a class="btn btn-ghost" href="#/hr?tab=payroll&month=' + prev + '">‹</a><strong>' + esc(new Date(Date.UTC(y, mo, 1)).toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' })) + '</strong>' +
+        '<a class="btn btn-ghost" href="#/hr?tab=payroll&month=' + next + '">›</a><button class="btn" data-action="copy-payroll" data-month="' + ym + '">Copy as CSV for payroll</button></div>' +
+        '<div class="table-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Employment</th><th>Days in</th><th>Hours</th><th>Leave days</th><th>No time out</th></tr></thead><tbody>' + rows.map(function (r) {
+          const lv = r.leave.annual + r.leave.sick + r.leave.study + r.leave.other;
+          return '<tr><td>' + esc(r.user.name) + (r.employeeId ? '<div class="muted small">' + esc(r.employeeId) + '</div>' : '') + '</td><td>' + esc(r.type) + '</td><td>' + r.days + '</td><td>' + esc(L.hoursLabel(r.minutes)) + '</td><td>' + lv + '</td><td>' + (r.missing ? '<span class="badge badge-warn">' + r.missing + '</span>' : '0') + '</td></tr>';
+        }).join('') + '</tbody></table></div><p class="small muted">From time in / time out and approved leave. Missing time-outs are for the person to correct (with a reason) before payroll runs.</p>';
+    }
+    return html + (alerts.length ? '<ul class="list">' + alerts.map(function (a) {
+      return '<li><a class="row" href="#/staff/' + a.user.id + '"><div><strong>' + esc(a.user.name) + '</strong><div class="muted small">' + esc(title(a.user)) + '</div></div>' + alertBadge(a) + '</a></li>';
+    }).join('') + '</ul>' : '<div class="empty"><p>Nothing needs attention.</p></div>');
+  }
+
+  /* A person's staff file: HR and the director edit it; the person sees their own, without HR's notes. */
+  function hrDraft(uid) {
+    return JSON.parse(JSON.stringify(S.hrOf(uid) || { id: 'hr_' + uid, userId: uid, employeeId: '', type: 'full', startDate: '', probationEnd: '', endDate: '', hoursPerWeek: '', reportsTo: '', phone: '',
+      emergency: { name: '', phone: '', relation: '' }, qualifications: '', registrations: [], docs: {}, entitlement: {}, cpd: [], appraisals: [], cpdTarget: 0, notes: '' }));
+  }
+  function saveHr(rec, what) {
+    S.upsert('hr', rec);
+    S.audit('Updated staff file', null, userName(rec.userId) + ': ' + what);
+    toast('Staff file saved');
+  }
+  function viewStaff(uid) {
+    const u = me(), x = S.user(uid);
+    if (!x) return '<div class="empty"><p>Not found.</p></div>';
+    const hr = L.seesHr(u);
+    if (!hr && uid !== u.id) return noAccess();
+    const h = S.hrOf(uid), t = L.todayISO(), year = Number(t.slice(0, 4));
+    const edit = function (action, label) { return hr ? '<button class="btn btn-sm btn-ghost" data-action="' + action + '" data-id="' + uid + '">' + label + '</button>' : ''; };
+    const row = function (k, v) { return '<div><dt>' + esc(k) + '</dt><dd>' + (v || '<span class="muted">—</span>') + '</dd></div>'; };
+    let html = '<a class="back" href="' + (hr ? '#/hr' : '#/privacy') + '">‹ ' + (hr ? 'HR' : 'Settings') + '</a><header class="page-head"><div><p class="eyebrow">Staff file' + (hr ? '' : ' · yours') + '</p><h1>' + esc(x.name) + '</h1>' +
+      '<p class="muted">' + esc([title(x), x.deptId ? deptName(x.deptId) : '', multiBranch() ? L.userBranchIds(x).map(branchName).join(' + ') || 'All branches' : '', x.email].filter(Boolean).join(' · ')) + '</p></div></header>';
+    if (!h) return html + '<div class="empty"><p>' + (hr ? 'No staff file yet.' : 'HR has not set up your staff file yet.') + '</p>' + edit('hr-edit', 'Start the staff file') + '</div>';
+    const alerts = L.hrAlerts(h, x);
+    if (alerts.length) html += '<div class="callout"><strong>Needs attention</strong><span>' + alerts.map(alertBadge).join(' ') + '</span></div>';
+    html += '<div class="overview-grid"><div class="stack">' +
+      '<section class="card"><div class="card-head"><h2>Job</h2>' + edit('hr-edit', 'Edit') + '</div><dl class="summary-dl">' +
+      row('Employee ID', esc(h.employeeId)) + row('Employment', esc(L.EMPLOYMENT_TYPES[h.type] || '') + (h.hoursPerWeek ? ' · ' + esc(h.hoursPerWeek) + ' hours a week' : '')) +
+      row('Started', esc(fmtDay(h.startDate))) + row('Probation ends', esc(fmtDay(h.probationEnd))) + (h.endDate ? row('Leaving date', esc(fmtDay(h.endDate))) : '') +
+      row('Reports to', esc(h.reportsTo ? userName(h.reportsTo) : '')) + row('Phone', esc(h.phone)) +
+      row('Emergency contact', esc([h.emergency && h.emergency.name, h.emergency && h.emergency.relation, h.emergency && h.emergency.phone].filter(Boolean).join(' · '))) + '</dl></section>' +
+      '<section class="card"><div class="card-head"><h2>Registration &amp; qualifications</h2>' + edit('hr-reg', '+ Registration') + '</div>' +
+      '<p class="small"><strong>Qualifications:</strong> ' + (esc(h.qualifications) || '<span class="muted">—</span>') + '</p>' +
+      ((h.registrations || []).length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Body</th><th>Number</th><th>Valid until</th><th></th></tr></thead><tbody>' + h.registrations.map(function (r, i) {
+        const d = r.expires ? Math.round((Date.parse(r.expires) - Date.parse(t)) / 864e5) : null;
+        return '<tr><td>' + esc(r.body) + '</td><td>' + esc(r.number) + '</td><td>' + esc(fmtDay(r.expires)) + (d != null && d < 0 ? ' <span class="badge badge-bad">Expired</span>' : d != null && d <= 60 ? ' <span class="badge badge-warn">Renew</span>' : '') + '</td>' +
+          '<td>' + (hr ? '<button class="btn btn-sm btn-ghost" data-action="hr-reg" data-id="' + uid + '" data-i="' + i + '">Edit</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="muted small">No professional registration recorded.</p>') + '</section>' +
+      '<section class="card"><div class="card-head"><h2>Documents</h2>' + edit('hr-docs', 'Update') + '</div><ul class="plain doc-check">' + L.HR_DOCS.map(function (k) {
+        return '<li>' + tick(!!(h.docs || {})[k]) + ' ' + esc(k) + '</li>';
+      }).join('') + '</ul></section></div><div class="stack">';
+    const b = L.leaveBalance(S.state, uid, year);
+    html += '<section class="card"><div class="card-head"><h2>Leave in ' + year + '</h2>' + edit('hr-ent', 'Entitlement') + '</div><div class="table-wrap"><table class="tbl"><thead><tr><th></th><th>Allowed</th><th>Taken</th><th>Booked or asked</th><th>Left</th></tr></thead><tbody>' +
+      Object.keys(L.LEAVE_BUCKETS).map(function (k) {
+        const v = b[k];
+        return '<tr><td>' + esc(L.LEAVE_BUCKETS[k]) + '</td><td>' + (v.allowed == null ? '—' : v.allowed) + '</td><td>' + v.taken + '</td><td>' + v.booked + '</td><td>' + (v.left == null ? '—' : '<strong' + (v.left < 0 ? ' class="bad"' : '') + '>' + v.left + '</strong>') + '</td></tr>';
+      }).join('') + '</tbody></table></div></section>';
+    const cpdYear = (h.cpd || []).filter(function (c) { return String(c.date).slice(0, 4) === String(year); });
+    const cpdHours = cpdYear.reduce(function (n, c) { return n + (Number(c.hours) || 0); }, 0);
+    html += '<section class="card"><div class="card-head"><h2>CPD</h2>' + edit('hr-cpd', '+ CPD') + '</div><p class="small"><strong>' + cpdHours + '</strong> hours in ' + year + (h.cpdTarget ? ' of ' + esc(h.cpdTarget) + ' expected' : '') + '</p>' +
+      ((h.cpd || []).length ? '<ul class="feed">' + h.cpd.slice().sort(function (a, c) { return String(c.date).localeCompare(String(a.date)); }).map(function (c) { return '<li>' + esc(fmtDay(c.date)) + ' · ' + esc(c.title) + ' <span class="muted small">' + esc(c.hours) + ' h</span></li>'; }).join('') + '</ul>' : '') + '</section>';
+    html += '<section class="card"><div class="card-head"><h2>Appraisals</h2>' + edit('hr-appraisal', '+ Appraisal') + '</div>' + ((h.appraisals || []).length ? '<ul class="feed">' + h.appraisals.slice().sort(function (a, c) { return String(c.date).localeCompare(String(a.date)); }).map(function (a) {
+      return '<li><strong>' + esc(fmtDay(a.date)) + '</strong> · ' + esc(a.rating || '') + (a.by ? ' <span class="muted small">by ' + esc(userName(a.by)) + '</span>' : '') + '<div class="small">' + esc(a.summary || '') + '</div>' + (a.nextDate ? '<div class="muted small">Next: ' + esc(fmtDay(a.nextDate)) + '</div>' : '') + '</li>';
+    }).join('') + '</ul>' : '<p class="muted small">None yet.</p>') + '</section>';
+    if (hr) html += '<section class="card"><div class="card-head"><h2>HR notes</h2>' + edit('hr-notes', 'Edit') + '</div><p class="small muted">Seen only by HR and the director, never by ' + esc(x.name.split(' ')[0]) + '.</p><p>' + (esc(h.notes) || '<span class="muted">None.</span>') + '</p></section>';
+    return html + '</div></div>';
+  }
+
+  Object.assign(ACTIONS, {
+    'hr-edit': function (el) {
+      const h = hrDraft(el.dataset.id), x = S.user(el.dataset.id);
+      const bosses = S.state.users.filter(function (o) { return o.id !== x.id && (o.role === 'supervisor' || o.role === 'hr'); });
+      openModal('Staff file – ' + x.name,
+        '<div class="grid-3"><label>Employee ID<input name="employeeId" value="' + esc(h.employeeId) + '"></label><label>Employment<select name="type">' + Object.keys(L.EMPLOYMENT_TYPES).map(function (k) { return opt(k, L.EMPLOYMENT_TYPES[k], h.type === k); }).join('') + '</select></label>' +
+        '<label>Hours a week<input type="number" min="0" max="80" name="hoursPerWeek" value="' + esc(h.hoursPerWeek) + '"></label></div>' +
+        '<div class="grid-3"><label>Started<input type="date" name="startDate" value="' + esc(h.startDate) + '"></label><label>Probation ends<input type="date" name="probationEnd" value="' + esc(h.probationEnd) + '"></label><label>Leaving date<input type="date" name="endDate" value="' + esc(h.endDate) + '"></label></div>' +
+        '<div class="grid-2"><label>Reports to<select name="reportsTo">' + opt('', '—') + bosses.map(function (o) { return opt(o.id, o.name + ' (' + title(o) + ')', o.id === h.reportsTo); }).join('') + '</select></label><label>Phone<input name="phone" value="' + esc(h.phone) + '"></label></div>' +
+        '<fieldset><legend>Emergency contact</legend><div class="grid-3"><label>Name<input name="eName" value="' + esc(h.emergency.name) + '"></label><label>Relation<input name="eRel" value="' + esc(h.emergency.relation) + '"></label><label>Phone<input name="ePhone" value="' + esc(h.emergency.phone) + '"></label></div></fieldset>' +
+        '<label>Qualifications<input name="qualifications" value="' + esc(h.qualifications) + '" placeholder="e.g. MASLP, BASLP"></label>',
+        function (fd) {
+          ['employeeId', 'type', 'startDate', 'probationEnd', 'endDate', 'reportsTo', 'phone', 'qualifications'].forEach(function (k) { h[k] = String(fd.get(k) || '').trim(); });
+          h.hoursPerWeek = fd.get('hoursPerWeek') === '' ? '' : Number(fd.get('hoursPerWeek'));
+          h.emergency = { name: fd.get('eName').trim(), relation: fd.get('eRel').trim(), phone: fd.get('ePhone').trim() };
+          saveHr(h, 'job and contact');
+        });
+    },
+    'hr-reg': function (el) {
+      const h = hrDraft(el.dataset.id), i = el.dataset.i == null ? -1 : Number(el.dataset.i);
+      const r = i >= 0 ? h.registrations[i] : { body: '', number: '', expires: '' };
+      openModal(i >= 0 ? 'Edit registration' : 'Add registration',
+        '<div class="grid-3"><label>Body<input name="body" required list="reg-bodies" value="' + esc(r.body) + '" placeholder="e.g. RCI"></label><label>Number<input name="number" value="' + esc(r.number) + '"></label><label>Valid until<input type="date" name="expires" value="' + esc(r.expires) + '"></label></div>' +
+        '<datalist id="reg-bodies">' + ['RCI', 'HCPC', 'AIOTA', 'State physiotherapy council', 'State medical council', 'NMC', 'ASHA', 'BACB'].map(function (v) { return '<option value="' + v + '">'; }).join('') + '</datalist>' +
+        '<p class="small muted">HR is reminded 60 days before it runs out.</p>',
+        function (fd) {
+          const v = { body: fd.get('body').trim(), number: fd.get('number').trim(), expires: fd.get('expires') };
+          if (i >= 0) h.registrations[i] = v; else h.registrations.push(v);
+          saveHr(h, 'registration ' + v.body);
+        }, i >= 0 ? function () { h.registrations.splice(i, 1); saveHr(h, 'removed a registration'); } : null);
+    },
+    'hr-docs': function (el) {
+      const h = hrDraft(el.dataset.id);
+      openModal('Documents – ' + userName(el.dataset.id), '<fieldset class="pick"><legend>Collected and filed</legend>' + L.HR_DOCS.map(function (k) {
+        return '<label class="check"><input type="checkbox" name="doc" value="' + esc(k) + '"' + ((h.docs || {})[k] ? ' checked' : '') + '> ' + esc(k) + '</label>';
+      }).join('') + '</fieldset><p class="small muted">TJS records that you have seen and filed them. Keep the documents themselves in your HR filing system.</p>',
+        function (fd) { const on = fd.getAll('doc'); h.docs = {}; L.HR_DOCS.forEach(function (k) { h.docs[k] = on.indexOf(k) >= 0; }); saveHr(h, 'documents'); });
+    },
+    'hr-ent': function (el) {
+      const h = hrDraft(el.dataset.id), e = Object.assign({}, L.DEFAULT_ENTITLEMENT, h.entitlement || {});
+      openModal('Leave entitlement – ' + userName(el.dataset.id), '<div class="grid-3">' + ['annual', 'sick', 'study'].map(function (k) {
+        return '<label>' + esc(L.LEAVE_BUCKETS[k]) + ' (days a year)<input type="number" min="0" max="365" name="' + k + '" value="' + esc(e[k]) + '"></label>';
+      }).join('') + '</div><label>CPD hours expected a year<input type="number" min="0" max="500" name="cpdTarget" value="' + esc(h.cpdTarget || '') + '"></label>',
+        function (fd) { h.entitlement = {}; ['annual', 'sick', 'study'].forEach(function (k) { h.entitlement[k] = Number(fd.get(k)) || 0; }); h.cpdTarget = Number(fd.get('cpdTarget')) || 0; saveHr(h, 'leave entitlement'); });
+    },
+    'hr-cpd': function (el) {
+      const h = hrDraft(el.dataset.id);
+      openModal('Add CPD – ' + userName(el.dataset.id), '<label>What<input name="title" required placeholder="e.g. PROMPT level 1 workshop"></label><div class="grid-2"><label>Date<input type="date" name="date" required value="' + L.todayISO() + '"></label><label>Hours<input type="number" min="0.5" step="0.5" name="hours" required value="3"></label></div>',
+        function (fd) { h.cpd.push({ date: fd.get('date'), title: fd.get('title').trim(), hours: Number(fd.get('hours')) || 0 }); saveHr(h, 'CPD ' + fd.get('title').trim()); });
+    },
+    'hr-appraisal': function (el) {
+      const h = hrDraft(el.dataset.id);
+      openModal('Add appraisal – ' + userName(el.dataset.id), '<div class="grid-2"><label>Date<input type="date" name="date" required value="' + L.todayISO() + '"></label><label>Outcome<select name="rating">' +
+        ['Exceeds expectations', 'Meets expectations', 'Some areas to develop', 'Below expectations'].map(function (v) { return opt(v, v); }).join('') + '</select></label></div>' +
+        '<label>Summary and goals<textarea name="summary" rows="3"></textarea></label><label>Next appraisal<input type="date" name="nextDate" value="' + L.addYears(L.todayISO(), 1) + '"></label>',
+        function (fd) { h.appraisals.push({ date: fd.get('date'), by: me().id, rating: fd.get('rating'), summary: fd.get('summary').trim(), nextDate: fd.get('nextDate') }); saveHr(h, 'appraisal'); });
+    },
+    'hr-notes': function (el) {
+      const h = hrDraft(el.dataset.id);
+      openModal('HR notes – ' + userName(el.dataset.id), '<label>Notes<textarea name="notes" rows="6">' + esc(h.notes) + '</textarea></label><p class="small muted">Only HR and the director see these. Keep them factual.</p>',
+        function (fd) { h.notes = fd.get('notes').trim(); saveHr(h, 'notes'); });
+    },
+    'copy-payroll': function (el) {
+      const rows = L.payrollRows(S.state, el.dataset.month).filter(function (r) { return staffInView().indexOf(r.user) >= 0; });
+      copyText(L.payrollCsv(rows, S.state.departments));
+      S.audit('Copied payroll hours', null, el.dataset.month);
+    }
+  });
 
   /* ---------- events ---------- */
 

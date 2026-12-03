@@ -27,6 +27,7 @@ The **Department** page gives a head referrals in, the list to allot, the patien
 | Clinician | My day | Patients allotted to them, their department's waiting list, assessments and letters. |
 | Student | My day | Cases their supervisor allots (with the family's consent) and their coursework. |
 | Front desk | Today | Every patient's registration, departments and consent; books sessions and checks patients in. No diagnosis, notes, goals, evaluations or devices. |
+| HR | HR | Staff files, leave balances, attendance and payroll hours, staff alerts. Never sees patients. |
 
 Every department works the same way, with the same Department page tabs: Referrals in, Waiting list, To allot, Caseload, Assessed, Students' work, Reschedules, Letters to send, Consent to ask again and Referred out. Audiology adds Devices due; the medical departments add Investigations pending.
 
@@ -43,6 +44,14 @@ Every department works the same way, with the same Department page tabs: Referra
 The clinic server enforces the same rules, and so does the planned hosted database (`supabase/migrations/0002_departments.sql` and `0003_shared_care.sql`).
 
 **Overview** is the home page for supervisors and department heads. It shows patients in care, today's sessions, referrals waiting, patients to allot, devices to review and sessions needing cover, with a table of every department and a "Needs attention" list.
+
+## Branches, HR and your own menu
+
+Plan and details: [docs/BRANCHES-HR-TABS-PLAN.md](docs/BRANCHES-HR-TABS-PLAN.md).
+
+- **Branches** (Director → People → Branches). Each department runs at some branches or all of them; staff have a home branch and other branches they work at; each patient has a usual branch, and each department episode its own branch, so a child can have AVT at one branch and audiology at another. Referrals ask which branch. A **Branch** switcher in the top bar filters the day's work (front desk staff start on their own branch). Reports show a **Branches, last 30 days** table. With one branch, none of this appears.
+- **HR**: a new role and an **HR** page (HR and the director): staff, leave balances, attendance and payroll hours (Copy as CSV) and alerts (registrations expiring, documents missing, probation, appraisals). Each person has a staff file; they see their own, without HR's private notes. HR never receives patient records.
+- **Your own menu**: *Customise menu* under the sidebar hides and reorders menu items and picks the start page; the ⚙ on the patient page and Department page tab bars does the same for tabs. Choices follow the person to any device. The director can switch whole **modules** off for everyone in Settings (Billing, Materials, Goals, HR, Time in / out and more).
 
 ## Evaluations for every discipline
 
@@ -310,6 +319,7 @@ To try it locally: `npm start` (it opens the browser for you).
 | [docs/BACKEND-PLAN.md](docs/BACKEND-PLAN.md) | Hosted version: Supabase (Mumbai) + Cloudflare Pages, the conditions, and the status of each task |
 | [docs/LEGAL.md](docs/LEGAL.md) | Licence and data protection law in detail |
 | [docs/legal/](docs/legal/README.md) | Drafts: privacy notice, consent forms, terms, DPA, sub-processors, data map, risk assessment, retention, breach plan, GDPR position, questions for the lawyer, pentest scope |
+| [docs/BRANCHES-HR-TABS-PLAN.md](docs/BRANCHES-HR-TABS-PLAN.md) | Branches, HR and customisable menus: brainstorm, what's built, what's later |
 | [docs/SECURITY-PLAN.md](docs/SECURITY-PLAN.md) | Security design and launch plan |
 
 ## Development
