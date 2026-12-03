@@ -1,4 +1,4 @@
-# Plan: sign-in screen, home page, time in / time out, the holistic patient page, and audiology in depth
+# Plan: sign-in screen, home page, time in / time out, the holistic patient page, audiology in depth, online registration and a symptom diary
 
 Status: **plan, not built yet.** Each part says what exists today and what changes.
 
@@ -198,13 +198,65 @@ Cochlear and brainstem implants get the same kind of tracker: candidacy → coun
 
 ---
 
-## 8. Suggested order to build
+## 8. Before the first visit: online registration and a symptom diary
+
+### 8a. One form, whichever way they find us
+
+People find the clinic through Instagram, WhatsApp, the website, LinkedIn, Google, or a doctor or school. They all go to **the same secure online form**, not a direct message. DMs on Instagram, WhatsApp and LinkedIn are not a safe place for health details, and they end up spread across staff phones.
+
+- Each channel gets its own link: Instagram bio, WhatsApp Business auto-reply, website button, LinkedIn post, a QR code on posters and visiting cards. The link carries its source (for example `…/register?from=instagram`), so TJS records **where they came from** automatically. The form also asks *"How did you hear about us?"* in case they typed the address in themselves.
+- **What the form asks:**
+  - who is filling it in (the patient, a parent, a carer) and their contact details
+  - the patient's name, age and language
+  - the **main concern in their own words**
+  - **symptoms**, picked from a short list for each area (hearing, speech, movement, behaviour, development, giddiness and so on) plus free text
+  - **for how long** (days, weeks, months, years, or since birth) and whether it is getting better, worse or staying the same
+  - anything that makes it better or worse
+  - doctors or clinics already seen, with reports, photos or videos attached
+  - which department they think they need (optional, "not sure" is fine) and times that suit them
+  - consent to the clinic keeping these details before the first visit
+- **Where it lands:** a new **Online requests** list on the front desk's *Today* page, showing the source, the concern and how long ago it came in. The front desk calls back, registers the patient with what the form already holds (nothing typed twice), records consent and sends them to a department. Their answers become the first entry in the patient's record ("Before first visit"), so the first clinician reads them before meeting the patient.
+- The director's **Reports** gain *New patients by source* (for example Instagram 12, WhatsApp 30, doctors 18, website 9 this month), so you can see which channels bring people in.
+
+### 8b. Symptom diary: the patient adds things as they happen
+
+After registering, the patient or family gets their own login: a link plus a one-time code to their phone, the patient portal already planned in [BACKEND-PLAN.md](BACKEND-PLAN.md). It has a **My diary** tab where they add an entry whenever something happens:
+
+> **24 Nov:** felt giddy this morning when I got out of bed, the room spun for about a minute.
+> **26 Nov:** ringing in the left ear all evening, 6/10.
+> **3 Dec:** better today, no giddiness.
+
+- **Each entry:** date and time (today by default, can be backdated), what they noticed (free text or picked from their symptom list), how bad (0–10), how long it lasted, what they were doing, and an optional photo, video or voice note (voice notes help families who prefer not to type).
+- **Diary types by department,** so the questions fit:
+
+  | Department | Diary type |
+  |---|---|
+  | Audiology / ENT | Giddiness and vertigo, tinnitus, hearing aid wear and problems |
+  | Speech therapy | Stammering moments, new words the child said |
+  | Behaviour therapy | What happened before, the behaviour and what happened after (ABC) |
+  | Neurology | Seizures (what, how long, what happened after) |
+  | Physiotherapy | Pain, falls, exercises done |
+  | Paediatrics | Sleep, feeding, illness |
+
+  The clinician can switch on a diary type for a patient ("please note every dizzy spell until your next visit").
+- **What clinicians see:** a **Diary** section in the patient summary, seen by every department caring for the patient, since a giddy spell matters to Audiology, ENT and Neurology alike. It shows the entries as a timeline, a simple chart of how often and how bad, and **"New since the last visit"** highlighted on the morning of the session.
+- **Safety:**
+  - Before the first entry, the patient is told plainly that the diary is **not watched live**.
+  - Some entries show an "urgent" message straight away, with the clinic's phone number and emergency advice, and are flagged to the front desk. Examples: sudden hearing loss (urgent within days), fainting, a seizure lasting more than 5 minutes, chest pain, or thoughts of self-harm. The list of these warning signs needs sign-off from your doctors.
+- **Privacy:** diary entries are health data, so the same consent, encryption, audit and erasure rules apply as for the rest of the record. A parent's login sees only their own child. An adult patient can choose which family members also have access.
+
+**Needs the online (hosted) version.** A form open to the public and patient logins can't work from a single browser or a clinic PC that isn't on the internet. Until then, the front desk can type in what people send, using the same fields.
+
+---
+
+## 9. Suggested order to build
 
 1. **Look and Home:** sign-in background, name panel top right, greeting, *Things to do today*, short calendar. Small and visible.
 2. **Time in / time out:** Home card, dot by name, register and attendance tab.
 3. **Patient summary and department pockets** (and add the Special education department).
 4. **Audiology pocket:** first visit, the new tests, and the hearing aid stage tracker with handover.
 5. **Bridge:** Windows installer, then audiogram, tympanometry and REM import (needs real export files from the clinic).
+6. **Online registration and symptom diary:** needs the hosted version. The fields, the *Online requests* list and the clinician's diary view can be built first, with the front desk entering what people send.
 
 ## Open questions
 
@@ -213,3 +265,5 @@ Cochlear and brainstem implants get the same kind of tracker: candidacy → coun
 3. Is **Special education** a department in the clinic, with its own head and staff?
 4. Which fitting software, audiometer, REM system and ABR/OAE equipment does the clinic use? This decides what the bridge reads first.
 5. For the sign-in background: the drawn floor plan, or a photo of your building?
+6. Should the diary stay open after discharge, or close when the patient leaves every department?
+7. Who looks at diary entries between visits: the clinician, the front desk, or nobody until the next session?
