@@ -5778,7 +5778,7 @@
     const att = appts.filter(function (a) { return a.status === 'attended'; }).length;
     return '<div class="pocket-arrival small"><div><span class="muted">Arrived</span> ' + esc(fmtDay(e.openedAt)) + '</div><div><span class="muted">Came from</span> ' + esc(e.origin ? e.origin.label : L.EPISODE_SOURCE[e.source] || '—') + '</div>' +
       (e.reason ? '<div><span class="muted">Concern here</span> ' + esc(e.reason) + '</div>' : '') +
-      '<div><span class="muted">Sessions</span> ' + att + ' attended of ' + appts.filter(function (a) { return a.status !== 'cancelled'; }).length + ' booked</div></div>';
+      '<div><span class="muted">' + (d.discipline === 'audiology' || d.discipline === 'medical' ? 'Visits' : 'Sessions') + '</span> ' + att + ' attended of ' + appts.filter(function (a) { return a.status !== 'cancelled'; }).length + ' booked</div></div>';
   }
 
   /* ---------- audiology: first visit, tests and the hearing aid journey ---------- */
