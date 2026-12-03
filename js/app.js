@@ -427,14 +427,16 @@
       '<div class="head-actions">' + (canManage(p) ? '<button class="btn btn-ghost" data-action="edit-patient" data-id="' + p.id + '">Edit</button>' : '') +
       ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && L.isDeptHead(me())) ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
       (isStudentCase(p) ? '<a class="btn btn-ghost" href="#/cases/' + p.id + '">Coursework</a>' : '') + '</div></header>' +
-      departmentsStrip(p) +
-      (desk ? '' : tabs(base, tab, [['team', 'All departments (' + team.length + ')'], ['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat((me().role === 'admin' || isDirector()) && payFrameSrc() !== null ? [['billing', 'Billing']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
+      departmentsStrip(p) + patientSummary(p) +
+      (desk ? '' : tabs(base, tab, [['team', 'Departments (' + team.length + ')'], ['previsit', 'Pre-visit history' + (intakesFor(p.id).length ? '' : '')], ['diary', 'Diary (' + S.state.diary.filter(function (d) { return d.patientId === p.id; }).length + ')'], ['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat((me().role === 'admin' || isDirector()) && payFrameSrc() !== null ? [['billing', 'Billing']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']])));
     if (desk) return html + deskRecord(p);
     if (tab === 'record') return html + recordTab(p);
-    if (tab === 'team') return html + careTeamTab(p, team);
+    if (tab === 'team') return html + careTeamTab(p, team, params.dept);
+    if (tab === 'previsit') return html + previsitTab(p);
+    if (tab === 'diary') return html + diaryTab(p, params);
     if (tab === 'billing') return html + payFrame('&patient=' + encodeURIComponent(p.id), 'Billing for ' + nm(p));
     if (tab === 'files') return html + filesTab(p);
-    if (tab === 'evals') return html + evalList(p);
+    if (tab === 'evals') return html + (audDeptFor(p) && (S.dept(me().deptId) || {}).discipline === 'audiology' ? audiologyPanel(p) : '') + evalList(p);
     if (tab === 'devices') return html + devicesTab(p);
 
     if (tab === 'goals') {
@@ -486,13 +488,15 @@
   }
 
   /* One card per department: its reports, its plan and what it is doing next. Read only unless it is your department. */
-  function careTeamTab(p, team) {
+  function careTeamTab(p, team, selDept) {
     const st = S.state, u = me(), today = L.todayISO(), m = maps();
     const fmt = function (d) { return L.formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' }); };
     let html = '<p class="small muted">Every department caring for ' + esc(nm(p)) + ' can read this record. Each department changes only its own reports, goals and sessions' +
       (u.deptId ? '; yours is <strong>' + esc(deptName(u.deptId)) + '</strong>.' : '.') + '</p>';
     if (!team.length) return html + '<p class="muted">Not with any department yet.</p>';
-    return html + team.map(function (t) {
+    const sel = selDept === 'all' ? 'all' : (team.find(function (t) { return t.dept.id === selDept; }) || team[0]).dept.id;
+    html += pocketChips(p, team, sel);
+    return html + team.filter(function (t) { return sel === 'all' || t.dept.id === sel; }).map(function (t) {
       const d = t.dept, e = t.episode, mine = u.deptId === d.id;
       const own = function (c) { return function (r) { return r.patientId === p.id && L.recordDept(st, c, r) === d.id; }; };
       // Other departments see finished work; drafts stay with their authors' department.
@@ -511,14 +515,15 @@
         return '<li><a class="row" href="' + href + '"><div><strong>' + esc(label) + '</strong><div class="muted small">' + esc(fmt(date)) + (by ? ' · ' + esc(userName(by)) : '') + (summary ? ' · ' + esc(summary) : '') + '</div></div>' +
           (draft ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</a></li>';
       };
-      const reports = evals.map(function (x) { return reportRow('#/eval/' + x.id, (L.TEMPLATES[x.template] || { label: x.template }).label, x.date, x.assessorId, L.evaluationSummary(x), x.status === 'draft'); })
+      const reports = evals.filter(function (x) { return !(d.discipline === 'audiology' && sel !== 'all' && (L.TEMPLATES[x.template] || {}).journey); }).map(function (x) { return reportRow('#/eval/' + x.id, (L.TEMPLATES[x.template] || { label: x.template }).label, x.date, x.assessorId, L.evaluationSummary(x), x.status === 'draft'); })
         .concat(assess.map(function (x) { return reportRow('#/assessment/' + x.id, 'Speech & language assessment', x.date, x.assessorId, x.diagnosis || '', x.status === 'draft'); }));
       return '<article class="card care-card' + (mine ? ' mine' : '') + '"><div class="card-head"><div><p class="eyebrow">' + esc(deptLabel(d)) + '</p><h2>' + esc(d.name) + '</h2>' +
         '<p class="small muted">' + (e ? epBadge(e) + ' ' : '') + (e && e.assignedTo ? esc(title(S.user(e.assignedTo) || {})) + ': ' + esc(userName(e.assignedTo)) : d.discipline === 'slp' && p.assignedTo ? 'Clinician: ' + esc(userName(p.assignedTo)) : '') + '</p></div>' +
         (mine ? '<span class="badge badge-info">Your department</span>' : '<span class="badge badge-muted" title="Only ' + esc(d.name) + ' can change these records">Read only</span>') + '</div>' +
-        (e && e.reason ? '<p class="small"><span class="muted">Seeing them for:</span> ' + esc(e.reason) + '</p>' : '') +
-        '<h3 class="small-head">Reports</h3>' + (reports.length ? '<ul class="list">' + reports.join('') + '</ul>' : '<p class="muted small">No reports yet.</p>') +
-        '<h3 class="small-head">Planned work</h3>' +
+        pocketArrival(p, d, e) +
+        (d.discipline === 'audiology' && sel !== 'all' ? '</article>' + audiologyPanel(p) + '<article class="card care-card">' : '') +
+        '<h3 class="small-head">Assessments done</h3>' + (reports.length ? '<ul class="list">' + reports.join('') + '</ul>' : '<p class="muted small">No reports yet.</p>') +
+        '<h3 class="small-head">Treatment plan</h3>' +
         (plan ? '<p class="small pre"><span class="muted">Plan:</span> ' + esc(plan) + '</p>' : '') +
         (goals.length ? '<ul class="small care-goals">' + goals.map(function (g) {
           const s2 = L.goalStats(L.goalSeries(g.id, st.logs), g.targetAccuracy);
@@ -663,7 +668,7 @@
   }
 
   function patientForm(id, opts) {
-    const p = id ? S.patient(id) : {};
+    const p = id ? S.patient(id) : Object.assign({}, (opts && opts.prefill) || {});
     const blocked = !id && patientsAllowed();
     if (blocked) { toast(blocked); go('#/privacy'); return; }
     const who = me(), desk = who.role === 'admin', home = S.dept(who.deptId);
@@ -680,11 +685,12 @@
       (desk ? '<span></span>' : '<label>Diagnosis details<input name="diagnosis" placeholder="e.g. Left MCA stroke, anomia" value="' + esc(p.diagnosis) + '"></label>') + '</div>' +
       '<div class="grid-2"><label>Parent / guardian / carer<input name="guardian" placeholder="Blank = address adult directly" value="' + esc(p.guardian) + '"></label>' +
       '<label>Email or phone<input name="contact" value="' + esc(p.contact) + '"></label></div>' +
+      (desk ? '' : '<label>Alerts for every department<input name="alerts" placeholder="e.g. Seizures; needs a Tamil interpreter; allergic to latex" value="' + esc(p.alerts) + '"></label>') +
       (desk ? '' : '<label>Notes<textarea name="notes" rows="2">' + esc(p.notes) + '</textarea></label>') +
       (intake ? '<fieldset class="intake-route"><legend>Send to department</legend><div class="grid-2"><label>Department<select name="intakeDept" required>' + opt('', 'Choose…') +
-        S.departments().map(function (d) { return opt(d.id, d.name + ' – ' + deptLabel(d)); }).join('') + '</select></label>' +
+        S.departments().map(function (d) { return opt(d.id, d.name + ' – ' + deptLabel(d), opts && opts.dept === d.id); }).join('') + '</select></label>' +
         '<label>Priority<select name="intakePriority">' + PRIORITY.map(function (x) { return opt(x, x); }).join('') + '</select></label></div>' +
-        '<label>Reason for visit<input name="intakeReason" placeholder="e.g. Hearing test after failed school screening" required></label></fieldset>' : '') +
+        '<label>Reason for visit<input name="intakeReason" placeholder="e.g. Hearing test after failed school screening" required value="' + esc(opts && opts.reason ? String(opts.reason).slice(0, 200) : '') + '"></label></fieldset>' : '') +
       (direct ? '<p class="small">The patient is registered with <strong>' + esc(home.name) + '</strong>' + (who.role === 'supervisor' ? ', ready to allot.' : ' and allotted to you.') + '</p>' : '') +
       '<p class="small muted">' + (id ? 'Consent is recorded on its own page, with the notice, the person\u2019s answers and their signature: <strong>Details &amp; consent → Record consent</strong>.' : 'Next, you record consent with the notice, their answers and their signature.') + '</p>' +
       reminderFields(p),
@@ -695,7 +701,7 @@
           name: fd.get('name').trim(), dob: fd.get('dob'), ageGroup: fd.get('ageGroup'), condition: fd.get('condition').trim(),
           guardian: fd.get('guardian').trim(), contact: fd.get('contact').trim(), consent: p.consent || {}, reminders: readReminderFields(fd, p)
         };
-        if (!desk) { fields.diagnosis = fd.get('diagnosis').trim(); fields.notes = fd.get('notes'); }
+        if (!desk) { fields.diagnosis = fd.get('diagnosis').trim(); fields.notes = fd.get('notes'); fields.alerts = fd.get('alerts').trim(); }
         let start = {};
         if (fresh) {
           // The department the patient first comes to: the one the front desk sends them to, else the person's own
@@ -711,6 +717,7 @@
           start = { caseCode: S.nextCaseCode(ep.deptId), firstDeptId: p.firstDeptId || ep.deptId };
         }
         const saved = S.upsert('patients', Object.assign({}, p, fields, start));
+        if (fresh && opts && opts.onSaved) opts.onSaved(saved);
         if (completing) {
           const r = S.pathway('registerAtDesk', opts.complete);
           if (r.error) { toast(r.error); return; }
@@ -951,6 +958,9 @@
   /* ---------- people, access and privacy helpers ---------- */
 
   const NAV_ROLES = {
+    home: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
+    attendance: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
+    requests: ['admin', 'supervisor'],
     overview: ['supervisor'],
     registers: ['supervisor', 'therapist', 'student', 'diagnostician'],
     figures: ['supervisor'],
@@ -977,7 +987,7 @@
   function navAllowed(key, u) {
     if (!NAV_ROLES[key] || NAV_ROLES[key].indexOf(u.role) < 0) return false;
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
-    if (key === 'overview' || key === 'figures') return L.isOrgLead(u);
+    if (key === 'overview' || key === 'figures' || key === 'requests') return L.isOrgLead(u) || (key === 'requests' && u.role === 'admin');
     if (key === 'people') return L.isOrgLead(u) || L.isDeptHead(u);
     if (key === 'billing') return payConnected() && !!L.payRole(u, S.state.settings);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
@@ -1120,9 +1130,7 @@
       }).join('') + '</div>' +
       '<div class="rb-right">' + (S.isServer() ? syncPill() : '') +
       '<button class="rb-btn" data-action="toggle-names" aria-pressed="' + !!st.settings.hideNames + '">' + (st.settings.hideNames ? 'Show names' : 'Hide names') + '</button>' +
-      (S.hasPassphrase() ? '<button class="rb-btn" data-action="lock-now">Lock</button>' : '') +
-      '<span class="rb-me"><strong>' + esc(u.name) + '</strong><span class="muted"> · ' + esc(title(u)) + '</span></span>' +
-      '<button class="rb-btn" data-action="sign-out">Sign out</button></div>';
+      meMenu() + '</div>';
   }
 
   const SYNC_LABEL = { synced: ['Live', 'Connected to the clinic server. Changes are shared as you make them.'], saving: ['Saving…', 'Sending your change to the clinic server.'],
@@ -2425,6 +2433,15 @@
   Object.assign(ACTIONS, {
     'demo-login': function (el) { document.getElementById('login-name').value = el.dataset.login; document.querySelector('#login-form [name=pass]').value = S.demoPassword; },
     'sign-out': function () {
+      const st = clockState();
+      if ((st === 'in' || st === 'break') && !ACTIONS['sign-out'].asked) {
+        choose('Also time out now (' + L.formatTime(nowHM()) + ')?', [['cancel', 'Cancel'], ['no', 'Just sign out'], ['yes', 'Time out and sign out', true]]).then(function (v) {
+          if (v === 'yes') clockOut();
+          if (v === 'yes' || v === 'no') { ACTIONS['sign-out'].asked = true; ACTIONS['sign-out'](); ACTIONS['sign-out'].asked = false; }
+        });
+        return;
+      }
+      document.querySelectorAll('details.me-menu[open]').forEach(function (d) { d.open = false; });
       route = '#/'; lastViewed = null; mailStatus = null;
       // Reset the address too, so the next person's first link always navigates.
       try { history.replaceState(null, '', '#/'); } catch (e) { /* sandboxed frame */ }
@@ -2474,7 +2491,11 @@
     'login-form': function (form) {
       const err = document.getElementById('login-error');
       S.signIn(form.querySelector('[name=login]').value, form.querySelector('[name=pass]').value).then(function () {
-        lastActivity = Date.now(); lastViewed = null; route = '#/'; pendingNotice = true; render();
+        lastActivity = Date.now(); lastViewed = null; route = '#/';
+        noteSignIn(me().id);
+        render();
+        // Signing in is not timing in: ask once a day, then show unread messages.
+        promptClockIn().then(function () { showNotices(); });
       }, function (e) { err.textContent = e.message; err.hidden = false; });
     },
     'newpw-form': function (form) {
@@ -3819,8 +3840,11 @@
    * Access to a page is still decided by NAV_ROLES / navAllowed; this only decides what the sidebar shows.
    */
   function navFor(u) {
-    if (u.role === 'admin') return [['intake', 'Today'], ['appointments', 'Appointments'], ['billing', 'Billing'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
-    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['billing', 'Billing & finance'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Front desk'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
+    return [['home', 'Home']].concat(navForRole(u));
+  }
+  function navForRole(u) {
+    if (u.role === 'admin') return [['intake', 'Today'], ['requests', 'Online requests'], ['appointments', 'Appointments'], ['billing', 'Billing'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
+    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['billing', 'Billing & finance'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Front desk'], ['requests', 'Online requests'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
     if (u.role === 'supervisor') return [['dept', 'My department'], ['registers', 'Registers'], ['billing', 'Budget'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Family reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['registers', 'Registers'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['registers', 'Registers'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Family reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
@@ -4219,6 +4243,7 @@
       '<header class="page-head"><div><p class="eyebrow">Front desk · ' + esc(L.formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })) + '</p><h1>Today</h1>' +
       '<p class="muted">Arrivals, registrations and patients waiting for a department</p></div>' +
       '<div class="head-actions"><button class="btn" data-action="outside-referral">Outside referral</button><button class="btn" data-action="book-appt">Book a session</button><button class="btn btn-primary" data-action="new-intake">+ Register walk-in</button></div></header>';
+    html += requestsCard(8);
     const reg = toRegister();
     if (reg.length) html += '<section class="card to-register"><h2>To register (' + reg.length + ')</h2><p class="small muted">Accepted by the department. Register them and they join its waiting list.</p><div class="table-wrap"><table class="tbl"><thead><tr><th>Patient</th><th>For</th><th>Came from</th><th>Accepted</th><th></th></tr></thead><tbody>' +
       reg.map(function (e) {
@@ -4475,6 +4500,11 @@
       return '<select name="' + name + '"' + d + (label ? ' aria-label="' + esc(label) + '"' : '') + '>' + opt('', '—') + options.filter(Boolean).map(function (o) { return opt(o, o, v === o); }).join('') + '</select>';
     };
     if (fd.type === 'audiogram') return audiogramInputs(val, dis);
+    if (fd.type === 'checks') return '<fieldset class="checks-field"><legend>' + esc(fd.label) + '</legend><div class="choice-row">' + fd.options.map(function (o, i) {
+      return '<label class="choice"><input type="checkbox" name="' + n + ':' + i + '" value="' + esc(o) + '"' + ((val || []).indexOf(o) >= 0 ? ' checked' : '') + d + '><span>' + esc(o) + '</span></label>';
+    }).join('') + '</div></fieldset>';
+    if (fd.type === 'signature') return '<div class="sig-field"><span class="ears-label">' + esc(fd.label) + '</span>' + (val ? '<img class="sig-img" src="' + esc(val) + '" alt="Signature">' : '') +
+      '<input type="hidden" name="' + n + '" value="' + esc(val || '') + '">' + (dis ? (val ? '' : '<p class="muted small">Not signed.</p>') : '<canvas class="sig-pad" width="600" height="160" aria-label="' + esc(fd.label) + '"></canvas><button type="button" class="btn btn-sm btn-ghost" data-action="sig-clear">Clear</button>') + '</div>';
     if (fd.type === 'textarea') return '<label>' + esc(fd.label) + '<textarea name="' + n + '" rows="' + (fd.rows || 3) + '"' + d + '>' + esc(val || '') + '</textarea></label>';
     if (fd.type === 'select') return '<label>' + esc(fd.label) + sel(n, val, fd.options) + '</label>';
     if (fd.type === 'check') return '<label class="check"><input type="checkbox" name="' + n + '"' + (val ? ' checked' : '') + d + '> ' + esc(fd.label) + '</label>';
@@ -4509,6 +4539,8 @@
       sec.fields.forEach(function (fd) {
         const n = 'f:' + fd.k;
         if (fd.type === 'audiogram') out[fd.k] = readAudiogram(form);
+        else if (fd.type === 'checks') out[fd.k] = fd.options.filter(function (o, i) { const el = form.querySelector('[name="' + n + ':' + i + '"]'); return el && el.checked; });
+        else if (fd.type === 'signature') { const c = form.querySelector('canvas.sig-pad'); out[fd.k] = c && c.dataset.signed ? c.toDataURL('image/png') : val(n); }
         else if (fd.type === 'ears') { out[fd.k] = {}; L.EARS.forEach(function (e) { const v = val(n + ':' + e); out[fd.k][e] = fd.input === 'number' && v !== '' ? Number(v) : v; }); }
         else if (fd.type === 'table') {
           const rows = [];
@@ -4532,11 +4564,15 @@
     depts.forEach(function (d) { L.templatesFor(d).forEach(function (k) { choices.push({ d: d, k: k }); }); });
     if (!choices.length) { toast('No evaluation forms for your department. Speech assessments are started from Diagnostics.'); return; }
     const form = openModal('New evaluation – ' + pseud(p),
-      '<label>Form<select name="tpl" required>' + choices.map(function (c, i) { return opt(i, L.TEMPLATES[c.k].label + (depts.length > 1 ? ' (' + c.d.name + ')' : ''), i === 0); }).join('') + '</select></label>' +
+      '<label>Form<select name="tpl" required>' + [['first', 'First visit'], ['tests', 'Assessments and tests'], ['journey', 'Hearing aid journey']].map(function (g) {
+        const inG = choices.map(function (c, i) { return { c: c, i: i }; }).filter(function (x) { const tp = L.TEMPLATES[x.c.k]; return (tp.journey ? 'journey' : tp.first ? 'first' : 'tests') === g[0]; });
+        return inG.length ? '<optgroup label="' + esc(g[1]) + '">' + inG.map(function (x) { return opt(x.i, L.TEMPLATES[x.c.k].label + (depts.length > 1 ? ' (' + x.c.d.name + ')' : ''), x.i === 0); }).join('') + '</optgroup>' : '';
+      }).join('') + '</select></label>' +
       '<label>Date<input type="date" name="date" value="' + L.todayISO() + '" required></label>',
       function (fd) {
         const c = choices[Number(fd.get('tpl'))];
-        const ev = S.upsert('evaluations', { id: L.uid('ev'), patientId: pid, deptId: c.d.id, template: c.k, date: fd.get('date'), assessorId: u.id, status: 'draft', data: {}, createdAt: new Date().toISOString() });
+        const hist = historyOf(pid), data = hist ? L.prefillFromHistory(c.k, hist.answers) : {};
+        const ev = S.upsert('evaluations', { id: L.uid('ev'), patientId: pid, deptId: c.d.id, template: c.k, date: fd.get('date'), assessorId: u.id, status: 'draft', data: data, prefilled: Object.keys(data), prefilledFrom: hist ? hist.id : '', createdAt: new Date().toISOString() });
         S.audit('Started ' + L.TEMPLATES[c.k].label, pid);
         route = '#/eval/' + ev.id;
         try { history.replaceState(null, '', route); } catch (e) { /* sandboxed frame */ }
@@ -4569,9 +4605,14 @@
       ' · ' + esc(L.formatDate(ev.date)) + ' · ' + esc(userName(ev.assessorId)) + ' · ' + (ev.status === 'draft' ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</p></div>' +
       '<div class="head-actions">' + (ev.status === 'completed' && canEditEval(ev) ? '<button class="btn btn-ghost" data-action="reopen-eval" data-id="' + ev.id + '">Amend</button>' : '') +
       '<button class="btn btn-ghost no-print" data-action="print">Print</button></div></header>';
+    if (edit && (ev.prefilled || []).length) {
+      const labels = {};
+      t.sections.forEach(function (sec) { sec.fields.forEach(function (f) { labels[f.k] = f.label; }); });
+      html += '<div class="callout"><strong>Filled in from the pre-visit history</strong><span class="small">' + esc(ev.prefilled.map(function (k) { return labels[k] || k; }).join(', ')) + '. Check each answer with the family. <a href="#/patients/' + p.id + '?tab=previsit">See the answers</a></span></div>';
+    }
     html += '<form id="eval-form" data-id="' + ev.id + '">' + t.sections.map(function (sec) {
       return '<section class="card tpl-section"><h2>' + esc(sec.title) + '</h2><div class="tpl-grid">' + sec.fields.map(function (fd) {
-        const wide = ['textarea', 'table', 'audiogram', 'ears'].indexOf(fd.type) >= 0;
+        const wide = ['textarea', 'table', 'audiogram', 'ears', 'checks', 'signature'].indexOf(fd.type) >= 0;
         return '<div class="tpl-cell' + (wide ? ' wide' : '') + '">' + tplField(fd, (ev.data || {})[fd.k], !edit) + '</div>';
       }).join('') + '</div></section>';
     }).join('') +
@@ -5313,6 +5354,790 @@
     return html;
   }
 
+  /* ---------- sign-in times (kept on this device), choices, and the time clock ---------- */
+
+  const SIGNINS_KEY = 'tjs-signins';
+  const SIGNED_AT_KEY = 'tjs-signed-in-at';
+  function signIns(uid) { try { return (JSON.parse(localStorage.getItem(SIGNINS_KEY) || '{}')[uid] || []); } catch (e) { return []; } }
+  function noteSignIn(uid) {
+    const now = new Date().toISOString();
+    try {
+      const all = JSON.parse(localStorage.getItem(SIGNINS_KEY) || '{}');
+      all[uid] = [now].concat(all[uid] || []).slice(0, 10);
+      localStorage.setItem(SIGNINS_KEY, JSON.stringify(all));
+      sessionStorage.setItem(SIGNED_AT_KEY, now);
+    } catch (e) { /* storage blocked */ }
+  }
+  function signedInAt(uid) { let s = ''; try { s = sessionStorage.getItem(SIGNED_AT_KEY) || ''; } catch (e) { /* storage blocked */ } return s || signIns(uid)[0] || ''; }
+  function stampLabel(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso), day = iso.slice(0, 10) === L.todayISO() ? 'Today' : iso.slice(0, 10) === L.addDays(L.todayISO(), -1) ? 'Yesterday' : L.formatDate(L.localISO ? L.localISO(d) : iso.slice(0, 10), { day: 'numeric', month: 'short' });
+    return day + ', ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  function nowHM() { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+
+  /* A small question with several answers (buttons: [value, label, primary?]). Resolves with the value, or '' if closed. */
+  function choose(message, buttons, detail) {
+    const dlg = document.getElementById('confirm');
+    dlg.innerHTML = '<form method="dialog" class="confirm-form"><p>' + esc(message) + '</p>' + (detail ? '<p class="small muted">' + esc(detail) + '</p>' : '') + '<div class="actions wrap">' +
+      buttons.map(function (b) { return '<button class="btn' + (b[2] ? ' btn-primary' : '') + '" value="' + esc(b[0]) + '">' + esc(b[1]) + '</button>'; }).join(' ') + '</div></form>';
+    return new Promise(function (resolve) {
+      dlg.addEventListener('close', function done() { dlg.removeEventListener('close', done); resolve(dlg.returnValue || ''); });
+      dlg.returnValue = '';
+      dlg.showModal();
+      const p = dlg.querySelector('.btn-primary');
+      if (p) p.focus();
+    });
+  }
+
+  function clockOf(uid, date) { return S.state.timeclock.find(function (r) { return r.userId === uid && r.date === date; }) || null; }
+  function myClock() { return clockOf(me().id, L.todayISO()); }
+  function clockState(uid) { return L.clockStatus(clockOf(uid || me().id, L.todayISO())); }
+  function missingTimeOuts(uid) {
+    return S.state.timeclock.filter(function (r) { return r.userId === uid && L.clockStatus(r) === 'missing'; }).sort(function (a, b) { return b.date.localeCompare(a.date); });
+  }
+  const CLOCK_TEXT = { none: 'Not timed in', in: 'In', break: 'On a break', done: 'Timed out', missing: 'No time out' };
+  function clockLine(rec) {
+    const st = L.clockStatus(rec);
+    if (st === 'none') return 'Not timed in today';
+    if (st === 'in') return 'In since ' + L.formatTime(rec.in);
+    if (st === 'break') return 'On a break since ' + L.formatTime(rec.breaks[rec.breaks.length - 1].from);
+    return L.formatTime(rec.in) + ' – ' + L.formatTime(rec.out) + (L.workedMinutes(rec) != null ? ' · ' + L.hoursLabel(L.workedMinutes(rec)) : '');
+  }
+  function onLeaveToday(uid) {
+    const t = L.todayISO();
+    return S.state.leave.some(function (l) { return l.userId === uid && l.status === 'approved' && l.from <= t && l.to >= t; });
+  }
+  function tellClockReviewers(subject, body) {
+    const to = L.leaveApprovers(S.state, me()).filter(function (x) { return x !== me().id; });
+    if (to.length) S.send(to, { kind: 'attendance', subject: subject, body: body, link: '#/attendance' });
+  }
+  function clockIn() {
+    const u = me(), t = L.todayISO();
+    const rec = myClock() || { id: L.uid('clk'), userId: u.id, deptId: u.deptId || '', date: t, in: '', out: '', breaks: [], edits: [] };
+    if (rec.in) { toast('You timed in at ' + L.formatTime(rec.in) + '.'); return; }
+    rec.in = nowHM();
+    S.upsert('timeclock', rec);
+    S.audit('Timed in', null, rec.in);
+    if (onLeaveToday(u.id)) tellClockReviewers('Timed in on a day of leave – ' + u.name, u.name + ' timed in at ' + rec.in + ' on ' + t + ', a day of approved leave.');
+    toast('Timed in at ' + L.formatTime(rec.in));
+  }
+  function clockOut() {
+    const rec = myClock();
+    if (!rec || !rec.in) { toast('You have not timed in today.'); return; }
+    const b = rec.breaks[rec.breaks.length - 1];
+    if (b && !b.to) b.to = nowHM();
+    rec.out = nowHM();
+    S.upsert('timeclock', rec);
+    S.audit('Timed out', null, rec.out);
+    toast('Timed out at ' + L.formatTime(rec.out) + ' · ' + L.hoursLabel(L.workedMinutes(rec)));
+  }
+  function clockBreak() {
+    const rec = myClock();
+    if (!rec || !rec.in || rec.out) return;
+    const b = rec.breaks[rec.breaks.length - 1];
+    if (b && !b.to) { b.to = nowHM(); toast('Back from your break'); } else { rec.breaks.push({ from: nowHM(), to: '' }); toast('On a break'); }
+    S.upsert('timeclock', rec);
+  }
+  /* Correct a time (or add a forgotten one). Kept with who, when and why; the person's supervisor is told. */
+  function clockFixForm(date, field) {
+    const u = me(), rec = clockOf(u.id, date);
+    openModal('Correct my time – ' + L.formatDate(date, { weekday: 'short', day: 'numeric', month: 'short' }),
+      '<div class="grid-2"><label>Date<input type="date" name="date" value="' + esc(date) + '" max="' + L.todayISO() + '" required></label>' +
+      '<label>Which time<select name="field">' + opt('in', 'Time in', field === 'in') + opt('out', 'Time out', field !== 'in') + '</select></label></div>' +
+      '<label>Correct time<input type="time" name="value" required value="' + esc(rec && rec[field || 'out'] || '') + '"></label>' +
+      '<label>Why<input name="reason" required placeholder="e.g. Forgot to time out; left at 5:30"></label>' +
+      '<p class="small muted">The first time and every change stay in the record. ' + (L.leaveApprovers(S.state, u).length ? 'Your supervisor is told.' : '') + '</p>',
+      function (fd) {
+        const d = fd.get('date');
+        const r = clockOf(u.id, d) || { id: L.uid('clk'), userId: u.id, deptId: u.deptId || '', date: d, in: '', out: '', breaks: [], edits: [] };
+        const err = L.correctClock(r, fd.get('field'), fd.get('value'), fd.get('reason'), u.id);
+        if (err) { toast(err); return false; }
+        S.upsert('timeclock', r);
+        S.audit('Corrected time ' + fd.get('field'), null, d + ' ' + fd.get('value') + ': ' + fd.get('reason'));
+        tellClockReviewers('Time corrected – ' + u.name, u.name + ' changed their time ' + fd.get('field') + ' on ' + d + ' to ' + fd.get('value') + '. Reason: ' + fd.get('reason'));
+        toast('Time corrected');
+      });
+  }
+  function clockCard() {
+    const rec = myClock(), st = L.clockStatus(rec), miss = missingTimeOuts(me().id);
+    return '<section class="card clock-card" data-state="' + st + '"><div class="card-head"><h2>Time in / time out</h2><span class="clock-dot" data-state="' + st + '" aria-hidden="true"></span></div>' +
+      '<p class="clock-line">' + esc(clockLine(rec)) + '</p>' +
+      (onLeaveToday(me().id) ? '<p class="small muted">You are on approved leave today.</p>' : '') +
+      '<div class="actions wrap">' +
+      (st === 'none' ? '<button class="btn btn-primary" data-action="clock-in">Time in</button>' : '') +
+      (st === 'in' ? '<button class="btn btn-primary" data-action="clock-out">Time out</button><button class="btn" data-action="clock-break">Break</button>' : '') +
+      (st === 'break' ? '<button class="btn btn-primary" data-action="clock-break">Back from break</button><button class="btn" data-action="clock-out">Time out</button>' : '') +
+      '<button class="btn btn-ghost btn-sm" data-action="clock-fix" data-date="' + L.todayISO() + '" data-field="' + (st === 'none' ? 'in' : 'out') + '">Correct a time</button></div>' +
+      (miss.length ? '<p class="small clock-miss">No time out on ' + miss.slice(0, 3).map(function (r) { return '<button class="link" data-action="clock-fix" data-date="' + r.date + '" data-field="out">' + esc(L.formatDate(r.date, { weekday: 'short', day: 'numeric', month: 'short' })) + '</button>'; }).join(', ') + '. Add it with a reason.</p>' : '') +
+      '<p class="small"><a href="#/attendance">My hours this month ›</a></p></section>';
+  }
+  function promptClockIn() {
+    if (myClock() && myClock().in) return Promise.resolve();
+    return choose('Time in now? ' + L.formatTime(nowHM()), [['no', 'Not now'], ['yes', 'Time in', true]], 'Signing in does not time you in, because you may be signing in from home or a second device.').then(function (v) { if (v === 'yes') { clockIn(); render(); } });
+  }
+
+  /* ---------- the name panel, top right ---------- */
+  function meMenu() {
+    const u = me(), st = clockState(u.id), rec = myClock();
+    const prev = signIns(u.id).filter(function (x) { return x !== signedInAt(u.id); })[0] || '';
+    const row = function (k, v) { return '<div class="me-row"><span class="muted">' + esc(k) + '</span><span>' + v + '</span></div>'; };
+    return '<details class="me-menu"><summary><span class="clock-dot" data-state="' + st + '" title="' + esc(CLOCK_TEXT[st]) + '"></span><strong>' + esc(u.name) + '</strong><span class="muted rb-title"> · ' + esc(title(u)) + '</span></summary>' +
+      '<div class="me-panel" role="group" aria-label="Your account"><p class="me-name"><strong>' + esc(u.name) + '</strong><br><span class="muted small">' + esc(title(u)) + (u.deptId ? ' · ' + esc(deptName(u.deptId)) : '') + '</span></p>' +
+      row('Email', esc(u.email || '—')) + row('Signed in', esc(stampLabel(signedInAt(u.id)))) + row('Sign-in before this', esc(prev ? stampLabel(prev) : '—')) +
+      row('Today', '<span class="clock-dot" data-state="' + st + '"></span> ' + esc(clockLine(rec))) +
+      '<p class="small muted">Sign-in times are kept on this device.</p><div class="actions wrap">' +
+      (st === 'none' ? '<button class="btn btn-sm btn-primary" data-action="clock-in">Time in</button>' : st === 'in' || st === 'break' ? '<button class="btn btn-sm btn-primary" data-action="clock-out">Time out</button>' : '') +
+      '<a class="btn btn-sm btn-ghost" href="#/privacy">' + (u.role === 'admin' ? 'My account' : 'Settings') + '</a>' +
+      (S.hasPassphrase() ? '<button class="btn btn-sm btn-ghost" data-action="lock-now">Lock</button>' : '') +
+      '<button class="btn btn-sm" data-action="sign-out">Sign out</button></div></div></details>';
+  }
+
+  /* ---------- Home: greeting, things to do today, today's sessions, time clock and a short calendar ---------- */
+  function mineAppt(a) {
+    const u = me();
+    return !a.busy && (Sync.clinicianOf(a, maps().patients) === u.id || a.coverBy === u.id || (a.observers || []).some(function (o) { return o.userId === u.id && o.status === 'accepted'; }));
+  }
+  function myApptsOn(date) {
+    return visibleAppts(S.appointmentsOn(date)).filter(function (a) { return a.status !== 'cancelled' && mineAppt(a); }).sort(function (a, b) { return a.time.localeCompare(b.time); });
+  }
+  function homeHref(date) { return me().role === 'admin' ? '#/appointments?date=' + date : '#/schedule?date=' + date; }
+  function lastVisitDate(pid) {
+    return S.appointmentsFor(pid).filter(function (a) { return a.status === 'attended' && a.date < L.todayISO(); }).map(function (a) { return a.date; }).sort().pop() || '';
+  }
+  function newDiary(pid) {
+    const since = lastVisitDate(pid);
+    return S.state.diary.filter(function (d) { return d.patientId === pid && (!since || d.date > since); });
+  }
+  function homeTodo(u, todays) {
+    const items = [], t = L.todayISO();
+    if (todays.length) items.push({ label: todays.length + ' session' + (todays.length === 1 ? '' : 's') + ' today' + (todays[0] ? ' · next ' + L.formatTime(todays[0].time) + ' ' + pseud(S.patient(todays[0].patientId)) : ''), href: homeHref(t) });
+    const recent = visibleAppts(S.state.appointments).filter(function (a) { return mineAppt(a) && a.date <= t && a.date >= L.addDays(t, -7) && a.status === 'attended' && !S.logForAppointment(a.id); });
+    if (recent.length) items.push({ label: recent.length + ' session note' + (recent.length === 1 ? '' : 's') + ' to write', href: '#/session/' + recent[0].id + '?tab=log', alert: true });
+    const seen = {};
+    todays.forEach(function (a) {
+      if (seen[a.patientId]) return; seen[a.patientId] = true;
+      const p = S.patient(a.patientId);
+      if (!p) return;
+      const hist = intakesFor(p.id).filter(function (x) { return x.answers && Object.keys(x.answers).length; });
+      if (hist.length && !S.state.logs.some(function (l) { return l.patientId === p.id; })) items.push({ label: 'Read the pre-visit history before ' + L.formatTime(a.time) + ' (' + pseud(p) + ')', href: '#/patients/' + p.id + '?tab=previsit' });
+      const nd = newDiary(p.id);
+      if (nd.length) items.push({ label: nd.length + ' new diary entr' + (nd.length === 1 ? 'y' : 'ies') + ' from ' + pseud(p) + ' since the last visit', href: '#/patients/' + p.id + '?tab=diary', alert: nd.some(function (d) { return (d.flags || []).length; }) });
+    });
+    if (u.role === 'admin' || isDirector()) {
+      const reqs = S.state.intakes.filter(function (x) { return x.status === 'new'; });
+      if (reqs.length) items.push({ label: reqs.length + ' online request' + (reqs.length === 1 ? '' : 's') + ' to call back', href: '#/requests', alert: reqs.some(function (x) { return (x.flags || []).length; }) });
+    }
+    quickLinks(u).forEach(function (l) { if (l.n > 0) items.push({ label: l.label + ' (' + l.n + ')', href: l.href, alert: l.alert }); });
+    const unread = S.unread(u.id);
+    if (unread) items.push({ label: unread + ' unread message' + (unread === 1 ? '' : 's'), href: '#/inbox' });
+    missingTimeOuts(u.id).slice(0, 1).forEach(function (r) { items.push({ label: 'Add your time out for ' + L.formatDate(r.date, { weekday: 'short', day: 'numeric', month: 'short' }), action: 'clock-fix', date: r.date, alert: true }); });
+    return items;
+  }
+  function miniCalendar(month) {
+    const u = me(), t = L.todayISO();
+    const ym = /^\d{4}-\d{2}$/.test(month || '') ? month : t.slice(0, 7);
+    const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7)) - 1;
+    const prev = mo === 0 ? (y - 1) + '-12' : y + '-' + String(mo).padStart(2, '0');
+    const next = mo === 11 ? (y + 1) + '-01' : y + '-' + String(mo + 2).padStart(2, '0');
+    const busy = {}, away = {};
+    visibleAppts(S.state.appointments).forEach(function (a) { if (a.date.slice(0, 7) === ym && a.status !== 'cancelled' && (u.role === 'admin' || isDirector() ? true : mineAppt(a))) busy[a.date] = (busy[a.date] || 0) + 1; });
+    S.state.events.forEach(function (e) { if (e.date && e.date.slice(0, 7) === ym && Sync.isAttendee(e, u.id)) busy[e.date] = (busy[e.date] || 0) + 1; });
+    S.state.leave.forEach(function (l) { if (l.userId === u.id && l.status !== 'declined') for (let d = l.from; d <= l.to; d = L.addDays(d, 1)) away[d] = l.status; });
+    const label = new Date(Date.UTC(y, mo, 1)).toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return '<section class="card mini-cal"><div class="card-head"><a class="btn btn-sm btn-ghost" href="#/home?month=' + prev + '" aria-label="Previous month">‹</a><h2>' + esc(label) + '</h2><a class="btn btn-sm btn-ghost" href="#/home?month=' + next + '" aria-label="Next month">›</a></div>' +
+      '<table class="mc"><thead><tr>' + ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(function (d) { return '<th scope="col">' + d + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      L.monthGrid(y, mo).map(function (w) {
+        return '<tr>' + w.map(function (d) {
+          if (!d) return '<td></td>';
+          const cls = [d === t ? 'today' : '', away[d] ? 'away' : '', busy[d] ? 'busy' : ''].filter(Boolean).join(' ');
+          return '<td class="' + cls + '"><a href="' + homeHref(d) + '" aria-label="' + esc(L.formatDate(d) + (busy[d] ? ', ' + busy[d] + ' booked' : '') + (away[d] ? ', leave' : '')) + '">' + Number(d.slice(8)) + '</a></td>';
+        }).join('') + '</tr>';
+      }).join('') + '</tbody></table><p class="mc-key small muted"><span class="mc-dot"></span> ' + (u.role === 'admin' || isDirector() ? 'sessions booked' : 'your sessions or meetings') + ' <span class="mc-away"></span> leave</p></section>';
+  }
+  function teamTodayCard() {
+    const u = me();
+    const people = S.state.users.filter(function (x) { return x.id !== u.id && (isDirector() ? true : x.deptId === u.deptId && L.handlesLeaveOf(S.state, u, x.id)); });
+    if (!people.length || !(isDirector() || L.isDeptHead(u))) return '';
+    const counts = { in: 0, break: 0, done: 0, none: 0, leave: 0 };
+    people.forEach(function (x) { if (onLeaveToday(x.id)) counts.leave++; else counts[L.clockStatus(clockOf(x.id, L.todayISO())) === 'missing' ? 'none' : L.clockStatus(clockOf(x.id, L.todayISO()))]++; });
+    return '<section class="card"><div class="card-head"><h2>' + (isDirector() ? 'Supervisors and staff today' : 'Your team today') + '</h2><a class="btn btn-sm btn-ghost" href="#/attendance?view=team">Attendance</a></div>' +
+      '<p class="small"><span class="clock-dot" data-state="in"></span> ' + (counts.in + counts.break) + ' in · <span class="clock-dot" data-state="done"></span> ' + counts.done + ' gone home · <span class="clock-dot" data-state="none"></span> ' + counts.none + ' not timed in · ' + counts.leave + ' on leave</p></section>';
+  }
+  function viewHome(params) {
+    const u = me(), t = L.todayISO(), now = new Date();
+    const first = (u.name || '').replace(/^(Dr\.?|Mr\.?|Mrs\.?|Ms\.?)\s+/i, '').split(' ')[0];
+    const todays = u.role === 'admin' || isDirector() ? [] : myApptsOn(t);
+    const todo = homeTodo(u, todays);
+    const all = visibleAppts(S.appointmentsOn(t)).filter(function (a) { return a.status !== 'cancelled' && !a.busy; });
+    let html = '<header class="page-head home-head"><div><h1>' + esc(L.greeting(now.getHours())) + ', ' + esc(first) + '</h1><p class="muted">' + esc(L.formatDate(t, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })) + '</p></div></header>';
+    html += '<div class="home-grid"><div class="stack">' +
+      '<section class="card"><h2>Things to do today</h2>' + (todo.length ? '<ul class="todo">' + todo.map(function (x) {
+        const inner = '<span class="todo-box" aria-hidden="true"></span><span>' + esc(x.label) + '</span>';
+        return '<li' + (x.alert ? ' class="alert"' : '') + '>' + (x.action ? '<button class="link todo-link" data-action="' + x.action + '" data-date="' + esc(x.date || '') + '" data-field="out">' + inner + '</button>' : '<a class="todo-link" href="' + x.href + '">' + inner + '</a>') + '</li>';
+      }).join('') + '</ul>' : '<p class="muted small">Nothing waiting for you. Enjoy the day.</p>') + '</section>';
+    if (u.role === 'admin' || isDirector()) {
+      html += '<section class="card"><div class="card-head"><h2>Today in the clinic</h2><a class="btn btn-sm btn-ghost" href="' + (u.role === 'admin' ? '#/intake' : '#/overview') + '">' + (u.role === 'admin' ? 'Front desk' : 'Overview') + ' ›</a></div>' +
+        '<p>' + all.length + ' session' + (all.length === 1 ? '' : 's') + ' booked · ' + all.filter(function (a) { return a.checkedInAt; }).length + ' checked in</p></section>';
+    } else {
+      html += '<section class="card"><div class="card-head"><h2>Today’s sessions</h2><a class="btn btn-sm btn-ghost" href="#/schedule">Timetable ›</a></div>' + (todays.length ? '<ul class="list">' + todays.map(function (a) {
+        const p = S.patient(a.patientId);
+        return '<li><a class="row" href="#/session/' + a.id + '"><div><strong>' + esc(L.formatTime(a.time)) + '</strong> ' + esc(pseud(p)) + '<div class="muted small">' + esc([deptName(apptDeptId(a)), a.room].filter(Boolean).join(' · ')) + '</div></div>' + statusBadge(a) + '</a></li>';
+      }).join('') + '</ul>' : '<p class="muted small">No sessions booked for you today.</p>') + '</section>';
+    }
+    html += '</div><div class="stack">' + clockCard() + teamTodayCard() + miniCalendar(params.month) + '</div></div>';
+    return html;
+  }
+
+  /* ---------- attendance: my month, and my team's ---------- */
+  function viewAttendance(params) {
+    const u = me(), ym = /^\d{4}-\d{2}$/.test(params.month || '') ? params.month : L.todayISO().slice(0, 7);
+    const team = params.view === 'team' && (isDirector() || L.isDeptHead(u));
+    const people = team ? S.state.users.filter(function (x) { return x.id !== u.id && (isDirector() || (x.deptId === u.deptId && L.handlesLeaveOf(S.state, u, x.id))); }) : [u];
+    const recs = function (uid) { return S.state.timeclock.filter(function (r) { return r.userId === uid && r.date.slice(0, 7) === ym; }).sort(function (a, b) { return a.date.localeCompare(b.date); }); };
+    const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7)) - 1;
+    const prev = mo === 0 ? (y - 1) + '-12' : y + '-' + String(mo).padStart(2, '0');
+    const next = mo === 11 ? (y + 1) + '-01' : y + '-' + String(mo + 2).padStart(2, '0');
+    const base = '#/attendance?' + (team ? 'view=team&' : '');
+    let html = '<header class="page-head"><div><h1>' + (team ? 'Team attendance' : 'My hours') + '</h1><p class="muted">' + esc(new Date(Date.UTC(y, mo, 1)).toLocaleDateString([], { month: 'long', year: 'numeric', timeZone: 'UTC' })) + '</p></div>' +
+      '<div class="head-actions"><a class="btn btn-ghost" href="' + base + 'month=' + prev + '">‹ Previous</a><a class="btn btn-ghost" href="' + base + 'month=' + next + '">Next ›</a></div></header>';
+    if (isDirector() || L.isDeptHead(u)) html += tabs('#/attendance', team ? 'team' : 'me', [['me', 'Mine'], ['team', isDirector() ? 'Everyone' : 'My team']]).replace(/#\/attendance\?tab=(\w+)/g, function (m, k) { return '#/attendance?view=' + k + '&month=' + ym; });
+    if (team) {
+      const today = L.todayISO();
+      html += '<section class="card"><h2>Today</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Status</th><th>Time</th></tr></thead><tbody>' + people.map(function (x) {
+        const r = clockOf(x.id, today), st = onLeaveToday(x.id) ? 'leave' : L.clockStatus(r);
+        return '<tr><td>' + esc(x.name) + '<div class="muted small">' + esc(title(x)) + '</div></td><td><span class="clock-dot" data-state="' + st + '"></span> ' + esc(st === 'leave' ? 'On leave' : CLOCK_TEXT[st]) + '</td><td>' + esc(r ? clockLine(r) : '—') + '</td></tr>';
+      }).join('') + '</tbody></table></div></section>';
+      html += '<section class="card"><h2>This month</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Name</th><th>Days in</th><th>Hours</th><th>No time out</th><th>Corrected</th></tr></thead><tbody>' + people.map(function (x) {
+        const list = recs(x.id), mins = list.reduce(function (n, r) { return n + (L.workedMinutes(r) || 0); }, 0);
+        const miss = list.filter(function (r) { return L.clockStatus(r) === 'missing'; }).length, fixed = list.filter(function (r) { return (r.edits || []).length; }).length;
+        return '<tr><td>' + esc(x.name) + '</td><td>' + list.filter(function (r) { return r.in; }).length + '</td><td>' + esc(L.hoursLabel(mins)) + '</td><td>' + (miss ? '<span class="badge badge-warn">' + miss + '</span>' : '0') + '</td><td>' + fixed + '</td></tr>';
+      }).join('') + '</tbody></table></div><p class="small muted">Corrections are shown with their reason on each person’s days below.</p></section>';
+    }
+    people.forEach(function (x) {
+      const list = recs(x.id);
+      if (team && !list.length) return;
+      const mins = list.reduce(function (n, r) { return n + (L.workedMinutes(r) || 0); }, 0);
+      html += '<section class="card"><div class="card-head"><h2>' + esc(team ? x.name : 'Days') + '</h2><span class="muted small">' + list.filter(function (r) { return r.in; }).length + ' days · ' + esc(L.hoursLabel(mins)) + '</span></div>' +
+        (list.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Day</th><th>In</th><th>Out</th><th>Breaks</th><th>Hours</th><th>Changes</th>' + (team ? '' : '<th></th>') + '</tr></thead><tbody>' + list.map(function (r) {
+          const st = L.clockStatus(r);
+          return '<tr><td class="nowrap">' + esc(L.formatDate(r.date, { weekday: 'short', day: 'numeric', month: 'short' })) + '</td><td>' + esc(r.in ? L.formatTime(r.in) : '—') + '</td><td>' + (r.out ? esc(L.formatTime(r.out)) : st === 'missing' ? '<span class="badge badge-warn">No time out</span>' : '—') + '</td>' +
+            '<td>' + esc((r.breaks || []).filter(function (b) { return b.to; }).map(function (b) { return L.formatTime(b.from) + '–' + L.formatTime(b.to); }).join(', ') || '—') + '</td><td>' + esc(L.hoursLabel(L.workedMinutes(r)) || '—') + '</td>' +
+            '<td class="small">' + ((r.edits || []).map(function (e) { return esc('Time ' + e.field + ' ' + (e.from ? L.formatTime(e.from) + ' → ' : '') + L.formatTime(e.to) + ' (' + e.reason + ', ' + stampLabel(e.at) + ')'); }).join('<br>') || '—') + '</td>' +
+            (team ? '' : '<td><button class="btn btn-sm btn-ghost" data-action="clock-fix" data-date="' + r.date + '" data-field="' + (r.out || st !== 'missing' ? 'in' : 'out') + '">Correct</button></td>') + '</tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="muted small">No times recorded this month.</p>') + '</section>';
+    });
+    return html;
+  }
+
+  Object.assign(ACTIONS, {
+    'clock-in': function () { clockIn(); render(); },
+    'clock-out': function () { clockOut(); render(); },
+    'clock-break': function () { clockBreak(); render(); },
+    'clock-fix': function (el) { clockFixForm(el.dataset.date || L.todayISO(), el.dataset.field || 'out'); }
+  });
+
+  /* ---------- the patient summary: seen by every department caring for the patient ---------- */
+  function intakesFor(pid) { return S.state.intakes.filter(function (x) { return x.patientId === pid; }).sort(function (a, b) { return String(b.receivedAt).localeCompare(String(a.receivedAt)); }); }
+  function historyOf(pid) { const x = intakesFor(pid).find(function (i) { return i.answers && Object.keys(i.answers).length; }); return x || null; }
+  function isChildPatient(p) { return p.ageGroup === 'Child' || (p.dob && L.age(p.dob) < 18); }
+  function fmtDay(d) { return d ? L.formatDate(String(d).slice(0, 10), { day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+  function patientJourney(p) {
+    const out = [];
+    intakesFor(p.id).slice().reverse().forEach(function (x) { out.push({ date: String(x.receivedAt).slice(0, 10), text: 'Online request via ' + (L.INTAKE_SOURCES[x.source] || x.source || 'unknown') }); });
+    S.episodesFor(p.id).filter(function (e) { return e.status !== 'declined'; }).sort(function (a, b) { return String(a.openedAt).localeCompare(String(b.openedAt)); }).forEach(function (e) {
+      const from = e.origin ? e.origin.label : L.EPISODE_SOURCE[e.source] || '';
+      out.push({ date: String(e.openedAt || '').slice(0, 10), dept: e.deptId, text: deptName(e.deptId), sub: [from, e.reason].filter(Boolean).join(': '), status: e.status });
+      if (e.status === 'discharged' && e.closedAt) out.push({ date: String(e.closedAt).slice(0, 10), text: 'Discharged from ' + deptName(e.deptId) });
+    });
+    return out.sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+  }
+  function firstConcern(p) {
+    const h = historyOf(p.id);
+    if (h && h.answers.concern) return { text: h.answers.concern, from: 'pre-visit history' };
+    const ep = S.episodesFor(p.id).filter(function (e) { return e.status !== 'declined'; }).sort(function (a, b) { return String(a.openedAt).localeCompare(String(b.openedAt)); })[0];
+    return ep && ep.reason ? { text: ep.reason, from: 'reason for the first visit' } : null;
+  }
+  function patientSummary(p) {
+    if (me().role === 'admin') return '';
+    const first = L.firstDeptOf(S.state, p), journey = patientJourney(p), concern = firstConcern(p);
+    const firstEp = S.episodesFor(p.id).filter(function (e) { return e.status !== 'declined'; }).sort(function (a, b) { return String(a.openedAt).localeCompare(String(b.openedAt)); })[0];
+    const intake = intakesFor(p.id)[intakesFor(p.id).length - 1];
+    const how = intake ? 'Online request via ' + (L.INTAKE_SOURCES[intake.source] || intake.source) : firstEp ? (firstEp.origin ? firstEp.origin.label : L.EPISODE_SOURCE[firstEp.source] || '') : '';
+    const findings = [];
+    careTeam(p).forEach(function (t) {
+      const ev = S.state.evaluations.filter(function (x) { return x.patientId === p.id && x.deptId === t.dept.id && x.status === 'completed' && !(L.TEMPLATES[x.template] || {}).journey; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); })[0];
+      const s2 = ev && L.evaluationSummary(ev);
+      if (s2) findings.push('<li><span class="chip">' + esc(t.dept.name) + '</span> ' + esc(s2) + '</li>');
+    });
+    const diary = S.state.diary.filter(function (d) { return d.patientId === p.id; }), nd = newDiary(p.id);
+    const row = function (k, v) { return v ? '<div><dt>' + esc(k) + '</dt><dd>' + v + '</dd></div>' : ''; };
+    return '<section class="card summary-card" aria-label="Patient summary"><div class="card-head"><h2>Summary</h2><span class="muted small">Seen by every department caring for ' + esc(nm(p)) + '</span></div><dl class="summary-dl">' +
+      row('First came', first ? '<strong>' + esc(deptName(first)) + '</strong>' + (p.registeredAt ? ', ' + esc(fmtDay(p.registeredAt)) : '') : '') +
+      row('How they came', esc(how)) +
+      row('Main concern at first', concern ? '“' + esc(concern.text) + '” <span class="muted small">(' + esc(concern.from) + ')</span>' : '') +
+      row('Diagnosis', esc(p.diagnosis || '')) +
+      row('Alerts', p.alerts ? '<span class="badge badge-warn">' + esc(p.alerts) + '</span>' : '') +
+      row('Findings so far', findings.length ? '<ul class="plain small">' + findings.join('') + '</ul>' : '') +
+      row('Diary', diary.length ? '<a href="#/patients/' + p.id + '?tab=diary">' + diary.length + ' entr' + (diary.length === 1 ? 'y' : 'ies') + (nd.length ? ', <strong>' + nd.length + ' new since the last visit</strong>' : '') + '</a>' + (diary.some(function (d) { return (d.flags || []).length; }) ? ' <span class="badge badge-bad">Warning sign noted</span>' : '') : '') +
+      row('Pre-visit history', historyOf(p.id) ? '<a href="#/patients/' + p.id + '?tab=previsit">Answered by the family' + (historyOf(p.id).voice && historyOf(p.id).voice.length ? ', with ' + historyOf(p.id).voice.length + ' voice note' + (historyOf(p.id).voice.length === 1 ? '' : 's') : '') + '</a>' : '') +
+      '</dl>' + (journey.length ? '<ol class="journey" aria-label="Journey">' + journey.map(function (j) {
+        return '<li class="' + (j.status ? 'jy-' + j.status : 'jy-note') + '"><span class="jy-date">' + esc(L.formatDate(j.date, { day: 'numeric', month: 'short' })) + '</span><strong>' + esc(j.text) + '</strong>' + (j.sub ? '<span class="muted small">' + esc(j.sub) + '</span>' : '') + '</li>';
+      }).join('') + '</ol>' : '') + '</section>';
+  }
+
+  /* Department pockets: a chip per department; open one to see its arrival, assessments, plan and progress. */
+  function pocketChips(p, team, sel) {
+    return '<nav class="pockets" aria-label="Departments">' + team.map(function (t) {
+      const e = t.episode;
+      return '<a class="pocket' + (sel === t.dept.id ? ' on' : '') + '" href="#/patients/' + p.id + '?tab=team&dept=' + t.dept.id + '"' + (sel === t.dept.id ? ' aria-current="true"' : '') + '><strong>' + esc(t.dept.name) + '</strong>' +
+        (e ? ' <span class="small">' + esc(L.EPISODE_STATUS[e.status] || e.status) + '</span>' : '') + (t.dept.id === me().deptId ? ' <span class="pocket-mine" title="Your department">●</span>' : '') + '</a>';
+    }).join('') + '<a class="pocket' + (sel === 'all' ? ' on' : '') + '" href="#/patients/' + p.id + '?tab=team&dept=all">All</a></nav>';
+  }
+  function pocketArrival(p, d, e) {
+    if (!e) return '';
+    const appts = S.state.appointments.filter(function (a) { return a.patientId === p.id && !a.busy && L.apptDept(S.state, a) === d.id; });
+    const att = appts.filter(function (a) { return a.status === 'attended'; }).length;
+    return '<div class="pocket-arrival small"><div><span class="muted">Arrived</span> ' + esc(fmtDay(e.openedAt)) + '</div><div><span class="muted">Came from</span> ' + esc(e.origin ? e.origin.label : L.EPISODE_SOURCE[e.source] || '—') + '</div>' +
+      (e.reason ? '<div><span class="muted">Concern here</span> ' + esc(e.reason) + '</div>' : '') +
+      '<div><span class="muted">Sessions</span> ' + att + ' attended of ' + appts.filter(function (a) { return a.status !== 'cancelled'; }).length + ' booked</div></div>';
+  }
+
+  /* ---------- audiology: first visit, tests and the hearing aid journey ---------- */
+  function audDeptFor(p) {
+    const u = me();
+    if ((S.dept(u.deptId) || {}).discipline === 'audiology') return S.dept(u.deptId);
+    const e = S.episodesFor(p.id).find(function (x) { return (S.dept(x.deptId) || {}).discipline === 'audiology'; });
+    return e ? S.dept(e.deptId) : null;
+  }
+  function canStartAud(p) {
+    const d = audDeptFor(p), u = me();
+    return !!d && u.deptId === d.id && u.role !== 'admin' && S.episodesFor(p.id).some(function (e) { return e.deptId === d.id && ['waiting', 'active'].indexOf(e.status) >= 0; });
+  }
+  function audiologyPanel(p) {
+    const d = audDeptFor(p);
+    if (!d) return '';
+    const evs = S.evaluationsFor(p.id).filter(function (x) { return x.deptId === d.id; });
+    const ep = S.episodesFor(p.id).filter(function (e) { return e.deptId === d.id; }).sort(function (a, b) { return String(a.openedAt).localeCompare(String(b.openedAt)); })[0];
+    const hist = evs.filter(function (x) { return x.template === 'aud-history'; })[0];
+    const hd = (hist && hist.data) || {};
+    const j = L.haJourney(evs), can = canStartAud(p);
+    const tests = evs.filter(function (x) { return /^aud-/.test(x.template) && x.template !== 'aud-history'; });
+    const start = function (tpl, label, cls) { return can ? '<button class="btn btn-sm ' + (cls || '') + '" data-action="new-eval-tpl" data-patient="' + p.id + '" data-tpl="' + tpl + '">' + esc(label) + '</button>' : ''; };
+    const row = function (k, v) { return '<div><dt>' + esc(k) + '</dt><dd>' + (v || '<span class="muted">—</span>') + '</dd></div>'; };
+    let html = '<section class="card aud-panel"><div class="card-head"><div><p class="eyebrow">' + esc(d.name) + '</p><h2>First visit</h2></div>' + (hist ? '<a class="btn btn-sm btn-ghost" href="#/eval/' + hist.id + '">Open</a>' : start('aud-history', 'Record first visit', 'btn-primary')) + '</div>' +
+      '<dl class="summary-dl">' + row('Patient', esc(nm(p)) + (p.dob ? ', ' + esc(L.age(p.dob)) : '')) + row('Referred by', esc([hd.referredBy, hd.referrer].filter(Boolean).join(' · ') || (ep && ep.origin ? ep.origin.label : ''))) +
+      row('First date', esc(fmtDay(hd.firstVisit || (ep && ep.openedAt)))) + row('Chief complaint', esc(hd.complaint || (ep && ep.reason) || '')) + '</dl></section>';
+    html += '<section class="card"><div class="card-head"><h2>Tests</h2><div class="actions wrap">' +
+      [['aud-pta', 'PTA'], ['aud-tymp', 'Tympanometry'], ['aud-oae', 'OAE'], ['aud-abr', 'ABR'], ['aud-assr', 'ASSR'], ['aud-speech', 'Speech'], ['aud-paeds', 'Child tests'], ['aud-aided', 'Aided']].map(function (t) { return start(t[0], '+ ' + t[1]); }).join('') + '</div></div>' +
+      (tests.length ? '<ul class="list">' + tests.map(function (x) {
+        return '<li><a class="row" href="#/eval/' + x.id + '"><div><strong>' + esc(L.TEMPLATES[x.template].label) + '</strong><div class="muted small">' + esc(fmtDay(x.date)) + ' · ' + esc(userName(x.assessorId)) + (L.evaluationSummary(x) ? ' · ' + esc(L.evaluationSummary(x)) : '') + '</div></div>' + (x.status === 'draft' ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</a></li>';
+      }).join('') + '</ul>' : '<p class="muted small">No tests yet.</p>') + '</section>';
+    html += '<section class="card ha-journey"><div class="card-head"><h2>Hearing aid journey</h2>' + (j.next ? start(j.next.template, 'Next: ' + j.next.label, 'btn-primary') : '') + '</div>' +
+      '<ol class="stages">' + j.stages.map(function (s2, i) {
+        const state = s2.done ? 'done' : i === j.current + 1 ? 'next' : 'todo';
+        const inner = '<span class="st-mark" aria-hidden="true">' + (s2.done ? '✓' : s2.draft ? '…' : i + 1) + '</span><span class="st-label">' + esc(s2.label) + '</span>' +
+          (s2.last ? '<span class="st-date">' + esc(L.formatDate(s2.last.date, { day: 'numeric', month: 'short' })) + (s2.count > 1 ? ' · ' + s2.count : '') + '</span>' : '');
+        return '<li class="st-' + state + '">' + (s2.last ? '<a href="#/eval/' + s2.last.id + '">' + inner + '</a>' : can ? '<button class="link" data-action="new-eval-tpl" data-patient="' + p.id + '" data-tpl="' + s2.template + '">' + inner + '</button>' : '<span>' + inner + '</span>') + '</li>';
+      }).join('') + '</ol>';
+    const hand = j.stages[5].last;
+    if (hand && hand.status === 'completed') {
+      const hd2 = hand.data || {};
+      html += '<p class="small"><strong>Handed over:</strong> ' + esc(L.handoverLine(hand)) + (hd2.idSeen ? ' · ' + esc(hd2.idSeen) : '') + (hd2.signature ? ' · signed' : '') +
+        (hd2.warrantyTo ? ' · warranty to ' + esc(fmtDay(hd2.warrantyTo)) : '') + (hd2.payment ? ' · ' + esc(hd2.payment) : '') + '</p>';
+    }
+    html += '<div class="card-head"><h3 class="small-head">Repairs, remoulds and replacements</h3>' + start('ha-repair', '+ Add') + '</div>' +
+      (j.repairs.length ? '<ul class="plain small">' + j.repairs.map(function (r) { const rd = r.data || {}; return '<li><a href="#/eval/' + r.id + '">' + esc([rd.what, rd.ear, rd.sentOn ? 'sent ' + fmtDay(rd.sentOn) : '', rd.backOn ? 'back ' + fmtDay(rd.backOn) : 'not back yet'].filter(Boolean).join(' · ')) + '</a></li>'; }).join('') + '</ul>' : '<p class="muted small">None.</p>') + '</section>';
+    return html;
+  }
+  function startEval(pid, tpl) {
+    const p = S.patient(pid), u = me();
+    const d = (L.TEMPLATES[tpl] || {}).discipline === 'audiology' ? audDeptFor(p) : S.dept(u.deptId);
+    if (!d || u.deptId !== d.id) { toast('Only ' + (d ? d.name : 'the department') + ' can add this.'); return; }
+    const hist = historyOf(pid);
+    const data = hist ? L.prefillFromHistory(tpl, hist.answers) : {};
+    if (tpl === 'aud-history') {
+      const ep = S.episodesFor(pid).find(function (e) { return e.deptId === d.id; });
+      if (ep && !data.firstVisit) data.firstVisit = String(ep.openedAt || '').slice(0, 10);
+      if (ep && !data.complaint && ep.reason) data.complaint = ep.reason;
+      if (hist && !data.referredBy) data.referredBy = 'Online request';
+    }
+    const ev = S.upsert('evaluations', { id: L.uid('ev'), patientId: pid, deptId: d.id, template: tpl, date: L.todayISO(), assessorId: u.id, status: 'draft', data: data,
+      prefilled: Object.keys(data).filter(function (k) { return hist && k in L.prefillFromHistory(tpl, hist.answers); }), prefilledFrom: hist ? hist.id : '', createdAt: new Date().toISOString() });
+    S.audit('Started ' + L.TEMPLATES[tpl].label, pid);
+    go('#/eval/' + ev.id);
+  }
+  Object.assign(ACTIONS, { 'new-eval-tpl': function (el) { startEval(el.dataset.patient, el.dataset.tpl); } });
+
+  /* Signature pads in forms: drawn on screen, kept as an image in the form. */
+  function initSigPads() {
+    document.querySelectorAll('canvas.sig-pad').forEach(function (c) {
+      if (c.dataset.ready) return;
+      c.dataset.ready = '1';
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.lineWidth = 2.5; g.lineCap = 'round'; g.strokeStyle = '#182426';
+      let down = false;
+      const pos = function (e) { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+      c.addEventListener('pointerdown', function (e) { down = true; c.setPointerCapture(e.pointerId); const p = pos(e); g.beginPath(); g.moveTo(p[0], p[1]); });
+      c.addEventListener('pointermove', function (e) { if (!down) return; const p = pos(e); g.lineTo(p[0], p[1]); g.stroke(); c.dataset.signed = '1'; });
+      c.addEventListener('pointerup', function () { down = false; });
+    });
+  }
+  Object.assign(ACTIONS, { 'sig-clear': function (el) { const c = el.parentNode.querySelector('canvas.sig-pad'); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); delete c.dataset.signed; const h = el.parentNode.querySelector('input[type=hidden]'); if (h) h.value = ''; const im = el.parentNode.querySelector('img'); if (im) im.remove(); } });
+
+  /* ---------- online requests: whichever channel they came through ---------- */
+  function canSeeRequests() { return me().role === 'admin' || isDirector(); }
+  function intake(id) { return S.state.intakes.find(function (x) { return x.id === id; }); }
+  function requestRow(x) {
+    const flags = x.flags || [];
+    return '<tr><td><a href="#/request/' + x.id + '"><strong>' + esc(x.patientName || x.contactName || 'Unnamed') + '</strong></a>' + (x.age ? ' <span class="muted small">' + esc(x.age) + '</span>' : '') +
+      (flags.length ? ' <span class="badge badge-bad">' + esc(flags[0]) + '</span>' : '') + '<div class="muted small">' + esc([x.contactName && x.contactName !== x.patientName ? x.contactName + (x.relation ? ' (' + x.relation + ')' : '') : '', x.phone].filter(Boolean).join(' · ')) + '</div></td>' +
+      '<td><span class="chip">' + esc(L.INTAKE_SOURCES[x.source] || x.source || '—') + '</span></td><td class="small">' + esc(String((x.answers || {}).concern || '').slice(0, 120)) + '</td>' +
+      '<td class="nowrap small">' + esc(stampLabel(x.receivedAt)) + '</td><td><span class="badge ' + (x.status === 'new' ? 'badge-warn' : x.status === 'registered' ? 'badge-good' : 'badge-muted') + '">' + esc(L.INTAKE_STATUS[x.status] || x.status) + '</span></td></tr>';
+  }
+  function requestsCard(limit) {
+    const open = S.state.intakes.filter(function (x) { return x.status === 'new' || x.status === 'contacted'; }).sort(function (a, b) { return (b.flags || []).length - (a.flags || []).length || String(a.receivedAt).localeCompare(String(b.receivedAt)); });
+    return '<section class="card requests-card"><div class="card-head"><h2>Online requests (' + open.length + ')</h2><div class="actions"><a class="btn btn-sm btn-ghost" href="#/requests">All</a>' + (me().role === 'admin' ? '<button class="btn btn-sm btn-primary" data-action="new-request">+ Add request</button>' : '') + '</div></div>' +
+      (open.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Who</th><th>Came via</th><th>Concern</th><th>Received</th><th>Status</th></tr></thead><tbody>' + open.slice(0, limit || 50).map(requestRow).join('') + '</tbody></table></div>' : '<p class="muted small">No requests waiting.</p>') + '</section>';
+  }
+  function viewRequests(params) {
+    if (!canSeeRequests()) return noAccess();
+    const f = params.status || 'open';
+    const list = S.state.intakes.filter(function (x) { return f === 'all' || (f === 'open' ? x.status === 'new' || x.status === 'contacted' : x.status === f); }).sort(function (a, b) { return String(b.receivedAt).localeCompare(String(a.receivedAt)); });
+    const by = {};
+    S.state.intakes.filter(function (x) { return String(x.receivedAt).slice(0, 7) === L.todayISO().slice(0, 7); }).forEach(function (x) { by[x.source] = (by[x.source] || 0) + 1; });
+    return '<header class="page-head"><div><p class="eyebrow">Front desk</p><h1>Online requests</h1><p class="muted">From Instagram, WhatsApp, the website, LinkedIn, phone calls and posters: one list, with where each came from.</p></div>' +
+      (me().role === 'admin' ? '<button class="btn btn-primary" data-action="new-request">+ Add request</button>' : '') + '</header>' +
+      '<p class="small">This month: ' + (Object.keys(by).length ? Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).map(function (k) { return '<span class="chip">' + esc(L.INTAKE_SOURCES[k] || k) + ' ' + by[k] + '</span>'; }).join(' ') : 'none yet') + '</p>' +
+      tabs('#/requests', f, [['open', 'Open'], ['registered', 'Registered'], ['closed', 'Closed'], ['all', 'All']]).replace(/#\/requests\?tab=/g, '#/requests?status=') +
+      '<section class="card">' + (list.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Who</th><th>Came via</th><th>Concern</th><th>Received</th><th>Status</th></tr></thead><tbody>' + list.map(requestRow).join('') + '</tbody></table></div>' : '<p class="muted small">None.</p>') + '</section>' +
+      '<section class="card"><h2>Links for each channel</h2><p class="small muted">When the clinic is online, families fill in the form themselves from these links, and the channel is recorded automatically. Until then, add each request here as it comes in.</p><ul class="plain small">' +
+      ['instagram', 'whatsapp', 'website', 'linkedin', 'poster'].map(function (k) { return '<li><span class="chip">' + esc(L.INTAKE_SOURCES[k]) + '</span> <code>…/register?from=' + k + '</code></li>'; }).join('') + '</ul></section>';
+  }
+  function requestForm(id) {
+    const x = id ? intake(id) : {};
+    openModal(id ? 'Edit request' : 'New request',
+      '<div class="grid-2"><label>Came via<select name="source" required>' + Object.keys(L.INTAKE_SOURCES).map(function (k) { return opt(k, L.INTAKE_SOURCES[k], x.source === k); }).join('') + '</select></label>' +
+      '<label>Received<input type="datetime-local" name="receivedAt" value="' + esc(String(x.receivedAt || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString()).slice(0, 16)) + '"></label></div>' +
+      '<div class="grid-2"><label>Patient’s name<input name="patientName" required value="' + esc(x.patientName || '') + '"></label><label>Age<input name="age" placeholder="e.g. 4 years" value="' + esc(x.age || '') + '"></label></div>' +
+      '<div class="grid-2"><label>Filled in by<input name="contactName" placeholder="Name" value="' + esc(x.contactName || '') + '"></label><label>Relationship<select name="relation">' + ['', 'The patient', 'Parent', 'Guardian', 'Spouse', 'Carer', 'Other'].map(function (r) { return opt(r, r || '—', x.relation === r); }).join('') + '</select></label></div>' +
+      '<div class="grid-2"><label>Phone<input name="phone" type="tel" value="' + esc(x.phone || '') + '"></label><label>Email<input name="email" type="email" value="' + esc(x.email || '') + '"></label></div>' +
+      '<div class="grid-2"><label>Language<input name="language" value="' + esc(x.language || '') + '"></label><label>Department they think they need<select name="deptWanted">' + opt('', 'Not sure') + S.departments().map(function (d) { return opt(d.id, d.name, x.deptWanted === d.id); }).join('') + '</select></label></div>' +
+      '<label>Times that suit them<input name="times" value="' + esc(x.times || '') + '"></label>' +
+      '<label>Main concern, in their words<textarea name="concern" rows="3">' + esc((x.answers || {}).concern || '') + '</textarea></label>' +
+      '<label class="check"><input type="checkbox" name="consent"' + (x.consentAt || !id ? '' : '') + (x.consentAt ? ' checked' : '') + '> They agreed that the clinic keeps these details until the first visit</label>',
+      function (fd) {
+        const rec = Object.assign({ id: L.uid('req'), status: 'new', answers: {}, voice: [], flags: [], by: me().id }, x);
+        ['source', 'patientName', 'age', 'contactName', 'relation', 'phone', 'email', 'language', 'deptWanted', 'times'].forEach(function (k) { rec[k] = String(fd.get(k) || '').trim(); });
+        rec.receivedAt = fd.get('receivedAt') ? new Date(fd.get('receivedAt')).toISOString() : new Date().toISOString();
+        rec.answers = Object.assign({}, rec.answers, { concern: String(fd.get('concern') || '').trim() });
+        if (fd.get('consent') && !rec.consentAt) rec.consentAt = new Date().toISOString();
+        rec.flags = L.redFlags(JSON.stringify(rec.answers));
+        S.upsert('intakes', rec);
+        S.audit(id ? 'Edited online request' : 'Added online request', null, L.INTAKE_SOURCES[rec.source]);
+        if (rec.flags.length) urgentNotice(rec.flags, 'request');
+        if (!id) { route = '#/request/' + rec.id; try { history.replaceState(null, '', route); } catch (e) { /* sandboxed */ } }
+      });
+  }
+  function urgentNotice(flags, kind) {
+    const phone = (S.state.settings.messaging || {}).clinicName || 'the clinic';
+    choose('Warning sign: ' + flags.join(', '), [['ok', 'I will act on it now', true]],
+      kind === 'request' ? 'Call the family back now. If it could be an emergency, tell them to go to the nearest emergency department or call 112.' :
+        'Tell the clinician caring for the patient now. If it could be an emergency, the family should go to the nearest emergency department or call 112 (' + phone + ').');
+  }
+  function viewRequest(id) {
+    const x = intake(id);
+    if (!x) return '<div class="empty"><p>Request not found.</p><a href="#/requests">Back</a></div>';
+    const p = x.patientId && S.patient(x.patientId);
+    if (!canSeeRequests() && !(p && canSee(p))) return noAccess();
+    const desk = me().role === 'admin';
+    let html = '<a class="back" href="' + (p && !desk ? '#/patients/' + p.id + '?tab=previsit' : '#/requests') + '">‹ ' + (p && !desk ? esc(nm(p)) : 'Online requests') + '</a>' +
+      '<header class="page-head"><div><p class="eyebrow">Online request · ' + esc(L.INTAKE_SOURCES[x.source] || x.source) + ' · ' + esc(stampLabel(x.receivedAt)) + '</p><h1>' + esc(x.patientName || 'Unnamed') + '</h1>' +
+      '<p class="muted">' + esc([x.age, x.contactName ? 'from ' + x.contactName + (x.relation ? ' (' + x.relation + ')' : '') : '', x.phone, x.email, x.language].filter(Boolean).join(' · ')) + '</p>' +
+      '<p class="small">' + '<span class="badge">' + esc(L.INTAKE_STATUS[x.status]) + '</span>' + (x.deptWanted ? ' Asked for <strong>' + esc(deptName(x.deptWanted)) + '</strong>' : '') + (x.times ? ' · suits ' + esc(x.times) : '') +
+      (x.consentAt ? ' · agreed to keep details ' + esc(stampLabel(x.consentAt)) : ' · <span class="badge badge-warn">No agreement to keep details yet</span>') + '</p></div>' +
+      '<div class="head-actions">' + (desk ? '<button class="btn btn-ghost" data-action="edit-request" data-id="' + x.id + '">Edit</button>' : '') +
+      (desk && x.status === 'new' ? '<button class="btn" data-action="request-status" data-id="' + x.id + '" data-status="contacted">Called back</button>' : '') +
+      (desk && !x.patientId && x.status !== 'closed' ? '<button class="btn btn-primary" data-action="register-request" data-id="' + x.id + '">Register as patient</button>' : '') +
+      (desk && !x.patientId && x.status !== 'closed' ? '<button class="btn btn-ghost" data-action="link-request" data-id="' + x.id + '">Already registered…</button>' : '') +
+      (desk && x.status !== 'closed' && x.status !== 'registered' ? '<button class="btn btn-ghost" data-action="request-status" data-id="' + x.id + '" data-status="closed">Close</button>' : '') + '</div></header>';
+    if ((x.flags || []).length) html += '<div class="callout callout-bad"><strong>Warning sign: ' + esc(x.flags.join(', ')) + '</strong><span>Call the family back now. If it could be an emergency, they should go to the nearest emergency department or call 112.</span></div>';
+    if (p) html += '<p class="small">Registered as <a href="#/patients/' + p.id + '">' + esc(nm(p)) + ' · ' + esc(p.caseCode) + '</a>.</p>';
+    html += historyForm(x, false);
+    return html;
+  }
+  Object.assign(ACTIONS, {
+    'new-request': function () { requestForm(null); },
+    'edit-request': function (el) { requestForm(el.dataset.id); },
+    'request-status': function (el) {
+      const x = intake(el.dataset.id);
+      x.status = el.dataset.status; x[el.dataset.status + 'At'] = new Date().toISOString();
+      S.upsert('intakes', x); S.audit('Online request: ' + L.INTAKE_STATUS[x.status]); render();
+    },
+    'register-request': function (el) {
+      const x = intake(el.dataset.id);
+      const kid = /\b([0-9]|1[0-7])\s*(y|yr|year|month|mo)/i.test(x.age || '') || x.relation === 'Parent';
+      patientForm(null, { intake: true, prefill: { name: x.patientName, guardian: x.relation && x.relation !== 'The patient' ? x.contactName : '', contact: x.phone || x.email, ageGroup: kid ? 'Child' : 'Adult' },
+        dept: x.deptWanted, reason: (x.answers || {}).concern, onSaved: function (p) { linkRequest(x, p.id); } });
+    },
+    'link-request': function (el) {
+      const x = intake(el.dataset.id);
+      openModal('Link to a registered patient', '<label>Patient<select name="pid" required>' + opt('', 'Choose…') + S.state.patients.filter(function (p) { return p.caseCode; }).sort(function (a, b) { return a.name.localeCompare(b.name); })
+        .map(function (p) { return opt(p.id, p.name + ' · ' + p.caseCode); }).join('') + '</select></label>', function (fd) { linkRequest(x, fd.get('pid')); });
+    }
+  });
+  function linkRequest(x, pid) {
+    x.patientId = pid; x.status = 'registered'; x.registeredAt = new Date().toISOString();
+    S.upsert('intakes', x);
+    S.audit('Linked online request to patient', pid, L.INTAKE_SOURCES[x.source]);
+    (x.voice || []).forEach(function (v) { S.fileTo(v.fileId, pid, 'Voice recording').catch(function () { /* file not on this device */ }); });
+  }
+
+  /* ---------- the pre-visit history: the questions that apply, each answerable by voice ---------- */
+  function intakeIsChild(x) {
+    const p = x.patientId && S.patient(x.patientId);
+    if (p) return isChildPatient(p);
+    return x.relation === 'Parent' || /\b([0-9]|1[0-7])\s*(y|yr|year|month|mo)/i.test(x.age || '') || /^\s*([0-9]|1[0-7])\s*$/.test(x.age || '');
+  }
+  function qInput(x, q, dis) {
+    const v = (x.answers || {})[q.k], n = 'h:' + q.k, d = dis ? ' disabled' : '';
+    if (q.type === 'textarea') return '<textarea name="' + n + '" rows="2"' + d + '>' + esc(v || '') + '</textarea>';
+    if (q.type === 'select') return '<div class="choice-row" role="radiogroup">' + q.options.map(function (o) { return '<label class="choice"><input type="radio" name="' + n + '" value="' + esc(o) + '"' + (v === o ? ' checked' : '') + d + '><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
+    if (q.type === 'multi') return '<div class="choice-row">' + q.options.map(function (o) { return '<label class="choice"><input type="checkbox" name="' + n + '" value="' + esc(o) + '"' + ((v || []).indexOf(o) >= 0 ? ' checked' : '') + d + '><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
+    return '<input name="' + n + '" value="' + esc(v || '') + '"' + d + '>';
+  }
+  function voiceFor(x, k) { return (x.voice || []).filter(function (v) { return v.k === k; }); }
+  function voiceBits(x, k, canEdit) {
+    return voiceFor(x, k).map(function (v) {
+      return '<div class="voice-note"><button type="button" class="btn btn-sm btn-ghost" data-action="file-view" data-id="' + esc(v.fileId) + '">▶ Play voice note</button> <span class="muted small">' + esc(stampLabel(v.at)) + (v.seconds ? ' · ' + v.seconds + ' s' : '') + '</span>' +
+        (v.transcript ? '<p class="small transcript"><span class="badge badge-info">From voice note: check</span> ' + esc(v.transcript) + '</p>'
+          : '<p class="small muted">Not transcribed yet. Automatic transcription needs the clinic’s speech service.' + (canEdit ? ' <button type="button" class="link" data-action="type-transcript" data-id="' + x.id + '" data-file="' + esc(v.fileId) + '">Type what was said</button>' : '') + '</p>') + '</div>';
+    }).join('');
+  }
+  function micButton(x, k) { return '<button type="button" class="btn btn-sm mic-btn" data-action="record-voice" data-id="' + x.id + '" data-k="' + k + '" aria-pressed="false">🎤 Record</button>'; }
+  function historyForm(x, kiosk) {
+    const isChild = intakeIsChild(x), canEdit = kiosk || me().role === 'admin' || (!!x.patientId && me().role !== 'admin');
+    const secs = L.historySections(x.answers, isChild);
+    let html = '<form id="history-form" class="history-form' + (kiosk ? ' kiosk-form' : '') + '" data-id="' + x.id + '">';
+    html += '<section class="card tell-us"><h2>' + (kiosk ? 'Rather talk than type?' : 'In their own words') + '</h2><p class="small">' + (kiosk ? 'Press record and tell us everything in your own words, in any language. You can still answer the questions below too.' : 'One recording instead of answering question by question.') + '</p>' +
+      (canEdit ? micButton(x, 'all') : '') + voiceBits(x, 'all', canEdit && !kiosk) + '</section>';
+    secs.forEach(function (sec) {
+      html += '<section class="card hq-section"><h2>' + esc(sec.title) + '</h2>' + sec.questions.map(function (q) {
+        return '<div class="hq"><div class="hq-q"><span>' + esc(q.q) + '</span>' + (canEdit ? micButton(x, q.k) : '') + '</div>' + qInput(x, q, !canEdit) + voiceBits(x, q.k, canEdit && !kiosk) + '</div>';
+      }).join('') + '</section>';
+    });
+    if (kiosk) html += '<div class="actions end"><button class="btn btn-primary btn-lg" name="intent" value="finish">I have finished</button></div>';
+    else if (canEdit) html += '<div class="actions end"><span class="muted small">Answers save as you type.</span></div>';
+    return html + '</form>';
+  }
+  function readHistory(form, x) {
+    const out = Object.assign({}, x.answers || {}), qs = L.historyQuestions();
+    Object.keys(qs).forEach(function (k) {
+      const q = qs[k], els = form.querySelectorAll('[name="h:' + k + '"]');
+      if (!els.length) return;
+      if (q.type === 'multi') out[k] = Array.prototype.filter.call(els, function (e) { return e.checked; }).map(function (e) { return e.value; });
+      else if (q.type === 'select') { const c = Array.prototype.find.call(els, function (e) { return e.checked; }); out[k] = c ? c.value : ''; }
+      else out[k] = els[0].value.trim();
+    });
+    return out;
+  }
+  let historySaveT = null;
+  document.addEventListener('input', function (ev) { if (ev.target.closest && ev.target.closest('#history-form')) saveHistorySoon(ev.target.closest('#history-form'), false); });
+  document.addEventListener('change', function (ev) { if (ev.target.closest && ev.target.closest('#history-form')) saveHistorySoon(ev.target.closest('#history-form'), ev.target.name === 'h:areas'); });
+  function saveHistorySoon(form, redraw) {
+    clearTimeout(historySaveT);
+    const go2 = function () {
+      const x = intake(form.dataset.id);
+      if (!x) return;
+      x.answers = readHistory(form, x);
+      x.updatedAt = new Date().toISOString();
+      const flags = L.redFlags(JSON.stringify(x.answers) + ' ' + (x.voice || []).map(function (v) { return v.transcript || ''; }).join(' '));
+      const fresh = flags.filter(function (f) { return (x.flags || []).indexOf(f) < 0; });
+      x.flags = flags;
+      S.upsert('intakes', x);
+      if (fresh.length) urgentNotice(fresh, document.body.classList.contains('kiosk') ? 'kiosk' : 'request');
+      if (redraw) render();
+    };
+    if (redraw) go2(); else historySaveT = setTimeout(go2, 500);
+  }
+  Object.assign(ACTIONS, {
+    'type-transcript': function (el) {
+      const x = intake(el.dataset.id), v = (x.voice || []).find(function (y) { return y.fileId === el.dataset.file; });
+      openModal('What was said', '<p class="small muted">Listen to the voice note and type what was said. It is marked as from a voice note until a clinician checks it.</p><label>Transcript<textarea name="t" rows="5">' + esc(v.transcript || '') + '</textarea></label>' +
+        (v.k !== 'all' ? '<label class="check"><input type="checkbox" name="fill" checked> Also use it as the answer to this question if it is empty</label>' : ''), function (fd) {
+        v.transcript = String(fd.get('t') || '').trim(); v.transcribedBy = me().id; v.transcribedAt = new Date().toISOString();
+        const qs = L.historyQuestions();
+        if (fd.get('fill') && qs[v.k] && ['text', 'textarea'].indexOf(qs[v.k].type) >= 0 && !L.answered(x.answers[v.k])) x.answers[v.k] = v.transcript;
+        x.flags = L.redFlags(JSON.stringify(x.answers) + ' ' + x.voice.map(function (y) { return y.transcript || ''; }).join(' '));
+        S.upsert('intakes', x);
+      });
+    }
+  });
+
+  /* Recording: the browser's own recorder; the recording is encrypted and filed like any other file. */
+  let recorder = null;
+  Object.assign(ACTIONS, {
+    'record-voice': function (el) {
+      if (recorder && recorder.state === 'recording') { recorder.stop(); return; }
+      if (!navigator.mediaDevices || !window.MediaRecorder) { toast('This browser cannot record. Add a voice note under Files instead.'); return; }
+      const x = intake(el.dataset.id), k = el.dataset.k;
+      navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        const chunks = [], started = Date.now();
+        recorder = new MediaRecorder(stream);
+        recorder.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+        recorder.onstop = function () {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          document.querySelectorAll('.mic-btn.on').forEach(function (b) { b.classList.remove('on'); b.textContent = '🎤 Record'; b.setAttribute('aria-pressed', 'false'); });
+          const type = (recorder.mimeType || (chunks[0] && chunks[0].type) || 'audio/webm').split(';')[0];
+          const file = new File(chunks, 'voice-' + k + '-' + Date.now() + '.' + (type.indexOf('mp4') >= 0 ? 'm4a' : type.indexOf('ogg') >= 0 ? 'ogg' : 'webm'), { type: type });
+          recorder = null;
+          if (!file.size) { toast('Nothing was recorded.'); return; }
+          const q = L.historyQuestions()[k];
+          S.addFile(file, { patientId: x.patientId || null, category: 'Voice recording', source: 'upload', note: 'Pre-visit history: ' + (q ? q.label : 'in their own words') }).then(function (meta) {
+            const cur = intake(x.id);
+            cur.voice = (cur.voice || []).concat([{ fileId: meta.id, k: k, at: new Date().toISOString(), seconds: Math.round((Date.now() - started) / 1000), transcript: '' }]);
+            S.upsert('intakes', cur);
+            toast('Voice note saved');
+            render();
+          }, function (e) { toast('Could not save the recording: ' + e.message); });
+        };
+        recorder.start();
+        el.classList.add('on'); el.textContent = '■ Stop'; el.setAttribute('aria-pressed', 'true');
+      }, function () { toast('The microphone was not allowed. Check the browser’s permission for this site.'); });
+    }
+  });
+
+  /* The family fills it in on a tablet in the waiting room. Leaving needs the staff member's password. */
+  function viewFamilyForm(id, params) {
+    const x = intake(id);
+    if (!x || (!canSeeRequests() && !(x.patientId && canSee(S.patient(x.patientId))))) return noAccess();
+    if (params.done) return '<div class="kiosk-done card"><h1>Thank you</h1><p>Please hand the tablet back to the front desk.</p><form id="kiosk-exit" class="stack"><label>Staff password to continue<input type="password" name="pass" autocomplete="current-password" required></label><p class="form-error" id="kiosk-error" hidden></p><button class="btn btn-primary">Unlock</button></form></div>';
+    return '<div class="kiosk-head"><p class="eyebrow">' + esc((S.state.settings.messaging || {}).clinicName || 'Clinic') + '</p><h1>Before your visit</h1><p>A few questions so your clinician can spend your visit on what matters. Skip anything you don’t know. Your answers save as you go.</p>' +
+      '<p class="small muted">For ' + esc(x.patientName || 'the patient') + '. If something is urgent, tell the front desk now.</p></div>' + historyForm(x, true) +
+      '<p class="small muted kiosk-staff"><button class="link" data-action="kiosk-staff" data-id="' + x.id + '">Staff</button></p>';
+  }
+  Object.assign(ACTIONS, {
+    'kiosk-start': function (el) { go('#/family-form/' + el.dataset.id); },
+    'kiosk-staff': function (el) { go('#/family-form/' + el.dataset.id + '?done=1'); }
+  });
+  SUBMITS['history-form'] = function (form, intent) {
+    saveHistorySoon(form, true);
+    if (intent === 'finish') go('#/family-form/' + form.dataset.id + '?done=1');
+  };
+  SUBMITS['kiosk-exit'] = function (form) {
+    const u = me(), err = document.getElementById('kiosk-error');
+    S.signIn(u.email || u.name, form.querySelector('[name=pass]').value).then(function () {
+      const x = intake(parseHash().parts[1]);
+      S.audit('Family finished the pre-visit questions on the tablet');
+      go(x && x.patientId && me().role !== 'admin' ? '#/patients/' + x.patientId + '?tab=previsit' : '#/request/' + (x ? x.id : ''));
+    }, function () { err.textContent = 'Password not recognised.'; err.hidden = false; });
+  };
+
+  /* The clinician's view: answers grouped, where each came from, gaps and questions to ask. */
+  function previsitTab(p) {
+    const list = intakesFor(p.id), can = me().role !== 'admin' && !isDirector() && me().role !== 'student';
+    let html = '<div class="actions">' + (can ? '<button class="btn" data-action="new-history" data-patient="' + p.id + '">Fill in with the family</button>' : '') + '</div>';
+    if (!list.length) return html + '<p class="muted">No pre-visit history yet. Online requests come in at the front desk; you can also go through the questions with the family here, or hand them a tablet.</p>';
+    return html + list.map(function (x) {
+      const isChild = isChildPatient(p), gaps = L.historyGaps(x.answers, isChild), sugg = L.historySuggestions(x.answers, isChild), qs = L.historyQuestions();
+      const secs = L.historySections(x.answers, isChild);
+      return '<article class="card previsit"><div class="card-head"><div><p class="eyebrow">' + esc(L.INTAKE_SOURCES[x.source] || x.source) + ' · ' + esc(stampLabel(x.receivedAt)) + '</p><h2>Pre-visit history</h2></div>' +
+        '<div class="actions"><a class="btn btn-sm btn-ghost" href="#/request/' + x.id + '">Open answers</a>' + (can ? '<button class="btn btn-sm" data-action="kiosk-start" data-id="' + x.id + '">Hand to the family (tablet)</button>' : '') + '</div></div>' +
+        ((x.flags || []).length ? '<div class="callout callout-bad"><strong>Warning sign: ' + esc(x.flags.join(', ')) + '</strong></div>' : '') +
+        voiceBits(x, 'all', false) +
+        secs.map(function (sec) {
+          const rows = sec.questions.filter(function (q) { return L.answered(x.answers[q.k]) || voiceFor(x, q.k).length; });
+          if (!rows.length) return '';
+          return '<h3 class="small-head">' + esc(sec.title) + '</h3><dl class="summary-dl">' + rows.map(function (q) {
+            const v = x.answers[q.k];
+            return '<div><dt>' + esc(q.label) + '</dt><dd>' + esc(Array.isArray(v) ? v.join(', ') : v || '') + voiceBits(x, q.k, false) + '</dd></div>';
+          }).join('') + '</dl>';
+        }).join('') +
+        '<div class="grid-2 previsit-help"><div><h3 class="small-head">Not answered yet</h3>' + (gaps.length ? '<ul class="plain small">' + gaps.map(function (g) { return '<li>' + esc(g.label) + ' <span class="muted">(' + esc(g.section) + ')</span></li>'; }).join('') + '</ul>' : '<p class="small muted">All key questions answered.</p>') + '</div>' +
+        '<div><h3 class="small-head">Questions to ask</h3>' + (sugg.length ? '<ul class="plain small">' + sugg.map(function (s2) { return '<li>' + esc(s2) + '</li>'; }).join('') + '</ul>' : '<p class="small muted">Nothing suggested.</p>') + '</div></div>' +
+        '<p class="small muted">Your first-visit form fills in from these answers; check each one with the family.</p></article>';
+    }).join('');
+  }
+  Object.assign(ACTIONS, {
+    'new-history': function (el) {
+      const p = S.patient(el.dataset.patient);
+      const x = S.upsert('intakes', { id: L.uid('req'), source: 'walk-in', status: 'registered', patientId: p.id, patientName: p.name, contactName: p.guardian || p.name, relation: p.guardian ? 'Parent' : 'The patient',
+        receivedAt: new Date().toISOString(), answers: {}, voice: [], flags: [], by: me().id, consentAt: '' });
+      S.audit('Started a pre-visit history with the family', p.id);
+      go('#/request/' + x.id);
+    }
+  });
+
+  /* ---------- symptom diary ---------- */
+  function diaryTab(p, params) {
+    const all = S.state.diary.filter(function (d) { return d.patientId === p.id; }).sort(function (a, b) { return (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')); });
+    const kind = params.kind || '', list = all.filter(function (d) { return !kind || d.kind === kind; });
+    const since = lastVisitDate(p.id), can = me().role !== 'admin' && !isDirector();
+    const kinds = Object.keys(L.DIARY_KINDS).filter(function (k) { return all.some(function (d) { return d.kind === k; }); });
+    let html = '<div class="actions wrap">' + (can ? '<button class="btn btn-primary" data-action="new-diary" data-patient="' + p.id + '">+ Add entry</button>' : '') +
+      (kinds.length > 1 ? '<span class="seg-toggle">' + [['', 'All']].concat(kinds.map(function (k) { return [k, L.DIARY_KINDS[k].label]; })).map(function (k) { return '<a class="' + (kind === k[0] ? 'on' : '') + '" href="#/patients/' + p.id + '?tab=diary' + (k[0] ? '&kind=' + k[0] : '') + '">' + esc(k[1]) + '</a>'; }).join('') + '</span>' : '') + '</div>' +
+      '<p class="small muted">What the family notices between visits, added as it happens. Until the family app is online, add what they tell you by phone, message or at a visit. The diary is not watched live: families are told to call the clinic for anything urgent.</p>';
+    if (!list.length) return html + '<p class="muted">No diary entries yet.</p>';
+    // A simple chart: how bad, day by day, for the last 60 days.
+    const from = L.addDays(L.todayISO(), -59), W = 600, H = 120, pts = list.filter(function (d) { return d.date >= from && d.severity != null && d.severity !== ''; });
+    if (pts.length) {
+      const x = function (d) { return 30 + (Math.round((Date.parse(d) - Date.parse(from)) / 864e5) / 59) * (W - 40); }, y = function (v) { return H - 20 - (Number(v) / 10) * (H - 30); };
+      html += '<figure class="card diary-chart"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="How bad, last 60 days">' +
+        [0, 5, 10].map(function (v) { return '<line class="ag-grid" x1="30" x2="' + (W - 10) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text class="ag-tick" x="24" y="' + (y(v) + 4) + '" text-anchor="end">' + v + '</text>'; }).join('') +
+        (since && since >= from ? '<line class="dc-visit" x1="' + x(since) + '" x2="' + x(since) + '" y1="8" y2="' + (H - 20) + '"/><text class="ag-tick" x="' + (x(since) + 4) + '" y="16">last visit</text>' : '') +
+        pts.map(function (d) { return '<circle class="dc-pt' + ((d.flags || []).length ? ' flag' : '') + '" cx="' + x(d.date) + '" cy="' + y(d.severity) + '" r="5"><title>' + esc(d.date + ': ' + d.severity + '/10 ' + d.what) + '</title></circle>'; }).join('') +
+        '<text class="ag-tick" x="30" y="' + (H - 4) + '">' + esc(L.formatDate(from, { day: 'numeric', month: 'short' })) + '</text><text class="ag-tick" x="' + (W - 10) + '" y="' + (H - 4) + '" text-anchor="end">today</text></svg>' +
+        '<figcaption class="small muted">How bad (0–10) for each entry in the last 60 days</figcaption></figure>';
+    }
+    return html + '<ul class="list diary">' + list.map(function (d) {
+      const k = L.DIARY_KINDS[d.kind] || L.DIARY_KINDS.general, isNew = !since || d.date > since;
+      return '<li class="diary-entry' + (isNew ? ' new' : '') + '"><div class="card-head"><div><strong>' + esc(L.formatDate(d.date, { weekday: 'short', day: 'numeric', month: 'short' })) + (d.time ? ' ' + esc(L.formatTime(d.time)) : '') + '</strong> <span class="chip">' + esc(k.label) + '</span>' +
+        (d.severity != null && d.severity !== '' ? ' <span class="badge' + (d.severity >= 7 ? ' badge-bad' : d.severity >= 4 ? ' badge-warn' : '') + '">' + esc(d.severity) + '/10</span>' : '') + (isNew ? ' <span class="badge badge-info">New since last visit</span>' : '') +
+        ((d.flags || []).length ? ' <span class="badge badge-bad">' + esc(d.flags.join(', ')) + '</span>' : '') + '</div>' +
+        (can && d.enteredBy === me().id ? '<button class="btn btn-sm btn-ghost" data-action="edit-diary" data-id="' + d.id + '">Edit</button>' : '') + '</div>' +
+        '<p>' + esc(d.what) + '</p><p class="small muted">' + esc([d.lasted ? 'Lasted ' + d.lasted : '', d.doing ? 'Doing: ' + d.doing : ''].concat(k.extra.map(function (e) { return (d.extra || {})[e[0]] ? e[1] + ': ' + d.extra[e[0]] : ''; })).filter(Boolean).join(' · ')) + '</p>' +
+        '<p class="small muted">' + esc(L.DIARY_VIA[d.via] || '') + ' · added by ' + esc(userName(d.enteredBy)) + '</p></li>';
+    }).join('') + '</ul>';
+  }
+  function diaryForm(pid, id) {
+    const p = S.patient(pid), d = id ? S.state.diary.find(function (x) { return x.id === id; }) : { kind: defaultDiaryKind(p), date: L.todayISO(), time: nowHM(), via: 'phone', extra: {} };
+    const extras = function (k) { return (L.DIARY_KINDS[k] || L.DIARY_KINDS.general).extra.map(function (e) { return '<label>' + esc(e[1]) + '<input name="x:' + e[0] + '" value="' + esc((d.extra || {})[e[0]] || '') + '"></label>'; }).join(''); };
+    const form = openModal((id ? 'Edit diary entry' : 'Diary entry') + ' – ' + pseud(p),
+      '<div class="grid-3"><label>Type<select name="kind">' + Object.keys(L.DIARY_KINDS).map(function (k) { return opt(k, L.DIARY_KINDS[k].label, d.kind === k); }).join('') + '</select></label>' +
+      '<label>Date<input type="date" name="date" max="' + L.todayISO() + '" value="' + esc(d.date) + '" required></label><label>Time<input type="time" name="time" value="' + esc(d.time || '') + '"></label></div>' +
+      '<label>What happened, in their words<textarea name="what" rows="3" required placeholder="e.g. Felt giddy getting out of bed, the room spun for about a minute">' + esc(d.what || '') + '</textarea></label>' +
+      '<div class="grid-3"><label>How bad (0–10)<input type="number" name="severity" min="0" max="10" value="' + esc(d.severity == null ? '' : d.severity) + '"></label><label>How long it lasted<input name="lasted" value="' + esc(d.lasted || '') + '"></label><label>What they were doing<input name="doing" value="' + esc(d.doing || '') + '"></label></div>' +
+      '<div id="diary-extra" class="grid-2">' + extras(d.kind) + '</div>' +
+      '<label>How we heard<select name="via">' + Object.keys(L.DIARY_VIA).map(function (k) { return opt(k, L.DIARY_VIA[k], d.via === k); }).join('') + '</select></label>',
+      function (fd) {
+        const rec = Object.assign({ id: L.uid('dia'), patientId: pid, enteredBy: me().id, at: new Date().toISOString() }, d);
+        ['kind', 'date', 'time', 'what', 'lasted', 'doing', 'via'].forEach(function (k) { rec[k] = String(fd.get(k) || '').trim(); });
+        rec.severity = fd.get('severity') === '' ? null : Math.max(0, Math.min(10, Number(fd.get('severity'))));
+        rec.extra = {};
+        (L.DIARY_KINDS[rec.kind] || L.DIARY_KINDS.general).extra.forEach(function (e) { const v = String(fd.get('x:' + e[0]) || '').trim(); if (v) rec.extra[e[0]] = v; });
+        rec.flags = L.redFlags(rec.what + ' ' + Object.keys(rec.extra).map(function (k) { return rec.extra[k]; }).join(' '));
+        S.upsert('diary', rec);
+        S.audit(id ? 'Edited diary entry' : 'Added diary entry', pid, L.DIARY_KINDS[rec.kind].label);
+        if (rec.flags.length) {
+          const to = S.episodesFor(pid).filter(function (e) { return e.status === 'active' && e.assignedTo && e.assignedTo !== me().id; }).map(function (e) { return e.assignedTo; }).concat(p.assignedTo && p.assignedTo !== me().id ? [p.assignedTo] : []);
+          if (to.length) S.send(to.filter(function (v, i, a) { return a.indexOf(v) === i; }), { kind: 'note', patientId: pid, subject: 'Warning sign in the diary – ' + p.caseCode, body: rec.flags.join(', ') + ' (' + rec.date + '). Please call the family.', link: '#/patients/' + pid + '?tab=diary' });
+          setTimeout(function () { urgentNotice(rec.flags, 'diary'); }, 50);
+        }
+      }, id ? function () { S.remove('diary', id); } : null);
+    form.querySelector('[name=kind]').addEventListener('change', function (e) { form.querySelector('#diary-extra').innerHTML = extras(e.target.value); });
+  }
+  function defaultDiaryKind(p) {
+    const ds = S.episodesFor(p.id).filter(function (e) { return e.status === 'active'; }).map(function (e) { return (S.dept(e.deptId) || {}); });
+    const mine = S.dept(me().deptId) || {};
+    const disc = mine.discipline || (ds[0] || {}).discipline;
+    return { audiology: 'giddiness', avt: 'hearing-aid', bt: 'abc', pt: 'pain', slp: 'stammer' }[disc] || (mine.specialty === 'neuro' ? 'seizure' : 'general');
+  }
+  Object.assign(ACTIONS, {
+    'new-diary': function (el) { diaryForm(el.dataset.patient, null); },
+    'edit-diary': function (el) { const d = S.state.diary.find(function (x) { return x.id === el.dataset.id; }); diaryForm(d.patientId, d.id); }
+  });
+
   /* ---------- router ---------- */
 
   function render() {
@@ -5376,7 +6201,14 @@
     const badge = document.querySelector('.nav-count');
     badge.textContent = unread; badge.hidden = !unread;
     let html;
+    document.body.classList.toggle('kiosk', section === 'family-form');
+    if (section === 'family-form') bar.innerHTML = '';
     if (NAV_ROLES[section] && !navAllowed(section, u)) html = noAccess();
+    else if (section === 'home') html = viewHome(r.params);
+    else if (section === 'attendance') html = viewAttendance(r.params);
+    else if (section === 'requests') html = viewRequests(r.params);
+    else if (section === 'request') html = viewRequest(r.parts[1]);
+    else if (section === 'family-form') html = viewFamilyForm(r.parts[1], r.params);
     else if (section === 'intake') html = viewIntake(r.params);
     else if (section === 'billing') html = viewBilling(r.params);
     else if (section === 'overview') html = viewOverview();
@@ -5411,7 +6243,8 @@
     const cf = document.getElementById('consent-form');
     if (cf) consentFormState(cf);
 
-    const navKey = { register: L.isOrgLead(u) ? 'figures' : 'registers', eval: u.role === 'admin' ? 'patients' : 'patients', session: u.role === 'admin' ? 'appointments' : 'schedule', assessment: 'diagnostics', doc: 'cases', consent: 'patients', 'consent-receipt': 'patients', 'files-to-file': 'inbox' }[section] || section;
+    initSigPads();
+    const navKey = { request: u.role === 'admin' || isDirector() ? 'requests' : 'patients', attendance: 'home', 'family-form': 'requests', register: L.isOrgLead(u) ? 'figures' : 'registers', eval: u.role === 'admin' ? 'patients' : 'patients', session: u.role === 'admin' ? 'appointments' : 'schedule', assessment: 'diagnostics', doc: 'cases', consent: 'patients', 'consent-receipt': 'patients', 'files-to-file': 'inbox' }[section] || section;
     collectShared();
     if (S.isServer() && !mailStatus) loadMailStatus().then(function (m) { if (m && (section === 'reports' || section === 'diagnostics' || section === 'patients' || section === 'assessment')) render(); });
     document.querySelectorAll('.nav a').forEach(function (a) {

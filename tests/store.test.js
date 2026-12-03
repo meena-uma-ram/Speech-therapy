@@ -76,7 +76,7 @@ test('fake patients only in the demo, at every stage, with consent', async () =>
 test('the demo shows every department: staff, referrals in every state, devices and evaluations', () => {
   const { S } = boot('demo');
   const st = S.state;
-  assert.strictEqual(st.departments.length, 10);
+  assert.strictEqual(st.departments.length, 11);
   assert.ok(st.users.some((u) => u.role === 'admin'));
   st.departments.forEach((d) => assert.ok(st.users.some((u) => u.deptId === d.id) || d.id === 'dep_pt', d.name + ' has staff'));
   const ids = new Set(st.patients.map((p) => p.id));
@@ -114,7 +114,7 @@ test('an older saved demo is rebuilt with every department; clinic data is never
   const mem = {};
   mem['speech-therapy-planner-v1-demo'] = JSON.stringify({ seeded: true, users: [{ id: 'u_sup', name: 'Old', role: 'supervisor' }], patients: [] });
   const { S } = boot('demo', mem);
-  assert.strictEqual(S.state.departments.length, 10, 'old demo replaced');
+  assert.strictEqual(S.state.departments.length, 11, 'old demo replaced');
   assert.ok(S.state.users.some((u) => u.role === 'admin'));
   const clinicMem = { 'speech-therapy-planner-v1': JSON.stringify({ users: [{ id: 'u1', name: 'Real', role: 'supervisor' }], patients: [{ id: 'p1', name: 'Real patient', status: 'active' }] }) };
   const c = boot('clinic', clinicMem);

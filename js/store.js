@@ -44,7 +44,7 @@
     },
     users: [], patients: [], goals: [], materials: [], appointments: [], logs: [],
     assessments: [], referrals: [], documents: [], audit: [], messages: [], leave: [], deletionReceipts: [], reminders: [], events: [], consents: [], attachments: [], letters: [],
-    departments: [], episodes: [], devices: [], fittings: [], evaluations: [], services: [], registers: [],
+    departments: [], episodes: [], devices: [], fittings: [], evaluations: [], services: [], registers: [], timeclock: [], intakes: [], diary: [],
     packed: {} // { 'YYYY-MM-DD': { materialId: true } }
   };
 
@@ -98,7 +98,7 @@
   function migrate(s) {
     s.settings = Object.assign({}, EMPTY.settings, s.settings);
     s.settings.messaging = Object.assign({}, EMPTY.settings.messaging, s.settings.messaging);
-    ['users', 'assessments', 'referrals', 'documents', 'audit', 'messages', 'leave', 'deletionReceipts', 'reminders', 'events', 'consents', 'attachments', 'letters'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
+    ['users', 'assessments', 'referrals', 'documents', 'audit', 'messages', 'leave', 'deletionReceipts', 'reminders', 'events', 'consents', 'attachments', 'letters', 'timeclock', 'intakes', 'diary'].forEach(function (k) { if (!Array.isArray(s[k])) s[k] = []; });
     Sync.ensureIds(s);
     if (!REMOTE) Sync.migrateDepartments(s);
     s.appointments.forEach(function (a) {
@@ -717,7 +717,7 @@
     state[collection] = state[collection].filter(function (x) { return x.id !== id; });
     if (collection === 'patients') {
       // Erasure covers every record linked to the person, including messages and consent records about them.
-      ['messages', 'reminders', 'goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'].forEach(function (k) {
+      ['messages', 'reminders', 'goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings', 'evaluations', 'intakes', 'diary'].forEach(function (k) {
         state[k] = state[k].filter(function (x) { return x.patientId !== id; });
       });
       // The access log keeps a pseudonymised trail (case code only), so what happened stays accountable after erasure.
@@ -759,6 +759,7 @@
       patient: state.patients.find(function (p) { return p.id === pid; }),
       assessments: pick('assessments'), referrals: pick('referrals'), goals: pick('goals'),
       appointments: pick('appointments'), sessionLogs: pick('logs'), documents: pick('documents'),
+      evaluations: pick('evaluations'), devices: pick('devices'), preVisitHistory: pick('intakes'), symptomDiary: pick('diary'),
       accessLog: state.audit.filter(function (e) { return e.patientId === pid; })
     };
   }
@@ -1270,6 +1271,114 @@
     msg('u_audhead', 'u_desk', 0, 'New patient from the front desk – ' + s.patients.find(function (p) { return p.id === 'p_ishaan'; }).caseCode, 'Audiology · Routine · Failed school hearing screen', '#/dept?dept=dep_aud&tab=allot', 'referral', { patientId: 'p_ishaan' });
   }
 
+  /*
+   * Demo for the home page and the holistic record: special education, the hearing aid journey, online requests with
+   * pre-visit answers, symptom diaries and a month of time in / time out.
+   */
+  function seedNewFeatures(s, t) {
+    const U = function (id) { return s.users.find(function (u) { return u.id === id; }); };
+    s.departments.push({ id: 'dep_sped', name: 'Special education', code: 'SPED', discipline: 'sped', specialty: '', active: true });
+    s.users.push(Object.assign({ id: 'u_spedsup', name: 'Dr. Farida Khan', role: 'supervisor', email: 'farida@clinic.example', deptId: 'dep_sped' }, DEMO_PW));
+    s.users.push(Object.assign({ id: 'u_sped', name: 'Joseph Mathew', role: 'therapist', email: 'joseph@clinic.example', deptId: 'dep_sped' }, DEMO_PW));
+    s.users.push(Object.assign({ id: 'u_spedstu', name: 'Meghna Pillai', role: 'student', email: 'meghna@uni.example', deptId: 'dep_sped', year: 'Year 2' }, DEMO_PW));
+    [['Graded readers (levels 1–6)', 'Books', 'Special ed room, shelf 1'], ['Letter formation tracing cards', 'Cards', 'Special ed room, drawer 2'], ['Maths manipulatives kit', 'Toys', 'Special ed room, cupboard']].forEach(function (x, i) {
+      s.materials.push({ id: 'm_sped_' + i, name: x[0], category: x[1], location: x[2], deptId: 'dep_sped' });
+    });
+    [['Educational assessment', 90, 2500], ['Special education session', 45, 800], ['School visit and IEP meeting', 120, 3000]].forEach(function (x, i) {
+      s.services.push({ id: 'svc_sped_' + i, deptId: 'dep_sped', name: x[0], minutes: x[1], price: x[2], active: true });
+    });
+    const r = L.admitToDept(s, { patientId: 'p_zara', deptId: 'dep_sped', source: 'referral', priority: 'Routine', reason: 'Handwriting and reading below class level; needs an IEP with the school' }, U('u_otsup'));
+    if (r && r.episode) { r.episode.openedAt = L.addDays(t, -14); L.allotEpisode(s, r.episode.id, U('u_sped'), U('u_spedsup')); }
+    const ev = function (id, pid, deptId, tpl, by, daysAgo, data, status) {
+      s.evaluations.push({ id: id, patientId: pid, deptId: deptId, template: tpl, date: L.addDays(t, -daysAgo), assessorId: by, status: status || 'completed', data: data, createdAt: L.addDays(t, -daysAgo) + 'T10:00:00.000Z' });
+    };
+    ev('ev_zara_sped', 'p_zara', 'dep_sped', 'sped-eval', 'u_sped', 10, { school: 'Class 2, St. Mary’s', board: 'CBSE, English medium', concern: 'Slow, effortful handwriting; reading two classes below; loses track of instructions.',
+      levels: [['Reading', 'UKG', 'Decodes CVC words slowly'], ['Writing', 'UKG', 'Letter reversals; tires after 3 lines'], ['Spelling', 'LKG', ''], ['Maths', 'Class 1', 'Good with objects'], ['Comprehension', 'Class 1', 'Better when read to'], ['Attention & organisation', '', 'Needs visual steps']],
+      strengths: 'Visual learner; strong memory for routines; loves drawing.', impression: 'Specific difficulties in reading and writing alongside autism.', recommendations: 'IEP with the school: reader for tests, extra time, visual schedule, fewer copying tasks.' });
+
+    // Kavya: the whole hearing aid journey, from first visit to the two-week follow-up.
+    ev('ev_kavya_hist', 'p_kavya', 'dep_aud', 'aud-history', 'u_aud', 40, { referredBy: 'Newborn screening', referrer: 'District hospital screening programme', firstVisit: L.addDays(t, -40),
+      complaint: 'Did not pass the newborn hearing screen twice. Mother feels she does not turn to her name.', ear: 'Both', onset: 'Since birth', duration: '3 years', tinnitus: 'No', vertigo: 'No', discharge: 'No', noise: 'No',
+      previous: 'None', birth: 'Born at 34 weeks; NICU 9 days; jaundice treated with phototherapy.', development: 'Babbles; about 5 words.', medical: 'None', family: 'Paternal uncle wears hearing aids',
+      tests: ['Pure-tone audiometry', 'Tympanometry & reflexes', 'OAE', 'ABR', 'Behavioural tests (child)'], plan: 'Full test battery; hearing aids if loss confirmed.' });
+    ev('ev_kavya_rec', 'p_kavya', 'dep_aud', 'ha-recommend', 'u_aud', 38, { ears: 'Both', style: 'BTE', why: 'Bilateral moderate SNHL on VRA and ABR.', told: 'Explained the results and the need for hearing aids all day. Parents agreed to a trial.' });
+    ev('ev_kavya_trial', 'p_kavya', 'dep_aud', 'ha-trial', 'u_aud', 30, { aids: [['Phonak Sky Lumity L90', 'BTE', 'Both', L.addDays(t, -37), L.addDays(t, -30)]], programs: 'AutoSense Sky OS',
+      aided: 'Responds to Ling sounds at 1 m in sound field.', feedback: 'Mother: turns to her name now; wears 6 hours a day.', decision: 'Go ahead', reason: 'Clear benefit; family keen.' });
+    ev('ev_kavya_order', 'p_kavya', 'dep_aud', 'ha-order', 'u_aud', 30, { model: 'Phonak Sky Lumity L90-PR', ears: 'Both', colour: 'Ruby red', receiver: 'Paediatric earhook', impressions: L.addDays(t, -30), impressionsBy: 'Kiran Das',
+      orderedOn: L.addDays(t, -30), supplier: 'Sonova India', expected: L.addDays(t, -25), quote: '₹1,80,000 (state scheme covers ₹1,20,000)', payment: 'Insurance / scheme' });
+    ev('ev_kavya_fit', 'p_kavya', 'dep_aud', 'ha-fit', 'u_aud', 24, { serial: { R: 'PH-4471203', L: 'PH-4471204' }, software: 'Phonak Target 10', target: 'DSL v5 child', programs: 'AutoSense Sky OS; Roger', notes: 'Tamper-proof battery doors; volume control off.' });
+    ev('ev_kavya_rem', 'p_kavya', 'dep_aud', 'ha-rem', 'u_aud', 24, { kind: ['RECD (children)', 'REAR', 'Feedback test'], equipment: 'Interacoustics Affinity',
+      match: [['250 Hz', '+2', '+1', '+3', '+2'], ['500 Hz', '0', '-1', '+1', '0'], ['1 kHz', '-2', '-2', '-1', '-2'], ['2 kHz', '-3', '-4', '-2', '-3'], ['4 kHz', '-5', '-6', '-4', '-5'], ['6 kHz', '-8', '-9', '-7', '-8']],
+      within: 'Mostly', changes: '+2 dB at 2–4 kHz both sides.' });
+    ev('ev_kavya_hand', 'p_kavya', 'dep_aud', 'ha-handover', 'u_aud', 24, { handedOn: L.addDays(t, -24), handedAt: '11:30', collectedBy: 'Parent', collector: 'Mrs. Lata Rao', relation: 'Mother', idSeen: 'Known to the clinic', signature: '',
+      serial: { R: 'PH-4471203', L: 'PH-4471204' }, serialsMatch: true, items: ['Carry case', 'Batteries', 'Cleaning kit', 'Earmoulds', 'Warranty card', 'User guide'],
+      warrantyFrom: L.addDays(t, -24), warrantyTo: L.addDays(t, 1071), payment: 'Insurance / scheme', counselling: ['Putting in and taking out', 'Cleaning and wax guards', 'Battery or charging', 'Wearing schedule', 'Whistling (feedback): what to do', 'When to come back'],
+      nextVisit: L.addDays(t, -10), notes: 'Mother practised insertion twice; confident.' });
+    ev('ev_kavya_fu', 'p_kavya', 'dep_aud', 'ha-followup', 'u_aud', 6, { when: '2 weeks', wear: 9.2, concerns: 'Whistles when she lies on her side.', adjust: 'Feedback manager re-run; +2 dB at 2–4 kHz.', aided: 'Ling sounds at 2 m', next: L.addDays(t, 70) });
+
+    // Online requests, from whichever channel they came, with what the family answered before the first visit.
+    const req = function (id, source, hoursAgo, x) {
+      s.intakes.push(Object.assign({ id: id, source: source, status: 'new', receivedAt: new Date(Date.now() - hoursAgo * 3600000).toISOString(), voice: [], flags: [], by: 'u_desk', consentAt: new Date(Date.now() - hoursAgo * 3600000).toISOString() }, x));
+    };
+    req('req_meera', 'whatsapp', 5, { patientName: 'Meera Joshi', age: '46 years', contactName: 'Meera Joshi', relation: 'The patient', phone: '+91 98450 11223', language: 'Hindi, English', deptWanted: 'dep_ent', times: 'Weekday mornings',
+      answers: { concern: 'Spinning giddiness for 3 weeks, mostly when I turn in bed. Some ringing in my right ear.', areas: ['Giddiness or balance', 'Hearing'], since: 'Weeks', sinceDetail: 'About 3 weeks ago', course: 'Same',
+        triggers: 'Turning over in bed, looking up', seenBefore: 'GP gave tablets for vertigo; a little better', medicines: 'Betahistine', familyHistory: 'No', feel: 'The room spins', spellLength: 'Seconds', bringsOn: ['Turning in bed', 'Moving the head'], withHearing: 'Not sure',
+        nausea: 'Yes', falls: 'No', ear: 'Right', onset: 'Slowly', ringing: 'Sometimes' } });
+    req('req_aarav', 'instagram', 26, { patientName: 'Aarav Nair', age: '3 years', contactName: 'Divya Nair', relation: 'Parent', phone: '+91 99001 44556', language: 'Malayalam, English', deptWanted: '', times: 'Saturdays',
+      answers: { concern: 'He is 3 and says only a few words. He understands a lot but gets frustrated.', areas: ['Speech or language', 'Behaviour'], since: 'Since birth', course: 'Same', seenBefore: 'Paediatrician said wait till 3', familyHistory: 'His father talked late',
+        birthTerm: 'On time', nicu: 'No', newbornScreen: 'Passed', milestones: 'Sat at 6 months, walked at 13 months, first word at 20 months', says: 'About 10 words and pointing', behaviours: 'Tantrums when not understood' } });
+    req('req_ravi', 'linkedin', 50, { status: 'contacted', contactedAt: new Date(Date.now() - 30 * 3600000).toISOString(), patientName: 'Ravi Shankar', age: '72 years', contactName: 'Anil Shankar', relation: 'Other', phone: '+91 98860 77889', language: 'Tamil', deptWanted: 'dep_slt',
+      answers: { concern: 'My father had a stroke two months ago. His speech is slurred and he struggles to find words.', areas: ['Speech or language', 'Feeding or swallowing'], since: 'Months', course: 'Better', seenBefore: 'Neurologist at the government hospital', eating: 'Coughs when drinking water' } });
+    req('req_sudden', 'website', 2, { patientName: 'Kiran Bhat', age: '38 years', contactName: 'Kiran Bhat', relation: 'The patient', phone: '+91 90080 33445', language: 'Kannada, English', deptWanted: 'dep_aud',
+      answers: { concern: 'Suddenly lost hearing in my left ear yesterday morning, with a blocked feeling.', areas: ['Hearing'], since: 'Days', course: 'Same', ear: 'Left', onset: 'Suddenly' }, flags: ['Sudden hearing loss'] });
+    req('req_closed', 'facebook', 200, { status: 'closed', closedAt: new Date(Date.now() - 150 * 3600000).toISOString(), patientName: 'Test enquiry', age: '', contactName: 'Unknown', answers: { concern: 'Asked about fees only.' } });
+    req('req_ishaan', 'instagram', 30, { status: 'registered', patientId: 'p_ishaan', registeredAt: L.todayISO() + 'T08:40:00.000Z', patientName: 'Ishaan Verma', age: '4 years', contactName: 'Pooja Verma', relation: 'Parent', phone: '+91 98111 22334', language: 'Hindi', deptWanted: 'dep_aud',
+      answers: { concern: 'Failed the hearing screen at school. Teacher says he does not listen; he turns the TV up loud.', areas: ['Hearing', 'Speech or language'], since: 'Months', sinceDetail: 'Since the monsoon, about 4 months', course: 'Comes and goes',
+        triggers: 'Worse when he has a cold', seenBefore: 'School nurse screening only', treatment: 'Antibiotics for ear infections twice this year', medicines: 'None', allergies: 'None', familyHistory: 'No', languages: 'Hindi, English',
+        birthTerm: 'On time', nicu: 'No', newbornScreen: 'Not sure', milestones: 'Walked at 12 months, first words at 14 months', schoolNow: 'UKG; teacher says he daydreams',
+        ear: 'Both', onset: 'Slowly', ringing: 'No', discharge: 'Yes', noise: 'No', says: 'Full sentences; some sounds unclear', stammer: 'No' } });
+
+    // Ishaan came through Instagram; he is allotted to the audiologist, who reads his answers before today's first visit.
+    const epI = s.episodes.find(function (e) { return e.patientId === 'p_ishaan' && e.deptId === 'dep_aud'; });
+    if (epI && epI.status === 'waiting') L.allotEpisode(s, epI.id, U('u_aud'), U('u_audhead'));
+    s.appointments.push({ id: 'a_ishaan_aud', patientId: 'p_ishaan', date: t, time: '14:00', duration: 60, room: 'Audiology booth', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: 'u_aud', deptId: 'dep_aud' });
+
+    // Symptom diaries: what the family noticed between visits.
+    const dia = function (id, pid, kind, daysAgo, time, what, severity, lasted, doing, via, by, extra) {
+      s.diary.push({ id: id, patientId: pid, kind: kind, date: L.addDays(t, -daysAgo), time: time, what: what, severity: severity, lasted: lasted, doing: doing, via: via, enteredBy: by, at: L.addDays(t, -daysAgo) + 'T12:00:00.000Z', extra: extra || {}, flags: L.redFlags(what) });
+    };
+    dia('dia_k1', 'p_kavya', 'hearing-aid', 12, '20:00', 'Wore both aids all day at home; took them out for her nap.', null, '', '', 'phone', 'u_aud', { hours: '9', problem: '' });
+    dia('dia_k2', 'p_kavya', 'hearing-aid', 5, '19:30', 'Right aid whistles when she lies down on her side.', 3, '', 'Lying on the sofa', 'message', 'u_aud', { hours: '8', problem: 'Whistling' });
+    dia('dia_k3', 'p_kavya', 'words', 2, '18:00', 'Said “amma” and “paani” clearly, and turned when her brother called her.', null, '', 'Playing', 'visit', 'u_avt', { words: 'amma, paani' });
+    dia('dia_s1', 'p_suresh', 'giddiness', 9, '07:15', 'Felt giddy getting out of bed; the room spun for about a minute.', 6, '1 minute', 'Getting up', 'phone', 'u_neuro', { feel: 'Spinning', withHearing: 'No' });
+    dia('dia_s2', 'p_suresh', 'pain', 6, '16:00', 'Right shoulder aching after exercises.', 4, 'Most of the evening', 'Home exercises', 'phone', 'u_pt', { where: 'Right shoulder' });
+    dia('dia_s3', 'p_suresh', 'giddiness', 1, '06:50', 'Giddy again when I got up, had to sit back down. Better after 2 minutes.', 7, '2 minutes', 'Getting up', 'phone', 'u_neuro', { feel: 'Light-headed', withHearing: 'No' });
+    s.patients.forEach(function (p) {
+      if (p.id === 'p_suresh') p.alerts = 'Right-sided weakness: risk of falls';
+      if (p.id === 'p_kavya') p.alerts = 'Wears hearing aids: check they are in and switched on';
+    });
+
+    // Time in and out for the last four weeks, so Home, the name panel and Attendance have something to show.
+    const staff = ['u_desk', 'u_aud', 'u_audhead', 'u_ther', 'u_sltsup', 'u_avt', 'u_ot', 'u_pt', 'u_bt', 'u_paed', 'u_sped', 'u_spedsup', 'u_diag', 'u_neuro'];
+    let n = 7;
+    const rnd = function () { n = (n * 9301 + 49297) % 233280; return n / 233280; };
+    const hm = function (m) { return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+    for (let back = 27; back >= 0; back--) {
+      const d = L.addDays(t, -back), dow = new Date(d + 'T12:00:00Z').getUTCDay();
+      if (dow === 0) continue;
+      staff.forEach(function (uid) {
+        if (!U(uid) || (rnd() < 0.06 && back > 0)) return;
+        if (back === 0 && ['u_paed', 'u_neuro', 'u_sltsup'].indexOf(uid) >= 0) return;
+        const inM = 8 * 60 + 20 + Math.floor(rnd() * 50), outM = 17 * 60 + Math.floor(rnd() * 60);
+        const rec = { id: 'clk_' + uid + '_' + d, userId: uid, deptId: (U(uid) || {}).deptId || '', date: d, in: hm(inM), out: back === 0 ? '' : hm(outM), breaks: [{ from: '13:00', to: '13:' + (30 + Math.floor(rnd() * 15)) }], edits: [] };
+        if (back === 0) rec.breaks = [];
+        if (back === 1 && uid === 'u_ther') rec.out = '';
+        if (back === 3 && uid === 'u_aud') { rec.edits.push({ at: L.addDays(t, -2) + 'T09:10:00.000Z', by: uid, field: 'out', from: '', to: '18:10', reason: 'Forgot to time out after the late ABR' }); rec.out = '18:10'; }
+        s.timeclock.push(rec);
+      });
+    }
+  }
+
   function seed() {
     const t = L.todayISO();
     const s = blank();
@@ -1499,6 +1608,7 @@
     msg('u_ther', 'u_stu2', 0, 'Invitation to observe – ' + code('p_leo') + ', today 10:30', 'Would you observe my session? I would value feedback on modelling.', '#/session/a_3', 'invite', { apptId: 'a_3', patientId: 'p_leo' });
 
     seedDepartments(s, t, pat, consentAll, msg);
+    seedNewFeatures(s, t);
     // Case code letters: the department each patient first came to.
     Sync.migrateDepartments(s);
     s.patients.forEach(function (p) {

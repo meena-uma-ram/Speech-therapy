@@ -200,10 +200,11 @@ test('each department gets its own evaluation forms', () => {
   assert.deepStrictEqual(names({ discipline: 'medical', specialty: 'neuro' }), ['med-consult', 'med-neuro']);
   assert.deepStrictEqual(names({ discipline: 'slp' }), []);
   // Every field has a key, label and known type; tables have columns.
-  const TYPES = ['text', 'textarea', 'number', 'select', 'date', 'check', 'ears', 'table', 'audiogram'];
+  const TYPES = ['text', 'textarea', 'number', 'select', 'date', 'check', 'checks', 'signature', 'ears', 'table', 'audiogram'];
   Object.keys(L.TEMPLATES).forEach((k) => L.TEMPLATES[k].sections.forEach((sec) => sec.fields.forEach((f) => {
     assert.ok(f.k && f.label && TYPES.includes(f.type), k + '.' + f.k);
     if (f.type === 'table') assert.ok(f.cols.length > 1, k + '.' + f.k);
+    if (f.type === 'checks' || f.type === 'select') assert.ok(f.options.length > 1, k + '.' + f.k);
   })));
 });
 

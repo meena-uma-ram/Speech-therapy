@@ -1,6 +1,8 @@
 # Plan: sign-in screen, home page, time in / time out, the holistic patient page, audiology in depth, online registration and a symptom diary
 
-Status: **plan, not built yet.** Each part says what exists today and what changes.
+Status: **built (version 2026.12.03), except the parts that need hosting.** Built: the sign-in picture, the name panel with sign-in times, Home (greeting, things to do today, short calendar, time card), time in / time out with reasons for corrections and a team view, the patient summary and department pockets, Special education as a department, audiology in depth (first visit, tests, the hearing aid journey from recommendation to handover with signature, follow-ups and repairs), online requests from any source with red-flag warnings, the pre-visit history (typed or recorded, filled in at home by staff or on a clinic tablet) that prefills the first-visit form, and the symptom diary with a chart.
+
+Still to come, because each needs a server or an outside service: a public link families can open themselves (Instagram, WhatsApp, the website, LinkedIn) and a family login for the diary, automatic transcription of voice notes (they are recorded and kept; staff can type what was said), and the audiology bridge that reads audiograms, tympanometry and real-ear results from the equipment.
 
 The aim of TJS is one record per patient that every department adds to, not separate notes kept in separate places. Everything below serves that aim.
 

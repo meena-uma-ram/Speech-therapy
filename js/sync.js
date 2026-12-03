@@ -14,7 +14,7 @@
   const SHARED_SETTINGS = ['nextCaseNo', 'lastRetentionRun'];
   const MAPS = ['settings', 'packed'];
   const SECRET = ['pwHash', 'pwSalt'];
-  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'];
+  const LINKED = ['goals', 'logs', 'assessments', 'referrals', 'documents', 'reminders', 'consents', 'letters', 'episodes', 'devices', 'fittings', 'evaluations', 'diary'];
   // What the front desk may read for a patient: where they are in the clinic and their consent, never clinical records.
   const FRONT_DESK = ['referrals', 'episodes', 'consents'];
   const AUDIT_MAX = 5000;
@@ -63,7 +63,7 @@
    * them (supervisors stay organisation-wide) and open an episode for every patient. Safe to run more than once.
    */
   function migrateDepartments(state) {
-    ['departments', 'episodes', 'devices', 'fittings', 'evaluations', 'services', 'registers'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
+    ['departments', 'episodes', 'devices', 'fittings', 'evaluations', 'services', 'registers', 'timeclock', 'intakes', 'diary'].forEach(function (k) { if (!Array.isArray(state[k])) state[k] = []; });
     if (!state.departments.length) state.departments = clone(L.DEFAULT_DEPARTMENTS);
     const has = {};
     state.departments.forEach(function (d) { has[d.id] = true; });
@@ -142,6 +142,10 @@
       // A person's register: them and their supervisor. A department's monthly register: its supervisor and the director.
       case 'registers': return rec.scope === 'dept' ? (L.isDeptHead(user) && rec.deptId === user.deptId) : rec.userId === user.id || L.registerReviewers(s, rec).indexOf(user.id) >= 0;
       case 'materials': return L.canSeeMaterial(user, rec);
+      // Time in and out: the person, and whoever answers their leave (their department's supervisor; the director for supervisors).
+      case 'timeclock': return rec.userId === user.id || L.handlesLeaveOf(s, user, rec.userId);
+      // Online requests and pre-visit answers: the front desk handles them; once registered, everyone caring for the patient reads them.
+      case 'intakes': return user.role === 'admin' || (!!rec.patientId && !!vis[rec.patientId]);
       default: return LINKED.indexOf(c) >= 0 ? !!vis[rec.patientId] : false;
     }
   }
@@ -222,6 +226,7 @@
     const v = op.v || {};
     if (op.c === 'patients') return user.role !== 'student' && (user.role !== 'therapist' || !v.assignedTo || v.assignedTo === user.id);
     if (op.c === 'episodes') return user.role === 'admin' || (!!user.deptId && v.deptId === user.deptId && user.role !== 'student');
+    if (op.c === 'intakes') return user.role === 'admin';
     return false;
   }
 
@@ -282,6 +287,13 @@
         if (owner && !reviewer && ['draft', 'submitted', 'returned'].indexOf(to) < 0) return 'Only the reviewer approves or returns a register';
       }
       if (op.c === 'deletionReceipts') return 'Only a supervisor can erase records';
+      // Only the person times themselves in and out (and corrects it, with a reason kept in the record). Nobody deletes a day.
+      if (op.c === 'timeclock') {
+        if (op.del) return 'Time records cannot be deleted';
+        if ((old && old.userId !== user.id) || op.v.userId !== user.id) return 'Only the person themselves records their time';
+        return '';
+      }
+      if (op.c === 'intakes' && op.del) return 'Online requests are closed, not deleted';
       // Erasing a patient is the director's alone, so every erasure leaves a deletion receipt.
       if (op.c === 'patients' && op.del) return 'Only the director can erase a patient record';
       if (user.role === 'admin' && op.del && ['patients', 'consents', 'episodes', 'referrals'].indexOf(op.c) >= 0) return 'The front desk cannot delete records';
@@ -303,7 +315,7 @@
       }
       if (op.c === 'events' && ((old && old.createdBy !== user.id) || (!op.del && op.v.createdBy !== user.id))) return 'Only the organiser can change this event';
       if (op.c === 'attachments' && !old && !op.del && op.v.addedBy !== user.id) return 'Files must be added by you';
-      if (['patients', 'appointments', 'messages', 'leave', 'events', 'materials', 'attachments', 'registers'].concat(LINKED).indexOf(op.c) < 0) return 'Unknown record type';
+      if (['patients', 'appointments', 'messages', 'leave', 'events', 'materials', 'attachments', 'registers', 'intakes'].concat(LINKED).indexOf(op.c) < 0) return 'Unknown record type';
       return '';
     }
     if (op.c === 'settings') {
