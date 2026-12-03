@@ -551,8 +551,49 @@ function createServer(opts) {
       });
       return;
     }
+    if (pathname === '/pay' || pathname.indexOf('/pay/') === 0) {
+      payProxy(req, res, pathname).catch((e) => {
+        if (!res.headersSent) json(res, e.status || 502, { error: e.status ? e.message : 'TJS Pay could not be reached.' });
+        if (!e.status) console.error(e);
+      });
+      return;
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, headers('text/plain')); res.end(); return; }
     serveStatic(req, res, pathname);
+  }
+
+  /*
+   * TJS Pay inside TJS: /pay/ on this server is TJS Pay. The server signs each request with the shared key and says
+   * what the signed-in person may do there (L.payRole); nothing the browser sends about the role is trusted.
+   */
+  async function payProxy(req, res, pathname) {
+    const c = payCfg();
+    if (!c.url) { res.writeHead(404, headers('text/plain; charset=utf-8')); res.end('TJS Pay is not connected: start the server with TJS_PAY_URL and TJS_PAY_KEY.'); return; }
+    if (pathname === '/pay') { res.writeHead(301, { Location: '/pay/' }); res.end(); return; }
+    const sess = sessionFor(req);
+    if (!sess) { res.writeHead(302, { Location: '/' }); res.end(); return; }
+    const sub = pathname.slice(4), q = new URL(req.url, 'http://x').search;
+    const isApi = sub.indexOf('/api/') === 0;
+    if (isApi && sub.indexOf('/api/pay/') !== 0) return json(res, 404, { error: 'Not found' });
+    const role = L.payRole(sess.user, db.state.settings);
+    if (isApi && !role) return json(res, 403, { error: 'Billing is not part of your work in TJS.' });
+    let body;
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      if (!isApi || !/^application\/json/.test(req.headers['content-type'] || '')) return json(res, 415, { error: 'JSON only' });
+      const origin = req.headers.origin;
+      if (origin && origin.replace(/^https?:\/\//, '') !== req.headers.host) return json(res, 403, { error: 'Cross-site request refused' });
+      body = JSON.stringify(await readBody(req));
+    }
+    const h = { 'Content-Type': 'application/json' };
+    if (isApi) Object.assign(h, { 'X-TJS-As': role }, c.key ? { 'X-TJS-Key': c.key } : {});
+    const r = await (opts.payFetch || fetch)(c.url + sub + q, { method: req.method, headers: h, body });
+    const buf = Buffer.from(await r.arrayBuffer());
+    const out = {};
+    ['content-type', 'content-security-policy', 'cache-control'].forEach((k) => { const v = r.headers.get(k); if (v) out[k] = k === 'content-security-policy' ? v.replace("frame-ancestors 'none'", "frame-ancestors 'self'") : v; });
+    out['X-Content-Type-Options'] = 'nosniff'; out['Referrer-Policy'] = 'no-referrer';
+    if (isApi) log(req, sess.user, 'TJS Pay', req.method + ' ' + sub.slice('/api/pay/'.length));
+    res.writeHead(r.status, out);
+    res.end(req.method === 'HEAD' ? undefined : buf);
   }
 
   const server = secure

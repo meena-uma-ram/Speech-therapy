@@ -59,3 +59,34 @@ test('worker: a message for the person is a 400, not a server error', async () =
   const r = await call(env, '/api/pay/requests', { dept_id: 'dep_ot' });
   assert.equal(r.status, 400); assert.match((await r.json()).error, /how much/);
 });
+
+test('worker: inside TJS each person does only their own part', async () => {
+  const env = { DB: fakeD1(), CLINIC_MODE: 'clinic', PAYPAL_MODE: 'mock', CURRENCY: 'INR', ADMIN_PASSCODE: 'pc', TJS_KEY: 'k-123' };
+  const as = (who) => ({ 'x-tjs-key': 'k-123', 'x-tjs-as': who });
+  // TJS sends a session first so there is a patient.
+  await call(env, '/api/tjs/sync', sync, { 'x-tjs-key': 'k-123' });
+  assert.equal((await call(env, '/api/pay/state', undefined, { 'x-tjs-key': 'k-123' })).status, 403, 'TJS must say who it is');
+  assert.equal((await call(env, '/api/pay/state', undefined, { 'x-tjs-key': 'wrong', 'x-tjs-as': 'billing' })).status, 401, 'a wrong key falls back to the passcode');
+  const st = await (await call(env, '/api/pay/state', undefined, as('billing'))).json();
+  const pid = st.patients[0].id;
+  // Billing office: invoices yes, budgets no.
+  assert.equal((await call(env, '/api/pay/invoices/draft', { patient_id: pid }, as('billing'))).status, 200);
+  assert.equal((await call(env, '/api/pay/departments/settings', { departments: [] }, as('billing'))).status, 400);
+  // A director who oversees: sees, changes nothing.
+  assert.equal((await call(env, '/api/pay/state', undefined, as('oversee'))).status, 200);
+  assert.equal((await call(env, '/api/pay/departments', {}, as('oversee'))).status, 200);
+  const o = await call(env, '/api/pay/reminders', {}, as('oversee'));
+  assert.equal(o.status, 400); assert.match((await o.json()).error, /oversee/);
+  // Finance (with billing view): budgets yes, billing no.
+  assert.equal((await call(env, '/api/pay/departments/settings', { departments: [{ id: 'dep_slt', budget: '50000', name: 'Renamed' }] }, as('finance+view'))).status, 200);
+  assert.equal((await call(env, '/api/pay/reminders', {}, as('finance+view'))).status, 400);
+  // A department: its own budget and requests, no patients' bills.
+  const dst = await (await call(env, '/api/pay/state', undefined, as('dep_slt'))).json();
+  assert.equal(dst.patients.length, 0); assert.equal(dst.invoices.length, 0);
+  assert.equal((await call(env, '/api/pay/requests', { dept_id: 'dep_slt', amount: '500', purpose: 'Test forms', pay_to: 'supplier', payee_name: 'Forms Ltd', payee_email: 'sales@forms.example' }, as('dep_slt'))).status, 200);
+  assert.equal((await call(env, '/api/pay/requests', { dept_id: 'dep_aud', amount: '500', purpose: 'Not ours' }, as('dep_slt'))).status, 400);
+  // Departments are managed in TJS: a budget can be set here, the name cannot.
+  const deps = await (await call(env, '/api/pay/departments', {}, as('finance'))).json();
+  const slt = deps.departments.find((d) => d.id === 'dep_slt');
+  assert.equal(slt.budget, 5000000); assert.notEqual(slt.name, 'Renamed');
+});

@@ -10,7 +10,14 @@
   try { role = localStorage.getItem('tjs-pay-role') || 'billing'; } catch { /* private window */ }
   if (role === 'admin') role = 'billing';
   const TABS = { billing: ['week', 'appts', 'patients', 'ins', 'settings'], finance: ['depts', 'money'], dept: ['dept'] };
-  const team = () => (role === 'billing' || role === 'finance' ? role : 'dept');
+  // Opened inside TJS: TJS says who is using it (?as=…) and the demo switch is hidden. See canDo in src/practice.js.
+  const Q = new URLSearchParams(location.search);
+  const AS = /^(billing|finance|billing\+finance|finance\+view|oversee|dep_[a-z0-9_]+)$/.test(Q.get('as') || '') ? Q.get('as') : '';
+  const BOTH = ['billing+finance', 'finance+view', 'oversee'].includes(AS);
+  if (AS) role = BOTH ? 'billing' : AS;
+  const FIN_TABS = TABS.finance;
+  const team = () => (BOTH ? (FIN_TABS.includes(V.tab) ? 'finance' : 'billing') : role === 'billing' || role === 'finance' ? role : 'dept');
+  const tabsNow = () => (BOTH ? TABS.billing.concat(TABS.finance) : TABS[team()]);
   const prevMonth = () => { const d = new Date(); d.setUTCDate(1); d.setUTCDate(0); return d.toISOString().slice(0, 7); };
   const V = { dmonth: null, tab: 'week', filter: 'all', patient: null, month: null, ask: '', plan: null, busy: false, results: null };
   const $ = (id) => document.getElementById(id);
@@ -53,7 +60,8 @@
     const headers = { 'content-type': 'application/json' };
     const pass = sessionStorage.getItem('tjs-pay-passcode');
     if (pass) headers['x-passcode'] = pass;
-    const res = await fetch('/api/pay/' + path, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    if (AS) headers['x-tjs-as'] = AS;
+    const res = await fetch('api/pay/' + path, { method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
     if (res.status === 401) { const p = window.prompt('TJS Pay passcode'); if (p) { sessionStorage.setItem('tjs-pay-passcode', p); return api(path, body); } }
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'That didn’t work. Try again.');
@@ -124,10 +132,12 @@
   function render() {
     if (!S) return;
     if (team() === 'dept' && !dep(role)) role = 'billing';
-    const tabs = TABS[team()];
+    const tabs = tabsNow();
     if (!tabs.includes(V.tab)) V.tab = tabs[0];
     $('role').innerHTML = `<option value="billing">Billing office</option><option value="finance">Finance department</option><optgroup label="Department staff">${S.departments.map((d) => `<option value="${esc(d.id)}">${esc(d.code)} ${esc(d.name)}</option>`).join('')}</optgroup>`;
     $('role').value = role;
+    $('role').closest('label').hidden = !!AS;
+    document.body.classList.toggle('in-tjs', !!AS);
     const needs = needsYou().length, asks = (S.requests || []).filter((r) => r.status === 'pending').length;
     document.querySelectorAll('.tab').forEach((t) => {
       t.hidden = !tabs.includes(t.dataset.tab);
@@ -135,9 +145,11 @@
       if (t.dataset.tab === 'week') t.innerHTML = 'Overview' + (needs ? `<span class="count">${needs}</span>` : '');
       if (t.dataset.tab === 'depts') t.innerHTML = 'Budgets and requests' + (asks ? `<span class="count">${asks}</span>` : '');
     });
-    $('demo-note').innerHTML = S.clinic
+    $('demo-note').innerHTML = AS === 'oversee' ? 'You are overseeing billing and finance: you see everything; the front desk does the work.'
+      : AS === 'finance+view' ? 'You do finance (budgets and department requests) and see billing; the front desk does the billing.'
+      : AS ? '' : S.clinic
       ? (S.mode === 'live' ? '' : 'PayPal sandbox: test money only. Switch PAYPAL_MODE to live when you are ready.')
-      : `${'Public demo: Bright Steps Clinic, the same made-up clinic as the TJS demo, in rupees. PayPal is simulated (it takes no rupee payments inside India).'} <a href="/own">Use TJS Pay in your clinic</a> with your own PayPal account.`;
+      : `${'Public demo: Bright Steps Clinic, the same made-up clinic as the TJS demo, in rupees. PayPal is simulated (it takes no rupee payments inside India).'} <a href="own">Use TJS Pay in your clinic</a> with your own PayPal account.`;
     const view = $('view');
     if (V.tab === 'week') view.innerHTML = weekView();
     if (V.tab === 'patients') view.innerHTML = V.patient ? patientView(pat(V.patient)) : patientsView();
@@ -321,13 +333,13 @@
         <p class="note">For money spent another way, e.g. on the clinic card. It counts against your budget.</p>
         ${spend.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>What</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>${spend.slice(0, 10).map((x) => `<tr><td>${esc(day(x.date))}</td><td>${esc(x.what)}</td><td>${esc(x.category)}</td><td class="num">${m(x.pence)}</td></tr>`).join('')}</tbody></table></div>` : ''}</section>
     </div><aside>
-      <section class="panel"><div class="panel-h"><h2>Log a session</h2></div><div class="form">
+      ${S.tjs || AS ? `<section class="panel"><div class="panel-h"><h2>Sessions</h2></div><div class="panel-b"><p class="muted">Sessions come from TJS: the front desk marks a visit <b>Due</b> and it is invoiced here with your code, ${esc(d.code)}. Income this year: ${esc(gbp(r.income))}.</p></div></section>` : `<section class="panel"><div class="panel-h"><h2>Log a session</h2></div><div class="form">
         <label>Patient<select id="ds-pat">${S.patients.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>
         <label>Service<select id="ds-svc">${svcs.map((v) => `<option value="${esc(v.id)}">${esc(v.name)} (${esc(gbp(v.price_pence))})</option>`).join('')}</select></label>
         <label>Date<input type="date" id="ds-date" value="${esc(S.today)}" max="${esc(S.today)}"></label>
         <label>Where<select id="ds-where"><option>in person</option><option>online</option><option>at school</option><option>at home</option></select></label>
         <div class="actions"><button class="btn" data-act="dept-log">Log</button></div></div>
-        <p class="note">The billing office invoices patients through PayPal with your code, ${esc(d.code)}. Income this year: ${esc(gbp(r.income))}.</p></section>
+        <p class="note">The billing office invoices patients through PayPal with your code, ${esc(d.code)}. Income this year: ${esc(gbp(r.income))}.</p></section>`}
     </aside></div>`;
   }
 
@@ -747,13 +759,19 @@
     if (ev.target.id === 'rq-to') { $('rq-sup').hidden = ev.target.value !== 'supplier'; return; }
     if (ev.target.id !== 'role') return;
     role = ev.target.value; try { localStorage.setItem('tjs-pay-role', role); } catch { /* ignore */ }
-    V.tab = TABS[team()][0]; V.patient = null; V.plan = null; V.results = null; V.ask = ''; DEP = null; render(); window.scrollTo(0, 0);
+    V.tab = tabsNow()[0]; V.patient = null; V.plan = null; V.results = null; V.ask = ''; DEP = null; render(); window.scrollTo(0, 0);
   });
   document.addEventListener('submit', (ev) => { if (ev.target.id === 'asst-f') { ev.preventDefault(); ask($('asst-q').value); } });
   document.addEventListener('input', (ev) => { if (ev.target.id === 'asst-q') V.ask = ev.target.value; });
 
   (async function start() {
-    try { S = await window.TJSPayAPI('state'); V.month = S.today.slice(0, 7); render(); }
+    try {
+      S = await window.TJSPayAPI('state'); V.month = S.today.slice(0, 7);
+      // From a TJS patient page: open that patient.
+      const tp = Q.get('patient'), p = tp && S.patients.find((x) => x.tjs_id === tp);
+      if (p && tabsNow().includes('patients')) { V.tab = 'patients'; V.patient = p.id; }
+      render();
+    }
     catch (e) { $('view').innerHTML = `<p>TJS Pay couldn’t load: ${esc(e.message)}</p>`; }
   })();
 })();

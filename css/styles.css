@@ -891,3 +891,12 @@ label.inline select { width: auto; }
 .care-goals li { margin: 3px 0; }
 .chip.dept-own { background: transparent; border: 1px solid currentColor; }
 .ro-tag { white-space: nowrap; }
+
+/* A new release is published: shown at the bottom of every screen until the person reloads. */
+.update-bar { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 1000; display: flex; gap: 12px; align-items: center;
+  max-width: calc(100% - 24px); padding: 10px 14px; border-radius: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0, 0, 0, .18); font-size: .9rem; }
+@media (max-width: 760px) { .update-bar { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }
+
+/* TJS Pay inside TJS. */
+.pay-frame { display: block; width: 100%; height: calc(100vh - 190px); min-height: 520px; border: 1px solid var(--border); border-radius: 10px; background: #f4f4f4; }
+@media (max-width: 760px) { .pay-frame { height: calc(100vh - 230px); } }

@@ -19,3 +19,4 @@ package-lock.json
 .wrangler
 pay
 bridge
+worker

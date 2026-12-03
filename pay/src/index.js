@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-TJS-Proprietary
 // Copyright (C) 2026 Meenakshi Ramesh. All rights reserved. Proprietary: see LICENSE.
 // TJS Pay Worker: session-to-paid billing for independent therapy practices, with PayPal and AI.
-import { makePractice } from './practice.js';
+import { makePractice, canDo, forRole } from './practice.js';
 import { paypal } from './paypal.js';
 import { claude } from './ai.js';
 import qrcode from 'qrcode-generator';
@@ -180,12 +180,23 @@ async function handleApi(req, env, url) {
 
   // Everything else is the therapist's screen.
   if (!path.startsWith('/api/pay/')) return fail('Not found', 404);
-  if (isClinic(env) && !env.ADMIN_PASSCODE) return fail('Set an ADMIN_PASSCODE secret before using TJS Pay with real patients (see “Use it in your clinic”).', 403);
-  if (env.ADMIN_PASSCODE && req.headers.get('x-passcode') !== env.ADMIN_PASSCODE) return fail('Passcode needed', 401);
+  // From inside TJS: the clinic server vouches for the person with the shared TJS key and says what they may do ("as").
+  // The public demo trusts what the TJS demo says. On its own, TJS Pay uses its passcode.
+  const viaTjs = !!(env.TJS_KEY && same(req.headers.get('x-tjs-key') || '', env.TJS_KEY));
+  const as = viaTjs || !isClinic(env) ? String(req.headers.get('x-tjs-as') || '').slice(0, 40) : '';
+  if (viaTjs && !as) return fail('TJS did not say who this is.', 403);
+  if (!viaTjs) {
+    if (isClinic(env) && !env.ADMIN_PASSCODE) return fail('Set an ADMIN_PASSCODE secret before using TJS Pay with real patients (see “Use it in your clinic”).', 403);
+    if (env.ADMIN_PASSCODE && req.headers.get('x-passcode') !== env.ADMIN_PASSCODE) return fail('Passcode needed', 401);
+  }
   const route = path.slice('/api/pay/'.length);
   if (method === 'GET' && route !== 'state') return fail('Not found', 404);
   const b = method === 'POST' ? await body(req) : {};
-  const out = await withPractice(env, (P, D) => P.handle(D, route, b, modeOf(env)), url.origin);
+  const out = forRole(as, await withPractice(env, (P, D) => {
+    const why = canDo(as, route, b, D);
+    if (why) throw new Error(why);
+    return P.handle(D, route, b, modeOf(env));
+  }, url.origin));
   if (out && out.checkin_url) { const q = qrcode(0, 'M'); q.addData(out.checkin_url); q.make(); out.qr_svg = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
   return json(out);
 }
