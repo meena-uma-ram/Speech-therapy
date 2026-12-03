@@ -666,6 +666,14 @@ code.hash { word-break: break-all; font-size: .75rem; }
 .ag-l { stroke: var(--ag-left); color: var(--ag-left); }
 .ag-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .85rem; margin-top: 6px; }
 .ag-key { font-style: normal; font-weight: 700; margin-right: 3px; }
+.ag-keys { display: flex; flex-wrap: wrap; gap: 4px 14px; width: 100%; }
+.ag-keys > span { display: inline-flex; align-items: center; gap: 2px; }
+.audiogram svg.ag-key-svg { width: 22px; height: auto; flex: none; overflow: visible; vertical-align: middle; background: none; border: 0; border-radius: 0; }
+.ag-tools { align-items: center; gap: 6px; margin: 4px 0 8px; }
+.ag-tools [aria-pressed="true"] { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+.ag-table input.ag-masked { font-weight: 700; }
+.ag-table input.ag-nr { font-style: italic; }
+.ag-table input.ag-current { outline: 2px solid var(--primary); outline-offset: 1px; }
 .ag-table th, .ag-table td { padding: 4px; text-align: center; }
 @media (max-width: 640px) { .ears-field { grid-template-columns: 1fr 1fr; } .ears-label { grid-column: 1 / -1; } }
 @media print { .tpl-section { break-inside: avoid; } }

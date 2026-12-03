@@ -528,3 +528,9 @@ test('on the clinic server the front desk, clinicians and department heads can r
   assert.deepStrictEqual(reg('u_ther', 'n4', { status: 'active', assignedTo: 'u_ther' }, 'dep_slt').rejected, []);
   assert.strictEqual(reg('u_ther', 'n5', { status: 'active', assignedTo: 'u_aud' }, 'dep_slt').rejected[0].i, 0, 'a therapist registers for themselves');
 });
+
+test('audiogram: masked and no-response points keep their level and do not count as thresholds', () => {
+  const ag = { R: { air: { 500: 40, 1000: 50, 2000: 60 }, bone: { 500: 20 }, nr: { 4000: 110 }, nrB: { 1000: true }, mask: { air: { 1000: true }, bone: { 500: true } } }, L: { air: {}, bone: {} } };
+  assert.strictEqual(L.audiogramSummary(ag).R.pta, 67.5);
+  assert.deepStrictEqual(L.airBoneGaps(ag).R, [20, null, null, null]);
+});
