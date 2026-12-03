@@ -131,10 +131,10 @@ test('TJS Pay inside TJS: /pay/ on the clinic server, with each person’s part 
     assert.strictEqual(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'self'/, 'TJS may show it inside its own page');
     assert.strictEqual((await desk('GET', 'pay/api/pay/state')).status, 200);
-    assert.strictEqual(seen.pop()['X-TJS-As'], 'billing+finance', 'front desk does billing and, by default, finance');
+    assert.strictEqual(seen.pop()['X-TJS-As'], 'billing', 'the front desk does billing');
     // A browser cannot claim another role: the server sets it.
     await fetch(base + 'pay/api/pay/state', { headers: { cookie: (await (await fetch(base + 'api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ login: 'priya@clinic.example', password: 'demo1234' }) })).headers.get('set-cookie')).split(';')[0], 'x-tjs-as': 'billing+finance' } });
-    assert.strictEqual(seen.pop()['X-TJS-As'], 'oversee', 'the director oversees');
+    assert.strictEqual(seen.pop()['X-TJS-As'], 'finance+view', 'the director does finance and sees billing');
     const head = await as('anjali@clinic.example');
     await head('GET', 'pay/api/pay/state');
     assert.strictEqual(seen.pop()['X-TJS-As'], 'dep_aud', 'a department head sees their own department');

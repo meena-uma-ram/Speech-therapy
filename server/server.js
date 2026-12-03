@@ -575,7 +575,7 @@ function createServer(opts) {
     const sub = pathname.slice(4), q = new URL(req.url, 'http://x').search;
     const isApi = sub.indexOf('/api/') === 0;
     if (isApi && sub.indexOf('/api/pay/') !== 0) return json(res, 404, { error: 'Not found' });
-    const role = L.payRole(sess.user, db.state.settings);
+    const role = L.payRole(sess.user);
     if (isApi && !role) return json(res, 403, { error: 'Billing is not part of your work in TJS.' });
     let body;
     if (req.method !== 'GET' && req.method !== 'HEAD') {

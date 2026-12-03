@@ -132,3 +132,12 @@ test('audiology counts visits, the therapies count sessions', () => {
   assert.strictEqual(L.visitWord('slp', 2), 'sessions');
   assert.strictEqual(L.visitWord(undefined, 1), 'session');
 });
+
+test('TJS Pay: the front desk bills, the director does finance, each department head their own budget', () => {
+  assert.strictEqual(L.payRole({ role: 'admin' }), 'billing');
+  assert.strictEqual(L.payRole({ role: 'supervisor', deptId: '' }), 'finance+view'); // sees billing, never asks for or follows up payments
+  assert.strictEqual(L.payRole({ role: 'supervisor', deptId: 'dep_aud' }), 'dep_aud');
+  assert.strictEqual(L.payRole({ role: 'therapist', deptId: 'dep_aud' }), '');
+  // The old setting no longer moves billing or finance to anyone else.
+  assert.strictEqual(L.payRole({ role: 'admin' }, { financeBy: 'desk' }), 'billing');
+});

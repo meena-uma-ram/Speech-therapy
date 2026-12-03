@@ -1544,11 +1544,15 @@
    * What the signed-in person does in TJS Pay (see canDo in pay/src/practice.js). The clinic chooses who does finance
    * (budgets and departments' money requests): the front desk (the default; the director oversees) or the director.
    */
-  function payRole(user, settings) {
+  /*
+   * Each person's part of TJS Pay, fixed: the front desk does billing (appointments, invoices, payments, reminders);
+   * the director does finance (budgets, departments' money requests) and sees billing without asking for or following
+   * up payments; each department head sees their own department's budget and asks for money there.
+   */
+  function payRole(user) {
     if (!user) return '';
-    const financeBy = (settings && settings.financeBy) === 'director' ? 'director' : 'desk';
-    if (user.role === 'admin') return financeBy === 'desk' ? 'billing+finance' : 'billing';
-    if (isOrgLead(user)) return financeBy === 'director' ? 'finance+view' : 'oversee';
+    if (user.role === 'admin') return 'billing';
+    if (isOrgLead(user)) return 'finance+view';
     if (isDeptHead(user)) return user.deptId;
     return '';
   }

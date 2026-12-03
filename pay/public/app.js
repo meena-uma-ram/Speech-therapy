@@ -17,9 +17,14 @@
   if (AS) role = BOTH ? 'billing' : AS;
   const FIN_TABS = TABS.finance;
   const team = () => (BOTH ? (FIN_TABS.includes(V.tab) ? 'finance' : 'billing') : role === 'billing' || role === 'finance' ? role : 'dept');
-  const tabsNow = () => (BOTH ? TABS.billing.concat(TABS.finance) : TABS[team()]);
+  // A director doing finance sees billing but does not ask for or follow up payments: finance first, billing to look at.
+  const VIEW_BILLING = AS === 'finance+view' || AS === 'oversee';
+  const tabsNow = () => (AS === 'finance+view' ? TABS.finance.concat(['week', 'patients', 'appts', 'ins']) : BOTH ? TABS.billing.concat(TABS.finance) : TABS[team()]);
+  // Buttons that only move around or download; everything else is billing work and is left out for those who only see it.
+  const LOOK_ACTS = ['all-patients', 'filter', 'open-patient', 'tab', 'month', 'csv', 'refresh'];
   const prevMonth = () => { const d = new Date(); d.setUTCDate(1); d.setUTCDate(0); return d.toISOString().slice(0, 7); };
   const V = { dmonth: null, tab: 'week', filter: 'all', patient: null, month: null, ask: '', plan: null, busy: false, results: null };
+  if (AS === 'finance+view' && !Q.get('patient')) V.tab = 'depts';
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   // Amounts are in minor units, shown in the clinic's currency.
@@ -142,11 +147,12 @@
     document.querySelectorAll('.tab').forEach((t) => {
       t.hidden = !tabs.includes(t.dataset.tab);
       t.setAttribute('aria-selected', String(t.dataset.tab === V.tab));
-      if (t.dataset.tab === 'week') t.innerHTML = 'Overview' + (needs ? `<span class="count">${needs}</span>` : '');
+      if (t.dataset.tab === 'week') t.innerHTML = 'Overview' + (needs && !VIEW_BILLING ? `<span class="count">${needs}</span>` : '');
+      t.style.order = AS === 'finance+view' && FIN_TABS.includes(t.dataset.tab) ? -1 : '';
       if (t.dataset.tab === 'depts') t.innerHTML = 'Budgets and requests' + (asks ? `<span class="count">${asks}</span>` : '');
     });
     $('demo-note').innerHTML = AS === 'oversee' ? 'You are overseeing billing and finance: you see everything; the front desk does the work.'
-      : AS === 'finance+view' ? 'You do finance (budgets and department requests) and see billing; the front desk does the billing.'
+      : AS === 'finance+view' ? 'You do finance: department budgets and departments\u2019 money requests. You can see billing; the front desk asks families for payment and follows it up.'
       : AS ? '' : S.clinic
       ? (S.mode === 'live' ? '' : 'PayPal sandbox: test money only. Switch PAYPAL_MODE to live when you are ready.')
       : `${'Public demo: Bright Steps Clinic, the same made-up clinic as the TJS demo, in rupees. PayPal is simulated (it takes no rupee payments inside India).'} <a href="own">Use TJS Pay in your clinic</a> with your own PayPal account.`;
@@ -160,6 +166,13 @@
     if (V.tab === 'depts' || V.tab === 'dept') {
       if (DEP && DEP.fy) view.innerHTML = V.tab === 'dept' ? myDeptView(dep(role)) : deptsView();
       else { view.innerHTML = '<p class="muted">Adding up department budgets…</p>'; loadDep(); }
+    }
+    if (VIEW_BILLING && team() === 'billing') {
+      // Panels that exist only to do billing work (record a payment, send reminders now) go entirely.
+      view.querySelectorAll('[data-act="parse"], [data-act="reminders"], textarea').forEach((x) => { const box = x.closest('.panel, section'); (box || x).remove(); });
+      view.querySelectorAll('[data-act]').forEach((b) => { if (!LOOK_ACTS.includes(b.dataset.act)) b.remove(); });
+      view.querySelectorAll('.asst, form').forEach((x) => x.remove());
+      view.insertAdjacentHTML('afterbegin', '<p class="note view-only">You can see billing here. Asking families for payment and following it up is the front desk\u2019s work.</p>');
     }
   }
 

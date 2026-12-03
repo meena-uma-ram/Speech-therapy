@@ -2641,11 +2641,15 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
    * What the signed-in person does in TJS Pay (see canDo in pay/src/practice.js). The clinic chooses who does finance
    * (budgets and departments' money requests): the front desk (the default; the director oversees) or the director.
    */
-  function payRole(user, settings) {
+  /*
+   * Each person's part of TJS Pay, fixed: the front desk does billing (appointments, invoices, payments, reminders);
+   * the director does finance (budgets, departments' money requests) and sees billing without asking for or following
+   * up payments; each department head sees their own department's budget and asks for money there.
+   */
+  function payRole(user) {
     if (!user) return '';
-    const financeBy = (settings && settings.financeBy) === 'director' ? 'director' : 'desk';
-    if (user.role === 'admin') return financeBy === 'desk' ? 'billing+finance' : 'billing';
-    if (isOrgLead(user)) return financeBy === 'director' ? 'finance+view' : 'oversee';
+    if (user.role === 'admin') return 'billing';
+    if (isOrgLead(user)) return 'finance+view';
     if (isDeptHead(user)) return user.deptId;
     return '';
   }
@@ -6807,7 +6811,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
     if (key === 'overview' || key === 'figures' || key === 'requests') return L.isOrgLead(u) || (key === 'requests' && u.role === 'admin');
     if (key === 'people') return L.isOrgLead(u) || L.isDeptHead(u);
-    if (key === 'billing') return payConnected() && !!L.payRole(u, S.state.settings);
+    if (key === 'billing') return payConnected() && !!L.payRole(u);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
     if (['diagnostics', 'cases'].indexOf(key) >= 0 && u.role !== 'student' && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
     return true;
@@ -9662,7 +9666,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
   }
   function navForRole(u) {
     if (u.role === 'admin') return [['intake', 'Today'], ['requests', 'Online requests'], ['appointments', 'Appointments'], ['billing', 'Billing'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
-    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['billing', 'Billing & finance'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Front desk'], ['requests', 'Online requests'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
+    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['billing', 'Finance'], ['dept', 'Departments'], ['people', 'People'], ['patients', 'Patients'], ['intake', 'Front desk'], ['requests', 'Online requests'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
     if (u.role === 'supervisor') return [['dept', 'My department'], ['registers', 'Registers'], ['billing', 'Budget'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Family reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['registers', 'Registers'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
     return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['registers', 'Registers'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Family reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
@@ -10817,7 +10821,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
    * signed-in person's part of it. Returns the address, '' when it can only open in its own tab, null when not for them.
    */
   function payFrameSrc(extra) {
-    const role = L.payRole(me(), S.state.settings);
+    const role = L.payRole(me());
     if (!role || !payConnected()) return null;
     const q = '?as=' + encodeURIComponent(role) + (extra || '');
     if (S.isServer()) return 'pay/' + q;
@@ -10829,17 +10833,17 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     const src = payFrameSrc(extra);
     if (src === null) return '<p class="muted">Billing is not part of your work in TJS.</p>';
     if (!src) {
-      const c = payConfig(), href = String(c.url || '').replace(/\/+$/, '') + '/?as=' + encodeURIComponent(L.payRole(me(), S.state.settings)) + (extra || '');
+      const c = payConfig(), href = String(c.url || '').replace(/\/+$/, '') + '/?as=' + encodeURIComponent(L.payRole(me())) + (extra || '');
       return '<section class="card"><p>TJS Pay opens in its own tab from here.</p><a class="btn btn-primary" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">Open TJS Pay ↗</a></section>';
     }
     return '<iframe class="pay-frame" title="' + esc(label || 'TJS Pay') + '" src="' + esc(src) + '"></iframe>';
   }
   function viewBilling(params) {
-    const u = me(), role = L.payRole(u, S.state.settings);
-    const what = { 'billing+finance': 'Invoices, payments, insurance and check-in links, plus department budgets and money requests.', billing: 'Invoices, payments, insurance and check-in links. Finance (budgets and department requests) is done by the director.',
-      'finance+view': 'Department budgets and money requests are yours; billing is done by the front desk and you see it.', oversee: 'You oversee billing and finance: you see everything; the front desk does the work.' }[role] ||
+    const u = me(), role = L.payRole(u);
+    const what = { billing: 'Appointments, invoices, payments, insurance and check-in links, and following up what families owe. Finance (budgets and departments\u2019 money requests) is the director\u2019s.',
+      'finance+view': 'Department budgets and departments\u2019 money requests are yours. You can see billing; the front desk asks for and follows up payments.' }[role] ||
       'Your department’s budget for the year, what it has spent, and money you ask for.';
-    return '<header class="page-head"><div><p class="eyebrow">TJS Pay</p><h1>' + esc(role === 'billing' ? 'Billing' : /^dep_/.test(role) ? 'Budget · ' + deptName(role) : 'Billing & finance') + '</h1><p class="muted">' + esc(what) + '</p></div></header>' +
+    return '<header class="page-head"><div><p class="eyebrow">TJS Pay</p><h1>' + esc(role === 'billing' ? 'Billing' : /^dep_/.test(role) ? 'Budget · ' + deptName(role) : 'Finance') + '</h1><p class="muted">' + esc(what) + '</p></div></header>' +
       payFrame('', 'TJS Pay');
   }
 
@@ -10857,10 +10861,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
         (S.isDemo() ? '<p class="small muted">The demo is connected to the TJS Pay demo: the same clinic, departments and patients, in rupees, with PayPal simulated.</p>' : '<p class="small muted">The key is kept on this device only. Anyone who has it can send sessions to TJS Pay and read their billing status.</p>') +
         '<div class="actions"><button class="btn btn-primary" type="submit">Save</button>' + (c.url ? '<button class="btn" type="button" data-action="pay-disconnect">Disconnect</button>' : '') + '</div></form>';
     }
-    const fb = S.state.settings.financeBy === 'director' ? 'director' : 'desk';
-    h += '<form id="finance-form" class="small"><label>Who does finance in TJS Pay (department budgets and departments\u2019 money requests)<select name="financeBy">' +
-      opt('desk', 'The front desk, with billing (the director oversees)', fb === 'desk') + opt('director', 'The director (the front desk does billing)', fb === 'director') + '</select></label>' +
-      '<p class="muted">Department heads see their own budget and ask for money there. The director never does the front desk\u2019s billing.</p><div class="actions"><button class="btn" type="submit">Save</button></div></form>';
+    h += '<p class="small"><strong>Who does what in TJS Pay:</strong> the front desk does billing (appointments, invoices, payments and following them up); the director does finance (department budgets and departments\u2019 money requests) and sees billing without changing it; each department head sees their department\u2019s budget and asks for money there.</p>';
     if (payConnected()) h += '<div class="actions wrap"><button class="btn" data-action="pay-sync">Send due sessions and check now</button> ' + payLastLine() + (c.url && !srv ? ' <a class="small" href="' + esc(String(c.url).replace(/\/+$/, '')) + '" target="_blank" rel="noopener noreferrer">Open TJS Pay ↗</a>' : '') + '</div>';
     return h + '</section>';
   }
@@ -10888,11 +10889,6 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     }
   });
   Object.assign(SUBMITS, {
-    'finance-form': function (form) {
-      const v = form.querySelector('[name=financeBy]').value === 'director' ? 'director' : 'desk';
-      if ((S.state.settings.financeBy || 'desk') !== v) { S.state.settings.financeBy = v; S.save(); S.audit('Changed who does finance', null, v === 'director' ? 'Director' : 'Front desk'); }
-      toast('Saved'); render();
-    },
     'tjs-pay-form': function (form) {
       const url = form.querySelector('[name=url]').value.trim(), key = form.querySelector('[name=key]').value.trim();
       if (url && !/^https:\/\/[^\s/]+/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(url)) { toast('Use the https:// address of your TJS Pay.'); return; }
