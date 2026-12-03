@@ -859,6 +859,10 @@ a.kpi:hover { text-decoration: none; border-color: var(--primary); }
   .rolebar { flex-wrap: nowrap; flex-direction: column; align-items: stretch; gap: 6px; }
   .rb-left, .rb-right { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .rb-left::-webkit-scrollbar, .rb-right::-webkit-scrollbar { display: none; }
+  /* The account menu opens below the bar: a scrolling row would clip it, and taps would fall through to the page. */
+  .rb-right { flex-wrap: wrap; overflow: visible; position: relative; }
+  .rb-right .me-menu { position: static; margin-left: auto; }
+  .rb-right .me-panel { left: 0; right: 0; width: auto; max-height: calc(100dvh - 180px); overflow-y: auto; }
   .rb-link, .rb-btn, .rb-me { flex-shrink: 0; }
   .demo-banner { font-size: .82rem; }
 }

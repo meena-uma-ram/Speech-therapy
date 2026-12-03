@@ -2133,7 +2133,7 @@
 
   const DEMO_VERSION = 12;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.04 · Branches, HR, your own menu';
+  const APP_VERSION = '2026.12.05 · Administrator and approvals';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
