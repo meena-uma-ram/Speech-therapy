@@ -586,7 +586,7 @@
 
   const TEMPLATES = {
     'aud-pta': { discipline: 'audiology', label: 'Pure-tone audiometry', sections: [
-      { title: 'Test conditions', fields: [T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] }), T('method', 'Method', 'select', { options: ['Conventional', 'Play audiometry', 'Visual reinforcement (VRA)', 'Sound field'] }), T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Supra-aural headphones', 'Sound field'] }), T('masking', 'Masking used', 'check')] },
+      { title: 'Test conditions', fields: [T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] }), T('method', 'Method', 'select', { options: ['Conventional', 'Play audiometry', 'Visual reinforcement (VRA)', 'Sound field'] }), T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Supra-aural headphones', 'Sound field'] }), T('masking', 'Masking used', 'check'), T('maskingNotes', 'Masking levels / notes', 'text', { placeholder: 'e.g. Narrow-band noise to L, 60–75 dB EM at 1–4 kHz' })] },
       { title: 'Audiogram (dB HL)', fields: [T('audiogram', 'Thresholds', 'audiogram')] },
       { title: 'Result', fields: [T('lossType', 'Type of loss', 'ears', { options: ['Normal', 'Conductive', 'Sensorineural', 'Mixed', 'Auditory neuropathy', 'Not tested'] }), T('impression', 'Impression', 'textarea', { rows: 3 }), T('plan', 'Plan', 'textarea', { rows: 2 })] }] },
     'aud-tymp': { discipline: 'audiology', label: 'Tympanometry & reflexes', sections: [
@@ -773,16 +773,25 @@
     return 'Complete or total';
   }
   function num(v) { return v === '' || v == null || isNaN(Number(v)) ? null : Number(v); }
-  /* Four-frequency average for each ear (air conduction), with its grade. No-response points count as 120 dB. */
+  /*
+   * Audiogram data, per ear: air / bone thresholds { freq: dB HL }, and per point flags: nr / nrBone (no response:
+   * the threshold, if given, is the highest level presented) and mask / maskBone (the non-test ear was masked).
+   */
+  const AG_LIMIT = { air: 120, bone: 70 };
+  function agPoint(ag, ear, cond, f) {
+    const x = (ag || {})[ear] || {}, air = cond === 'air';
+    const nr = !!((air ? x.nr : x.nrBone) || {})[f], v = num(((air ? x.air : x.bone) || {})[f]);
+    return { v: v, nr: nr, masked: !!((air ? x.mask : x.maskBone) || {})[f], level: nr ? (v == null ? AG_LIMIT[cond] : v) : v };
+  }
+  /* Four-frequency average for each ear (air conduction), with its grade. A no-response point counts at the level presented
+     (or the audiometer limit), so the average is then a minimum ("≥"). */
   function audiogramSummary(ag) {
     const out = {};
     EARS.forEach(function (e) {
-      const air = (((ag || {})[e] || {}).air) || {};
-      const nr = (((ag || {})[e] || {}).nr) || {};
-      const v = [500, 1000, 2000, 4000].map(function (f) { return nr[f] ? 120 : num(air[f]); });
-      if (v.some(function (x) { return x == null; })) { out[e] = { pta: null, grade: '' }; return; }
-      const pta = Math.round(v.reduce(function (a, b) { return a + b; }, 0) / 4 * 10) / 10;
-      out[e] = { pta: pta, grade: hearingGrade(pta) };
+      const pts = [500, 1000, 2000, 4000].map(function (f) { return agPoint(ag, e, 'air', f); });
+      if (pts.some(function (p) { return p.level == null; })) { out[e] = { pta: null, grade: '', nr: false }; return; }
+      const pta = Math.round(pts.reduce(function (a, p) { return a + p.level; }, 0) / 4 * 10) / 10;
+      out[e] = { pta: pta, grade: hearingGrade(pta), nr: pts.some(function (p) { return p.nr; }) };
     });
     return out;
   }
@@ -791,7 +800,8 @@
     const out = {};
     EARS.forEach(function (e) {
       const x = (ag || {})[e] || {};
-      out[e] = AG_BONE.map(function (f) { const a = num((x.air || {})[f]), b = num((x.bone || {})[f]); return a == null || b == null ? null : a - b; });
+      // No-response points have no threshold, so no gap.
+      out[e] = AG_BONE.map(function (f) { const a = num((x.air || {})[f]), b = num((x.bone || {})[f]); return a == null || b == null || (x.nr || {})[f] || (x.nrBone || {})[f] ? null : a - b; });
     });
     return out;
   }
@@ -801,7 +811,7 @@
     const d = ev.data || {};
     if (ev.template === 'aud-pta') {
       const s = audiogramSummary(d.audiogram);
-      return EARS.map(function (e) { return s[e].pta == null ? '' : e + ': ' + s[e].grade + ' (' + s[e].pta + ' dB HL)'; }).filter(Boolean).join(' · ');
+      return EARS.map(function (e) { return s[e].pta == null ? '' : e + ': ' + s[e].grade + ' (' + (s[e].nr ? '≥ ' : '') + s[e].pta + ' dB HL)'; }).filter(Boolean).join(' · ');
     }
     if (ev.template === 'ha-handover') { const h = handoverLine(ev); return h ? 'Collected by ' + h : ''; }
     if (ev.template === 'ha-order') return [d.model, d.ears, d.expected ? 'expected ' + d.expected : ''].filter(Boolean).join(' · ');
@@ -1863,9 +1873,9 @@
   };
   const DIARY_VIA = { phone: 'Told us by phone', visit: 'Told us at a visit', message: 'Sent by message', family: 'Entered by the family', clinician: 'Clinician’s note' };
 
-  const DEMO_VERSION = 11;
+  const DEMO_VERSION = 12;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.03d · Clinic check-ins, several clinics per browser';
+  const APP_VERSION = '2026.12.03e · PTA masking and no response';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -1882,7 +1892,7 @@
     canSeeMaterial: canSeeMaterial, canManageAccount: canManageAccount, sameDepartment: sameDepartment,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
     hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
-    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, deptCodeOf: deptCodeOf, firstDeptOf: firstDeptOf, canSeePatient: canSeePatient, canAllot: canAllot,
+    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, agPoint: agPoint, AG_LIMIT: AG_LIMIT, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, deptCodeOf: deptCodeOf, firstDeptOf: firstDeptOf, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,

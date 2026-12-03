@@ -60,6 +60,8 @@ The patient page has an **Evaluations** tab for patients outside speech. Forms a
 
 Clinicians in these departments book sessions and set goals in their own discipline's areas. A department session belongs to that clinician, so it appears on their schedule.
 
+**Pure-tone audiometry.** Each threshold has two ticks: **M** (the other ear was masked) and **NR** (no response). For a no-response point, type the highest level presented; leave it empty to use the audiometer limit (120 dB air, 70 dB bone). Typing `NR 100` also works. The audiogram uses the standard symbols: right O / <, left X / >, masked △ / [ and □ / ], and an arrow for no response. No-response points aren't joined into the line or counted in air–bone gaps, and an average that includes one shows as "≥". Record the masking noise and levels under *Masking levels / notes*.
+
 ## Hearing devices and the fitting PC
 
 Audiology and AVT patients have a **Devices** tab for hearing aids, cochlear implants, brainstem implants, bone-anchored devices and remote microphones. Each records maker, model, serial, firmware, programs, warranty and status. Fitting sessions are recorded on each device. Implant maps hold T and C/M levels and impedances per electrode. Devices whose warranty is ending, or that have had no review for six months, are flagged.

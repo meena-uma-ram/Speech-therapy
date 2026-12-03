@@ -182,14 +182,26 @@ test('audiogram: four-frequency average per ear, WHO grades, no response counts 
   const ag = { R: { air: { 500: 20, 1000: 30, 2000: 45, 4000: 60 }, bone: { 500: 15, 1000: 25, 2000: 40, 4000: 55 }, nr: {} },
     L: { air: { 500: 70, 1000: 80, 2000: 90 }, bone: {}, nr: { 4000: true } } };
   const s = L.audiogramSummary(ag);
-  assert.deepStrictEqual(s.R, { pta: 38.8, grade: 'Moderate' });
-  assert.deepStrictEqual(s.L, { pta: 90, grade: 'Profound' });
-  assert.deepStrictEqual(L.audiogramSummary({ R: { air: { 500: 10 } } }).R, { pta: null, grade: '' });
+  assert.deepStrictEqual(s.R, { pta: 38.8, grade: 'Moderate', nr: false });
+  assert.deepStrictEqual(s.L, { pta: 90, grade: 'Profound', nr: true });
+  assert.deepStrictEqual(L.audiogramSummary({ R: { air: { 500: 10 } } }).R, { pta: null, grade: '', nr: false });
   assert.deepStrictEqual(L.airBoneGaps(ag).R, [5, 5, 5, 5]);
   assert.strictEqual(L.hearingGrade(19), 'Normal');
   assert.strictEqual(L.hearingGrade(20), 'Mild');
   assert.strictEqual(L.hearingGrade(95), 'Complete or total');
-  assert.match(L.evaluationSummary({ template: 'aud-pta', data: { audiogram: ag } }), /^R: Moderate \(38.8 dB HL\) · L: Profound \(90 dB HL\)$/);
+  assert.match(L.evaluationSummary({ template: 'aud-pta', data: { audiogram: ag } }), /^R: Moderate \(38.8 dB HL\) · L: Profound \(≥ 90 dB HL\)$/);
+});
+
+test('audiogram: masked and no-response points, for air and bone', () => {
+  const ag = { L: { air: { 500: 60, 1000: 70, 2000: 100, 4000: 110 }, nr: { 2000: true, 4000: true }, mask: { 500: true },
+    bone: { 500: 40, 1000: 50 }, nrBone: { 1000: true, 2000: true }, maskBone: { 500: true, 1000: true } } };
+  assert.deepStrictEqual(L.agPoint(ag, 'L', 'air', 500), { v: 60, nr: false, masked: true, level: 60 });
+  assert.deepStrictEqual(L.agPoint(ag, 'L', 'air', 4000), { v: 110, nr: true, masked: false, level: 110 }, 'no response at the level presented');
+  assert.deepStrictEqual(L.agPoint(ag, 'L', 'bone', 2000), { v: null, nr: true, masked: false, level: 70 }, 'empty no response = the bone limit');
+  assert.strictEqual(L.agPoint(ag, 'L', 'bone', 1000).masked, true);
+  assert.strictEqual(L.audiogramSummary(ag).L.pta, 85, '(60+70+100+110)/4');
+  assert.ok(L.audiogramSummary(ag).L.nr);
+  assert.deepStrictEqual(L.airBoneGaps(ag).L, [20, null, null, null], 'no gap where either point had no response');
 });
 
 test('each department gets its own evaluation forms', () => {

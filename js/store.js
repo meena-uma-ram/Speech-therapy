@@ -1076,8 +1076,13 @@
       audiogram: ag([40, 45, 50, 55, 60, 60, 65, 65], [35, 40, 50, 55, 55, 60, 65, 70], [45, 50, 55, 60], [40, 50, 55, 60]),
       lossType: { R: 'Sensorineural', L: 'Sensorineural' }, impression: 'Bilateral moderate sensorineural hearing loss, sloping. Candidate for bilateral hearing aids.', plan: 'Earmould impressions today; fit in two weeks; refer to AVT.' });
     ev('ev_kavya_tymp', 'p_kavya', 'dep_aud', 'aud-tymp', 'u_aud', 38, { probe: '1000 Hz', type: { R: 'A', L: 'A' }, ecv: { R: 0.6, L: 0.65 }, pressure: { R: -10, L: 0 }, compliance: { R: 0.5, L: 0.55 }, reflexes: { R: 'Absent', L: 'Absent' }, notes: 'Normal middle ear function.' });
-    ev('ev_arjun_pta', 'p_arjun', 'dep_aud', 'aud-pta', 'u_aud', 10, { reliability: 'Good', method: 'Play audiometry', transducer: 'Sound field', masking: false,
-      audiogram: ag([25, 25, 25, 30, 30, 30, 35, 40], [95, 100, 'NR', 'NR', 'NR', 'NR', 'NR', 'NR']), lossType: { R: 'Not tested', L: 'Sensorineural' },
+    ev('ev_arjun_pta', 'p_arjun', 'dep_aud', 'aud-pta', 'u_aud', 10, { reliability: 'Good', method: 'Play audiometry', transducer: 'Sound field', masking: true,
+      audiogram: (function (a) {
+        // Left: no response at 120 dB from 1 kHz; bone no response at the limit, right ear masked.
+        a.L.air = Object.assign(a.L.air, { 1000: 120, 2000: 120, 3000: 120, 4000: 120, 6000: 110, 8000: 110 });
+        a.L.bone = { 500: 60 }; a.L.nrBone = { 1000: true, 2000: true, 4000: true }; a.L.maskBone = { 500: true, 1000: true, 2000: true, 4000: true };
+        return a;
+      })(ag([25, 25, 25, 30, 30, 30, 35, 40], [95, 100, 'NR', 'NR', 'NR', 'NR', 'NR', 'NR'])), maskingNotes: 'Narrow-band noise to the right (implant off) for left bone conduction.', lossType: { R: 'Not tested', L: 'Sensorineural' },
       impression: 'Right: aided with cochlear implant, 25–40 dB in sound field. Left: profound, no response from 1 kHz.', plan: 'Discuss second implant at team meeting.' });
     ev('ev_zara_fba', 'p_zara', 'dep_bt', 'bt-eval', 'u_bt', 25, { targets: [['Meltdown', 'Drops to floor, screams > 30 s', '3', '5–15 min', 'High'], ['Elopement', 'Leaves classroom without permission', '1', '', 'Medium']],
       abc: 'Most episodes at transitions from preferred activities (tablet, drawing) to non-preferred tasks; calms with visual timer and a choice.', settings: 'Classroom, home, clinic', function: 'Escape / avoidance',

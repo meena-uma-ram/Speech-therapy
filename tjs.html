@@ -1062,6 +1062,15 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 .me-clinics { margin: .6rem 0 0; }
 #setup-go[disabled] { opacity: .75; cursor: progress; }
 
+/* Audiogram entry: masked (M) and no response (NR) per point */
+.ag-cell { vertical-align: top; }
+.ag-flags { display: flex; justify-content: center; gap: 4px; margin-top: 3px; font-size: .7rem; line-height: 1; }
+.ag-flags label { display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 2px 3px; border-radius: 4px; cursor: pointer; color: var(--muted); font-weight: 600; }
+.ag-flags input { width: auto; min-width: 0; margin: 0; }
+.ag-cell.is-m .ag-flags label:first-child, .ag-cell.is-nr .ag-flags label:last-child { color: var(--text, inherit); background: var(--warn-soft); }
+.ag-cell.is-nr > input { font-style: italic; }
+.ag-sym rect, .ag-sym circle, .ag-sym path { fill: none; }
+
 </style>
 </head>
 <body>
@@ -1694,7 +1703,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 
   const TEMPLATES = {
     'aud-pta': { discipline: 'audiology', label: 'Pure-tone audiometry', sections: [
-      { title: 'Test conditions', fields: [T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] }), T('method', 'Method', 'select', { options: ['Conventional', 'Play audiometry', 'Visual reinforcement (VRA)', 'Sound field'] }), T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Supra-aural headphones', 'Sound field'] }), T('masking', 'Masking used', 'check')] },
+      { title: 'Test conditions', fields: [T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] }), T('method', 'Method', 'select', { options: ['Conventional', 'Play audiometry', 'Visual reinforcement (VRA)', 'Sound field'] }), T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Supra-aural headphones', 'Sound field'] }), T('masking', 'Masking used', 'check'), T('maskingNotes', 'Masking levels / notes', 'text', { placeholder: 'e.g. Narrow-band noise to L, 60–75 dB EM at 1–4 kHz' })] },
       { title: 'Audiogram (dB HL)', fields: [T('audiogram', 'Thresholds', 'audiogram')] },
       { title: 'Result', fields: [T('lossType', 'Type of loss', 'ears', { options: ['Normal', 'Conductive', 'Sensorineural', 'Mixed', 'Auditory neuropathy', 'Not tested'] }), T('impression', 'Impression', 'textarea', { rows: 3 }), T('plan', 'Plan', 'textarea', { rows: 2 })] }] },
     'aud-tymp': { discipline: 'audiology', label: 'Tympanometry & reflexes', sections: [
@@ -1881,16 +1890,25 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     return 'Complete or total';
   }
   function num(v) { return v === '' || v == null || isNaN(Number(v)) ? null : Number(v); }
-  /* Four-frequency average for each ear (air conduction), with its grade. No-response points count as 120 dB. */
+  /*
+   * Audiogram data, per ear: air / bone thresholds { freq: dB HL }, and per point flags: nr / nrBone (no response:
+   * the threshold, if given, is the highest level presented) and mask / maskBone (the non-test ear was masked).
+   */
+  const AG_LIMIT = { air: 120, bone: 70 };
+  function agPoint(ag, ear, cond, f) {
+    const x = (ag || {})[ear] || {}, air = cond === 'air';
+    const nr = !!((air ? x.nr : x.nrBone) || {})[f], v = num(((air ? x.air : x.bone) || {})[f]);
+    return { v: v, nr: nr, masked: !!((air ? x.mask : x.maskBone) || {})[f], level: nr ? (v == null ? AG_LIMIT[cond] : v) : v };
+  }
+  /* Four-frequency average for each ear (air conduction), with its grade. A no-response point counts at the level presented
+     (or the audiometer limit), so the average is then a minimum ("≥"). */
   function audiogramSummary(ag) {
     const out = {};
     EARS.forEach(function (e) {
-      const air = (((ag || {})[e] || {}).air) || {};
-      const nr = (((ag || {})[e] || {}).nr) || {};
-      const v = [500, 1000, 2000, 4000].map(function (f) { return nr[f] ? 120 : num(air[f]); });
-      if (v.some(function (x) { return x == null; })) { out[e] = { pta: null, grade: '' }; return; }
-      const pta = Math.round(v.reduce(function (a, b) { return a + b; }, 0) / 4 * 10) / 10;
-      out[e] = { pta: pta, grade: hearingGrade(pta) };
+      const pts = [500, 1000, 2000, 4000].map(function (f) { return agPoint(ag, e, 'air', f); });
+      if (pts.some(function (p) { return p.level == null; })) { out[e] = { pta: null, grade: '', nr: false }; return; }
+      const pta = Math.round(pts.reduce(function (a, p) { return a + p.level; }, 0) / 4 * 10) / 10;
+      out[e] = { pta: pta, grade: hearingGrade(pta), nr: pts.some(function (p) { return p.nr; }) };
     });
     return out;
   }
@@ -1899,7 +1917,8 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     const out = {};
     EARS.forEach(function (e) {
       const x = (ag || {})[e] || {};
-      out[e] = AG_BONE.map(function (f) { const a = num((x.air || {})[f]), b = num((x.bone || {})[f]); return a == null || b == null ? null : a - b; });
+      // No-response points have no threshold, so no gap.
+      out[e] = AG_BONE.map(function (f) { const a = num((x.air || {})[f]), b = num((x.bone || {})[f]); return a == null || b == null || (x.nr || {})[f] || (x.nrBone || {})[f] ? null : a - b; });
     });
     return out;
   }
@@ -1909,7 +1928,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     const d = ev.data || {};
     if (ev.template === 'aud-pta') {
       const s = audiogramSummary(d.audiogram);
-      return EARS.map(function (e) { return s[e].pta == null ? '' : e + ': ' + s[e].grade + ' (' + s[e].pta + ' dB HL)'; }).filter(Boolean).join(' · ');
+      return EARS.map(function (e) { return s[e].pta == null ? '' : e + ': ' + s[e].grade + ' (' + (s[e].nr ? '≥ ' : '') + s[e].pta + ' dB HL)'; }).filter(Boolean).join(' · ');
     }
     if (ev.template === 'ha-handover') { const h = handoverLine(ev); return h ? 'Collected by ' + h : ''; }
     if (ev.template === 'ha-order') return [d.model, d.ears, d.expected ? 'expected ' + d.expected : ''].filter(Boolean).join(' · ');
@@ -2971,9 +2990,9 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
   };
   const DIARY_VIA = { phone: 'Told us by phone', visit: 'Told us at a visit', message: 'Sent by message', family: 'Entered by the family', clinician: 'Clinician’s note' };
 
-  const DEMO_VERSION = 11;
+  const DEMO_VERSION = 12;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.03d · Clinic check-ins, several clinics per browser';
+  const APP_VERSION = '2026.12.03e · PTA masking and no response';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -2990,7 +3009,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     canSeeMaterial: canSeeMaterial, canManageAccount: canManageAccount, sameDepartment: sameDepartment,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
     hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
-    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, deptCodeOf: deptCodeOf, firstDeptOf: firstDeptOf, canSeePatient: canSeePatient, canAllot: canAllot,
+    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, agPoint: agPoint, AG_LIMIT: AG_LIMIT, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, deptCodeOf: deptCodeOf, firstDeptOf: firstDeptOf, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,
@@ -5023,8 +5042,13 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
       audiogram: ag([40, 45, 50, 55, 60, 60, 65, 65], [35, 40, 50, 55, 55, 60, 65, 70], [45, 50, 55, 60], [40, 50, 55, 60]),
       lossType: { R: 'Sensorineural', L: 'Sensorineural' }, impression: 'Bilateral moderate sensorineural hearing loss, sloping. Candidate for bilateral hearing aids.', plan: 'Earmould impressions today; fit in two weeks; refer to AVT.' });
     ev('ev_kavya_tymp', 'p_kavya', 'dep_aud', 'aud-tymp', 'u_aud', 38, { probe: '1000 Hz', type: { R: 'A', L: 'A' }, ecv: { R: 0.6, L: 0.65 }, pressure: { R: -10, L: 0 }, compliance: { R: 0.5, L: 0.55 }, reflexes: { R: 'Absent', L: 'Absent' }, notes: 'Normal middle ear function.' });
-    ev('ev_arjun_pta', 'p_arjun', 'dep_aud', 'aud-pta', 'u_aud', 10, { reliability: 'Good', method: 'Play audiometry', transducer: 'Sound field', masking: false,
-      audiogram: ag([25, 25, 25, 30, 30, 30, 35, 40], [95, 100, 'NR', 'NR', 'NR', 'NR', 'NR', 'NR']), lossType: { R: 'Not tested', L: 'Sensorineural' },
+    ev('ev_arjun_pta', 'p_arjun', 'dep_aud', 'aud-pta', 'u_aud', 10, { reliability: 'Good', method: 'Play audiometry', transducer: 'Sound field', masking: true,
+      audiogram: (function (a) {
+        // Left: no response at 120 dB from 1 kHz; bone no response at the limit, right ear masked.
+        a.L.air = Object.assign(a.L.air, { 1000: 120, 2000: 120, 3000: 120, 4000: 120, 6000: 110, 8000: 110 });
+        a.L.bone = { 500: 60 }; a.L.nrBone = { 1000: true, 2000: true, 4000: true }; a.L.maskBone = { 500: true, 1000: true, 2000: true, 4000: true };
+        return a;
+      })(ag([25, 25, 25, 30, 30, 30, 35, 40], [95, 100, 'NR', 'NR', 'NR', 'NR', 'NR', 'NR'])), maskingNotes: 'Narrow-band noise to the right (implant off) for left bone conduction.', lossType: { R: 'Not tested', L: 'Sensorineural' },
       impression: 'Right: aided with cochlear implant, 25–40 dB in sound field. Left: profound, no response from 1 kHz.', plan: 'Discuss second implant at team meeting.' });
     ev('ev_zara_fba', 'p_zara', 'dep_bt', 'bt-eval', 'u_bt', 25, { targets: [['Meltdown', 'Drops to floor, screams > 30 s', '3', '5–15 min', 'High'], ['Elopement', 'Leaves classroom without permission', '1', '', 'Medium']],
       abc: 'Most episodes at transitions from preferred activities (tablet, drawing) to non-preferred tasks; calms with visual timer and a choice.', settings: 'Classroom, home, clinic', function: 'Escape / avoidance',
@@ -10479,13 +10503,22 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
   function canEditEval(ev) { const u = me(); return (ev.assessorId === u.id || headOf(ev.deptId)) && canEditRec('evaluations', ev); }
 
   /* ---------- audiogram ---------- */
-  function agValue(ag, ear, cond, f) {
-    const x = ((ag || {})[ear] || {});
-    if (cond === 'air' && (x.nr || {})[f]) return 'NR';
-    const v = (x[cond] || {})[f];
-    return v == null ? '' : v;
+  /* What the threshold box shows: the number (for a no-response point, the level presented; empty means the limit). */
+  function agValue(ag, ear, cond, f) { const pt = L.agPoint(ag, ear, cond, f); return pt.v == null ? '' : pt.v; }
+  /*
+   * The standard chart: frequency across (octaves), hearing level down. Right ear red, left ear blue.
+   * Air: right O (masked △), left X (masked □). Bone: right < (masked [), left > (masked ]). No response: an arrow down
+   * and outward from the symbol, at the level presented; no-response points are not joined into the line.
+   */
+  function agSymbol(ear, cond, masked, x, y) {
+    const R = ear === 'R';
+    if (cond === 'air') {
+      if (!masked) return R ? '<circle cx="' + x + '" cy="' + y + '" r="6"/>' : '<path d="M' + (x - 5) + ' ' + (y - 5) + 'l10 10M' + (x + 5) + ' ' + (y - 5) + 'l-10 10"/>';
+      return R ? '<path d="M' + x + ' ' + (y - 7) + 'l6.5 11.5h-13z"/>' : '<rect x="' + (x - 5.5) + '" y="' + (y - 5.5) + '" width="11" height="11"/>';
+    }
+    if (!masked) return R ? '<path d="M' + (x + 4) + ' ' + (y - 6) + 'l-8 6l8 6"/>' : '<path d="M' + (x - 4) + ' ' + (y - 6) + 'l8 6l-8 6"/>';
+    return R ? '<path d="M' + (x + 3) + ' ' + (y - 7) + 'h-6v14h6"/>' : '<path d="M' + (x - 3) + ' ' + (y - 7) + 'h6v14h-6"/>';
   }
-  /* The standard chart: frequency across (octaves), hearing level down. Right ear red O / <, left ear blue X / >. */
   function audiogramSvg(ag) {
     const W = 560, H = 392, l = 52, r = 20, t = 30, b = 46;
     const fx = function (f) { return l + (Math.log2(f / 250) / 5) * (W - l - r); };
@@ -10501,56 +10534,67 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     });
     g += '<text class="ag-axis" x="' + (W / 2) + '" y="' + (H - 8) + '" text-anchor="middle">Frequency (Hz)</text>' +
       '<text class="ag-axis" transform="translate(14 ' + (H / 2) + ') rotate(-90)" text-anchor="middle">Hearing level (dB HL)</text>';
+    const anyMask = { R: false, L: false }; let anyNr = false;
     L.EARS.forEach(function (e) {
-      const cls = e === 'R' ? 'ag-r' : 'ag-l';
+      const cls = e === 'R' ? 'ag-r' : 'ag-l', out = e === 'R' ? -1 : 1;
       const pts = [];
-      L.AG_FREQS.forEach(function (f) {
-        const v = agValue(ag, e, 'air', f);
-        if (v === '') return;
-        const x = fx(f), y = dy(v === 'NR' ? 120 : Number(v));
-        if (v !== 'NR') pts.push(x + ',' + y);
-        g += e === 'R' ? '<circle class="' + cls + ' ag-sym" cx="' + x + '" cy="' + y + '" r="6"/>'
-          : '<path class="' + cls + ' ag-sym" d="M' + (x - 5) + ' ' + (y - 5) + 'l10 10M' + (x + 5) + ' ' + (y - 5) + 'l-10 10"/>';
-        if (v === 'NR') g += '<path class="' + cls + ' ag-sym" d="M' + x + ' ' + (y + 6) + 'l' + (e === 'R' ? -7 : 7) + ' 9"/>';
+      [['air', L.AG_FREQS], ['bone', L.AG_BONE]].forEach(function (c) {
+        c[1].forEach(function (f) {
+          const pt = L.agPoint(ag, e, c[0], f);
+          if (pt.level == null) return;
+          anyMask[e] = anyMask[e] || pt.masked; anyNr = anyNr || pt.nr;
+          const x = fx(f) + (c[0] === 'bone' ? out * 9 : 0), y = dy(pt.level);
+          if (c[0] === 'air' && !pt.nr) pts.push(x + ',' + y);
+          g += '<g class="' + cls + ' ag-sym">' + agSymbol(e, c[0], pt.masked, x, y) +
+            (pt.nr ? '<path d="M' + x + ' ' + (y + 6) + 'l' + (out * 7) + ' 10m' + (-out * 5) + ' 0.5l' + (out * 5) + ' -0.5l0.5 -5"/>' : '') + '</g>';
+        });
       });
       if (pts.length > 1) g += '<polyline class="' + cls + ' ag-line" points="' + pts.join(' ') + '"/>';
-      L.AG_BONE.forEach(function (f) {
-        const v = agValue(ag, e, 'bone', f);
-        if (v === '') return;
-        const x = fx(f) + (e === 'R' ? -9 : 9), y = dy(Number(v));
-        g += '<path class="' + cls + ' ag-sym" d="' + (e === 'R' ? 'M' + (x + 4) + ' ' + (y - 6) + 'l-8 6l8 6' : 'M' + (x - 4) + ' ' + (y - 6) + 'l8 6l-8 6') + '"/>';
-      });
     });
     const sum = L.audiogramSummary(ag);
-    const label = L.EARS.map(function (e) { return (e === 'R' ? 'Right' : 'Left') + ' ear ' + (sum[e].pta == null ? 'incomplete' : sum[e].grade.toLowerCase() + ', ' + sum[e].pta + ' dB HL average'); }).join('; ');
+    const label = L.EARS.map(function (e) { return (e === 'R' ? 'Right' : 'Left') + ' ear ' + (sum[e].pta == null ? 'incomplete' : sum[e].grade.toLowerCase() + ', ' + (sum[e].nr ? 'at least ' : '') + sum[e].pta + ' dB HL average'); }).join('; ');
     return '<figure class="audiogram"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Audiogram. ' + esc(label) + '">' + g + '</svg>' +
       '<figcaption class="ag-legend"><span><i class="ag-key ag-r">O</i> Right air</span><span><i class="ag-key ag-r">&lt;</i> Right bone</span><span><i class="ag-key ag-l">X</i> Left air</span><span><i class="ag-key ag-l">&gt;</i> Left bone</span>' +
-      L.EARS.map(function (e) { return sum[e].pta == null ? '' : '<strong>' + (e === 'R' ? 'Right' : 'Left') + ':</strong> ' + esc(sum[e].grade) + ' (' + sum[e].pta + ' dB HL)'; }).join(' ') + '</figcaption></figure>';
+      (anyMask.R ? '<span><i class="ag-key ag-r">△</i><i class="ag-key ag-r">[</i> Right masked</span>' : '') + (anyMask.L ? '<span><i class="ag-key ag-l">□</i><i class="ag-key ag-l">]</i> Left masked</span>' : '') +
+      (anyNr ? '<span><i class="ag-key">↓</i> No response at that level</span>' : '') +
+      L.EARS.map(function (e) { return sum[e].pta == null ? '' : '<strong>' + (e === 'R' ? 'Right' : 'Left') + ':</strong> ' + esc(sum[e].grade) + ' (' + (sum[e].nr ? '≥ ' : '') + sum[e].pta + ' dB HL)'; }).join(' ') + '</figcaption></figure>';
   }
   function audiogramInputs(ag, disabled) {
+    const d = disabled ? ' disabled' : '';
     const row = function (e, cond, freqs) {
-      return '<tr><th scope="row">' + (e === 'R' ? 'Right' : 'Left') + ' ' + cond + '</th>' + L.AG_FREQS.map(function (f) {
+      const side = e === 'R' ? 'Right' : 'Left';
+      return '<tr><th scope="row">' + side + ' ' + cond + '</th>' + L.AG_FREQS.map(function (f) {
         if (freqs.indexOf(f) < 0) return '<td></td>';
-        return '<td><input class="ag-in" name="ag:' + e + ':' + cond + ':' + f + '" value="' + esc(agValue(ag, e, cond, f)) + '" inputmode="numeric" maxlength="4" aria-label="' + (e === 'R' ? 'Right' : 'Left') + ' ' + cond + ' ' + f + ' Hz"' + (disabled ? ' disabled' : '') + '></td>';
+        const pt = L.agPoint(ag, e, cond, f), id = e + ':' + cond + ':' + f, what = side + ' ' + cond + ' ' + f + ' Hz';
+        return '<td class="ag-cell' + (pt.nr ? ' is-nr' : '') + (pt.masked ? ' is-m' : '') + '"><input class="ag-in" name="ag:' + id + '" value="' + esc(pt.v == null ? '' : pt.v) + '" inputmode="numeric" maxlength="7" aria-label="' + what + (pt.nr ? ', no response up to' : '') + '"' +
+          (pt.nr ? ' placeholder="' + L.AG_LIMIT[cond] + '"' : '') + d + '>' +
+          '<span class="ag-flags"><label title="Masked: the other ear was masked"><input type="checkbox" class="ag-in ag-flag" name="agm:' + id + '"' + (pt.masked ? ' checked' : '') + d + ' aria-label="' + what + ' masked">M</label>' +
+          '<label title="No response: type the highest level presented, or leave empty for the audiometer limit"><input type="checkbox" class="ag-in ag-flag" name="agn:' + id + '"' + (pt.nr ? ' checked' : '') + d + ' aria-label="' + what + ' no response">NR</label></span></td>';
       }).join('') + '</tr>';
     };
     return '<div id="ag-chart">' + audiogramSvg(ag) + '</div>' +
       '<div class="table-wrap"><table class="tbl ag-table"><thead><tr><th>dB HL</th>' + L.AG_FREQS.map(function (f) { return '<th>' + (f >= 1000 ? f / 1000 + 'k' : f) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       row('R', 'air', L.AG_FREQS) + row('R', 'bone', L.AG_BONE) + row('L', 'air', L.AG_FREQS) + row('L', 'bone', L.AG_BONE) + '</tbody></table></div>' +
-      (disabled ? '' : '<p class="small muted">Type a threshold in dB HL, or <code>NR</code> for no response at the limit.</p>');
+      (disabled ? '' : '<p class="small muted">Type the threshold in dB HL. Tick <strong>M</strong> when the other ear was masked. Tick <strong>NR</strong> for no response and type the highest level presented (empty = audiometer limit: ' + L.AG_LIMIT.air + ' dB air, ' + L.AG_LIMIT.bone + ' dB bone). Typing <code>NR</code> in the box also works.</p>');
   }
   function readAudiogram(form) {
     const ag = {};
     L.EARS.forEach(function (e) {
-      ag[e] = { air: {}, bone: {}, nr: {} };
+      ag[e] = { air: {}, bone: {}, nr: {}, nrBone: {}, mask: {}, maskBone: {} };
       ['air', 'bone'].forEach(function (cond) {
+        const nrK = cond === 'air' ? 'nr' : 'nrBone', mK = cond === 'air' ? 'mask' : 'maskBone';
         (cond === 'air' ? L.AG_FREQS : L.AG_BONE).forEach(function (f) {
-          const el = form.querySelector('[name="ag:' + e + ':' + cond + ':' + f + '"]');
-          const v = el ? el.value.trim().toUpperCase() : '';
-          if (v === 'NR' && cond === 'air') ag[e].nr[f] = true;
-          else if (v !== '' && !isNaN(Number(v))) ag[e][cond][f] = Math.max(-10, Math.min(120, Number(v)));
+          const id = e + ':' + cond + ':' + f;
+          const el = form.querySelector('[name="ag:' + id + '"]'), m = form.querySelector('[name="agm:' + id + '"]'), n = form.querySelector('[name="agn:' + id + '"]');
+          let v = el ? el.value.trim().toUpperCase() : '';
+          let nr = !!(n && n.checked);
+          if (/^NR/.test(v)) { nr = true; v = v.replace(/^NR\s*/, ''); }
+          if (nr) ag[e][nrK][f] = true;
+          if (m && m.checked && (nr || v !== '')) ag[e][mK][f] = true;
+          if (v !== '' && !isNaN(Number(v))) ag[e][cond][f] = Math.max(-10, Math.min(120, Number(v)));
         });
       });
+      ['nrBone', 'mask', 'maskBone'].forEach(function (k) { if (!Object.keys(ag[e][k]).length) delete ag[e][k]; });
     });
     return ag;
   }
@@ -10703,6 +10747,15 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     if (!ev.target.classList.contains('ag-in')) return;
     const chart = document.getElementById('ag-chart');
     if (chart) chart.innerHTML = audiogramSvg(readAudiogram(ev.target.form));
+    const cell = ev.target.closest('.ag-cell');
+    if (cell) {
+      const n = cell.querySelector('[name^="agn:"]'), m = cell.querySelector('[name^="agm:"]'), box = cell.querySelector('input:not([type=checkbox])');
+      cell.classList.toggle('is-nr', !!(n && n.checked)); cell.classList.toggle('is-m', !!(m && m.checked));
+      if (box) box.placeholder = n && n.checked ? String(L.AG_LIMIT[box.name.split(':')[2]]) : '';
+      // Any masked point means masking was used.
+      const all = ev.target.form && ev.target.form.querySelector('[name="f:masking"]');
+      if (all && m && m.checked) all.checked = true;
+    }
   });
   document.addEventListener('submit', function (ev) {
     if (ev.target.id !== 'eval-form') return;

@@ -1048,3 +1048,12 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 .clinic-switch .actions { justify-content: flex-start; margin: 0 0 .4rem; }
 .me-clinics { margin: .6rem 0 0; }
 #setup-go[disabled] { opacity: .75; cursor: progress; }
+
+/* Audiogram entry: masked (M) and no response (NR) per point */
+.ag-cell { vertical-align: top; }
+.ag-flags { display: flex; justify-content: center; gap: 4px; margin-top: 3px; font-size: .7rem; line-height: 1; }
+.ag-flags label { display: inline-flex; align-items: center; gap: 2px; margin: 0; padding: 2px 3px; border-radius: 4px; cursor: pointer; color: var(--muted); font-weight: 600; }
+.ag-flags input { width: auto; min-width: 0; margin: 0; }
+.ag-cell.is-m .ag-flags label:first-child, .ag-cell.is-nr .ag-flags label:last-child { color: var(--text, inherit); background: var(--warn-soft); }
+.ag-cell.is-nr > input { font-style: italic; }
+.ag-sym rect, .ag-sym circle, .ag-sym path { fill: none; }
