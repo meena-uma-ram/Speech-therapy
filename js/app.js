@@ -277,10 +277,12 @@
       (a.status === 'cancelled' ? '' : onlineBar(a, 'appt')) +
       sessionTools(a, p) +
       tabs(base, tab, [['prep', 'Goals & materials'], ['log', log ? 'Session log ✓' : 'Log session'], ['progress', 'Progress'], ['report', 'Report']]);
+    const ownGoal = function (g) { return g.status === 'active' && L.recordDept(S.state, 'goals', g) === apptDeptId(a); };
+    const noGoals = !(a.goalIds || []).length && !S.goalsForPatient(a.patientId).some(ownGoal);
 
     // Sessions booked without goals (e.g. by the front desk) log against the patient's active goals.
     let goals = (a.goalIds || []).map(function (id) { return m.goals[id]; }).filter(Boolean);
-    if (!goals.length) goals = S.goalsForPatient(a.patientId).filter(function (g) { return g.status === 'active'; });
+    if (!goals.length) goals = S.goalsForPatient(a.patientId).filter(ownGoal);
 
     if (tab === 'prep') {
       // Another department's materials are not shared: list only the ones this person can see.
@@ -288,7 +290,7 @@
       const packed = S.state.packed[a.date] || {};
       html += courseworkPanel(a, p);
       html += '<section><h2>Goals for this session</h2>';
-      if (!goals.length) html += '<p class="muted">No goals selected. <button class="link" data-action="edit-appt" data-id="' + a.id + '">Choose goals</button></p>';
+      if (!goals.length) html += noGoals ? '<p class="muted">No goals for this visit. Write a visit note under <a href="' + base + '?tab=log">Log session</a>.</p>' : '<p class="muted">No goals selected. <button class="link" data-action="edit-appt" data-id="' + a.id + '">Choose goals</button></p>';
       html += goals.map(function (g) {
         const st = L.goalStats(L.goalSeries(g.id, S.logsForPatient(p.id)), g.targetAccuracy);
         return '<article class="card goal-card"><div class="card-head"><div><span class="chip">' + esc(g.area) + '</span> <strong>' + esc(g.title) + '</strong></div>' +
@@ -341,7 +343,7 @@
   function sessionLogForm(a, goals, log) {
     const entries = {};
     (log ? log.entries : []).forEach(function (e) { entries[e.goalId] = e; });
-    if (!goals.length) return '<p class="muted">Add goals to this session before logging.</p>';
+    if (!goals.length) return visitNoteForm(a, log);
     return '<form id="log-form" data-appt="' + a.id + '">' + goals.map(function (g) {
       const e = entries[g.id] || {};
       return '<fieldset class="card log-entry" data-goal="' + g.id + '"><legend><span class="chip">' + esc(g.area) + '</span> ' + esc(g.title) +
@@ -363,6 +365,31 @@
       '<div class="actions"><button type="submit" class="btn btn-primary">Save &amp; create report</button></div></form>';
   }
 
+  /* A visit with no SMART goals (a hearing test, a fitting, a consultation): what was done, findings, plan. */
+  function visitNoteForm(a, log) {
+    const l = log || {};
+    const did = l.done != null ? l.done : (a.payment && a.payment.service) || a.service || '';
+    return '<form id="log-form" data-appt="' + a.id + '"><div class="card">' +
+      '<p class="small muted">No goals for this visit, so write a visit note. Tests and fittings have their own forms below; this note says what happened today.</p>' +
+      '<label>What was done<input name="done" value="' + esc(did) + '" placeholder="e.g. Implant mapping, both sides; aided testing"></label>' +
+      '<label>Findings and notes<textarea name="notes" rows="5" placeholder="What you found, how the patient was, anything the next clinician should know">' + esc(l.notes || '') + '</textarea></label>' +
+      '<label>Plan / next step<textarea name="plan" rows="2" placeholder="e.g. Review in 3 months; refer to AVT">' + esc(l.plan || '') + '</textarea></label>' +
+      '<label>Advice for home<textarea name="homework" rows="2" placeholder="What the family should do or watch for">' + esc(l.homework || '') + '</textarea></label></div>' +
+      '<div class="actions"><button type="submit" class="btn btn-primary">Save visit note</button></div></form>' + visitForms(a);
+  }
+  /* The assessment forms (tests, fittings…) filled in on the day of this visit, and a way to add one. */
+  function visitForms(a) {
+    const dep = apptDeptId(a), d = S.dept(dep);
+    if (!d || isSpeechDept(d)) return '';
+    const evs = S.state.evaluations.filter(function (x) { return x.patientId === a.patientId && x.deptId === dep && x.date === a.date; });
+    return '<section class="card"><h2>Forms from this visit</h2>' +
+      (evs.length ? '<ul class="list">' + evs.map(function (x) {
+        return '<li><a class="row" href="#/eval/' + x.id + '"><div><strong>' + esc((L.TEMPLATES[x.template] || { label: x.template }).label) + '</strong><div class="muted small">' + esc(L.evaluationSummary(x) || '') + '</div></div>' +
+          (x.status === 'draft' ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</a></li>';
+      }).join('') + '</ul>' : '<p class="muted small">None yet.</p>') +
+      (me().deptId === dep ? '<button class="btn btn-sm" data-action="new-eval" data-patient="' + a.patientId + '">+ Add a form (test, fitting…)</button>' : '') + '</section>';
+  }
+
   function reportPanel(log, p, m) {
     const text = log.reportText || L.clientReport({ patient: p, log: log, goalsById: m.goals, therapist: S.state.settings.therapistName });
     const allowed = p.consent && p.consent.shareReports;
@@ -378,28 +405,80 @@
       '</div></section>';
   }
 
+  /* Where a patient stands for me: in my department if I have one, else across the clinic. */
+  function careState(p) {
+    const u = me(), eps = S.episodesFor(p.id).filter(function (e) { return e.status !== 'declined'; });
+    const mine = u.deptId && !L.isOrgLead(u) ? eps.filter(function (e) { return e.deptId === u.deptId; }) : [];
+    const pool = mine.length ? mine : eps;
+    if (p.status === 'requested') return 'waiting';
+    if (pool.some(function (e) { return e.status === 'active'; }) || (!mine.length && p.status === 'active')) return 'care';
+    if (pool.some(function (e) { return ['waiting', 'referred', 'desk'].indexOf(e.status) >= 0; }) || (!mine.length && ['waiting', 'referred'].indexOf(p.status) >= 0)) return 'waiting';
+    if (pool.length && pool.every(function (e) { return e.status === 'discharged'; }) || p.status === 'discharged') return 'discharged';
+    return 'other';
+  }
+  const CARE_LABEL = { care: 'In care', waiting: 'Waiting', discharged: 'Discharged' };
   function viewPatients(params) {
-    const st = S.state;
-    const fAge = params.age || '', fCond = params.condition || '', fFirst = params.first || '';
+    const st = S.state, u = me(), t = L.todayISO();
+    const fAge = params.age || '', fCond = params.condition || '', fFirst = params.first || '', q = (params.q || '').trim().toLowerCase();
+    const tab = ['care', 'waiting', 'discharged', 'all'].indexOf(params.tab) >= 0 ? params.tab : 'care';
+    const sort = params.sort || (tab === 'discharged' ? 'discharged' : 'name');
     const mine = visiblePatients();
+    const state = {}; mine.forEach(function (p) { state[p.id] = careState(p); });
+    const count = function (k) { return mine.filter(function (p) { return k === 'all' || state[p.id] === k; }).length; };
+    // Visits: mine (my department's) when I have a department, else all.
+    const myDept = u.deptId && !L.isOrgLead(u) ? u.deptId : '';
+    const visits = {};
+    st.appointments.forEach(function (a) {
+      if (a.busy || (myDept && apptDeptId(a) !== myDept)) return;
+      const v = visits[a.patientId] = visits[a.patientId] || { last: '', next: '' };
+      if (a.status === 'attended' && a.date > v.last) v.last = a.date;
+      if (a.status === 'scheduled' && a.date >= t && (!v.next || (a.date + a.time) < v.next)) v.next = a.date + a.time;
+    });
+    const dischargedOn = function (p) {
+      const eps = S.episodesFor(p.id).filter(function (e) { return e.status === 'discharged' && (!myDept || e.deptId === myDept); });
+      return eps.map(function (e) { return e.closedAt || ''; }).sort().pop() || String(p.dischargedAt || '').slice(0, 10);
+    };
+    const firstCame = function (p) { return String(p.registeredAt || p.referredAt || '').slice(0, 10); };
     const conds = mine.map(function (p) { return p.condition; }).filter(function (c, i, arr) { return c && arr.indexOf(c) === i; }).sort();
-    const shown = mine.filter(function (p) { return (!fAge || L.ageGroup(p) === fAge) && (!fCond || p.condition === fCond) && (!fFirst || L.firstDeptOf(S.state, p) === fFirst); });
-    let html = '<header class="page-head"><div><h1>Patients</h1><p class="muted">' + mine.length + ' records you can access</p></div>' +
-      (me().role !== 'student' ? '<button class="btn btn-primary" data-action="new-patient">' + (me().role === 'admin' ? '+ Register walk-in' : '+ Request a patient') + '</button>' : '') + '</header>';
+    const shown = mine.filter(function (p) {
+      return (tab === 'all' || state[p.id] === tab) && (!fAge || L.ageGroup(p) === fAge) && (!fCond || p.condition === fCond) && (!fFirst || L.firstDeptOf(S.state, p) === fFirst) &&
+        (!q || (p.name + ' ' + (p.caseCode || '') + ' ' + (p.guardian || '')).toLowerCase().indexOf(q) >= 0);
+    });
+    const SORTS = { name: 'Name A–Z', last: 'Last visit (recent first)', next: 'Next visit (soonest first)', first: 'First came (newest first)', discharged: 'Discharged (recent first)' };
+    const by = {
+      name: function (a, b) { return a.name.localeCompare(b.name); },
+      last: function (a, b) { return ((visits[b.id] || {}).last || '').localeCompare((visits[a.id] || {}).last || '') || a.name.localeCompare(b.name); },
+      next: function (a, b) { const x = (visits[a.id] || {}).next || '9', y = (visits[b.id] || {}).next || '9'; return x.localeCompare(y) || a.name.localeCompare(b.name); },
+      first: function (a, b) { return firstCame(b).localeCompare(firstCame(a)) || a.name.localeCompare(b.name); },
+      discharged: function (a, b) { return dischargedOn(b).localeCompare(dischargedOn(a)) || a.name.localeCompare(b.name); }
+    }[sort] || function (a, b) { return a.name.localeCompare(b.name); };
+    const qs = function (o) {
+      const v = Object.assign({ tab: tab, sort: params.sort || '', q: params.q || '', age: fAge, condition: fCond, first: fFirst }, o);
+      return '#/patients?' + Object.keys(v).filter(function (k) { return v[k]; }).map(function (k) { return k + '=' + encodeURIComponent(v[k]); }).join('&');
+    };
+    let html = '<header class="page-head"><div><h1>Patients</h1><p class="muted">' + mine.length + ' records you can access' + (myDept ? ' · status in ' + esc(deptName(myDept)) : '') + '</p></div>' +
+      (u.role !== 'student' ? '<button class="btn btn-primary" data-action="new-patient">' + (u.role === 'admin' ? '+ Register walk-in' : '+ Request a patient') + '</button>' : '') + '</header>';
     if (!mine.length) return html + '<div class="empty"><p>No patients yet.</p></div>';
-    html += '<div class="filters" id="patient-filters">' +
+    html += '<nav class="tabs">' + [['care', 'In care'], ['waiting', 'Waiting'], ['discharged', 'Discharged'], ['all', 'All']].map(function (x) {
+      return '<a class="tab' + (tab === x[0] ? ' active' : '') + '" href="' + qs({ tab: x[0], sort: '' }) + '">' + x[1] + ' (' + count(x[0]) + ')</a>';
+    }).join('') + '</nav>';
+    html += '<div class="filters" id="patient-filters" data-tab="' + tab + '">' +
+      '<input type="search" name="q" value="' + esc(params.q || '') + '" placeholder="Search name or case code" aria-label="Search patients">' +
+      '<select name="sort" aria-label="Sort">' + Object.keys(SORTS).map(function (k) { return opt(k, 'Sort: ' + SORTS[k], sort === k); }).join('') + '</select>' +
       '<select name="age" aria-label="Adult or child">' + opt('', 'Adults & children') + opt('Child', 'Children', fAge === 'Child') + opt('Adult', 'Adults', fAge === 'Adult') + '</select>' +
       '<select name="condition" aria-label="Case type">' + opt('', 'All case types') + conds.map(function (c) { return opt(c, c, fCond === c); }).join('') + '</select>' +
       '<select name="first" aria-label="First came to">' + opt('', 'First came to: any department') + S.departments().map(function (d) { return opt(d.id, 'First came to ' + d.name, fFirst === d.id); }).join('') + '</select></div>';
-    if (!shown.length) return html + '<div class="empty"><p>No patients match.</p></div>';
-    html += '<ul class="list">' + shown.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }).map(function (p) {
+    if (!shown.length) return html + '<div class="empty"><p>' + (tab === 'discharged' && !q && !fAge && !fCond && !fFirst ? 'No discharged patients yet. When you discharge someone their file moves here; nothing is deleted.' : 'No patients match.') + '</p></div>';
+    const fmt = function (d) { return d ? L.formatDate(d.slice(0, 10), { day: 'numeric', month: 'short', year: d.slice(0, 4) === t.slice(0, 4) ? undefined : 'numeric' }) : ''; };
+    html += '<ul class="list">' + shown.slice().sort(by).map(function (p) {
       const goals = S.goalsForPatient(p.id).filter(function (g) { return g.status === 'active'; });
-      const next = st.appointments.filter(function (a) { return a.patientId === p.id && a.date >= L.todayISO() && a.status !== 'cancelled'; })
-        .sort(function (a, b) { return (a.date + a.time).localeCompare(b.date + b.time); })[0];
-      return '<li><a class="row" href="#/patients/' + p.id + '"><div><strong>' + esc(nm(p)) + '</strong> ' + caseTag(p) + statusPill(p) +
-        '<div class="muted small">' + (me().role === 'admin' ? '' : esc(p.diagnosis || '')) + (p.dob ? ' · Age ' + L.age(p.dob) : '') + '</div></div>' +
-        '<div class="right small"><div>' + goals.length + ' active goal' + (goals.length === 1 ? '' : 's') + '</div>' +
-        '<div class="muted">' + (next ? 'Next: ' + esc(L.formatDate(next.date, { month: 'short', day: 'numeric' })) + ' ' + esc(L.formatTime(next.time)) : 'No upcoming session') + '</div></div></a></li>';
+      const v = visits[p.id] || {}, cs = state[p.id];
+      const badge = cs === 'other' ? statusPill(p) : ' <span class="badge ' + { care: 'badge-info', waiting: 'badge-warn', discharged: 'badge-muted' }[cs] + '">' + CARE_LABEL[cs] + (cs === 'discharged' && dischargedOn(p) ? ' ' + esc(fmt(dischargedOn(p))) : '') + '</span>';
+      return '<li><a class="row" href="#/patients/' + p.id + '"><div><strong>' + esc(nm(p)) + '</strong> ' + caseTag(p) + badge +
+        '<div class="muted small">' + esc(p.caseCode || '') + (u.role === 'admin' ? '' : p.diagnosis ? ' · ' + esc(p.diagnosis) : '') + (p.dob ? ' · Age ' + L.age(p.dob) : '') + '</div></div>' +
+        '<div class="right small">' + (goals.length ? '<div>' + goals.length + ' active goal' + (goals.length === 1 ? '' : 's') + '</div>' : '') +
+        '<div class="muted">' + (v.last ? 'Last visit ' + esc(fmt(v.last)) : 'No visits yet') + '</div>' +
+        '<div class="muted">' + (v.next ? 'Next: ' + esc(fmt(v.next.slice(0, 10))) + ' ' + esc(L.formatTime(v.next.slice(10))) : cs === 'discharged' ? '' : 'No upcoming session') + '</div></div></a></li>';
     }).join('') + '</ul>';
     return html;
   }
@@ -412,7 +491,7 @@
     const desk = me().role === 'admin';
     const deptCare = S.episodesFor(p.id).some(function (e) { return ['waiting', 'active'].indexOf(e.status) >= 0 && !isSpeechDept(S.dept(e.deptId)); }) || S.evaluationsFor(p.id).length > 0;
     const team = careTeam(p);
-    const tab = desk ? 'record' : params.tab || (team.length > 1 ? 'team' : p.status === 'active' ? 'goals' : deptCare ? 'evals' : 'record');
+    const tab = desk ? 'record' : params.tab || (team.length > 1 ? 'team' : p.status === 'active' ? 'goals' : team.length ? 'team' : deptCare ? 'evals' : 'record');
     const base = '#/patients/' + p.id;
     const goals = S.goalsForPatient(p.id);
     const logs = S.logsForPatient(p.id);
@@ -455,15 +534,18 @@
   }
 
   function journalEntry(log, m) {
-    return '<article class="card"><div class="card-head"><div>' + deptChip('logs', log) + '<strong>' + esc(L.formatDate(log.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })) + '</strong></div>' +
+    const hasEntries = (log.entries || []).length > 0;
+    return '<article class="card"><div class="card-head"><div>' + deptChip('logs', log) + '<strong>' + esc(L.formatDate(log.date, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })) + '</strong>' +
+      (log.done ? ' · ' + esc(log.done) : '') + (log.by ? ' <span class="muted small">· ' + esc(userName(log.by)) + '</span>' : '') + '</div>' +
       (log.appointmentId ? '<a class="small" href="#/session/' + log.appointmentId + '?tab=log">Open</a>' : '') + '</div>' +
-      '<div class="table-wrap"><table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
+      (!hasEntries ? '' : '<div class="table-wrap"><table class="tbl"><thead><tr><th>Goal</th><th>Trials</th><th>Acc.</th><th>Cueing</th><th>Progress</th></tr></thead><tbody>' +
       (log.entries || []).map(function (e) {
         const g = m.goals[e.goalId];
         return '<tr><td>' + esc(g ? g.title : '(deleted goal)') + (e.note ? '<div class="muted small">' + esc(e.note) + '</div>' : '') + '</td><td>' + esc(e.trials != null ? e.correct + '/' + e.trials : '') + '</td><td>' +
           esc(e.accuracy != null ? e.accuracy + '%' : '') + '</td><td>' + esc(e.cueing || '') + '</td><td>' + esc(L.PROGRESS_LABELS[e.progress] || '') + '</td></tr>';
-      }).join('') + '</tbody></table></div>' +
+      }).join('') + '</tbody></table></div>') +
       (log.notes ? '<p class="small"><strong>Notes:</strong> ' + esc(log.notes) + '</p>' : '') +
+      (log.plan ? '<p class="small"><strong>Plan:</strong> ' + esc(log.plan) + '</p>' : '') +
       (log.homework ? '<p class="small"><strong>Home practice:</strong> ' + esc(log.homework) + '</p>' : '') + '</article>';
   }
 
@@ -2119,11 +2201,19 @@
     return h + meetingBadge(a);
   }
 
-  function countsLine(p) {
+  function countsLine(p, deptId) {
+    const dd = deptId && S.dept(deptId);
+    if (dd && dd.discipline !== 'slp') {
+      // Other departments have no allotted course: count this department's visits.
+      const c2 = L.sessionCounts(S.appointmentsFor(p.id).filter(function (a) { return !a.busy && L.apptDept(S.state, a) === dd.id; }), 0);
+      return '<span class="counts"><strong>' + c2.attended + '</strong> visit' + (c2.attended === 1 ? '' : 's') + ' to ' + esc(dd.name) + ' attended' +
+        (c2.missed ? ' · <span class="bad">' + c2.missed + ' did not attend</span>' : '') + (c2.cancelled ? ' · ' + c2.cancelled + ' cancelled' : '') + ' · ' + c2.upcoming + ' coming up</span>';
+    }
     // Sessions allotted are speech therapy's: other departments' sessions don't count against them.
     const slt = L.deptByDiscipline(S.state, 'slp');
     const c = L.sessionCounts(S.appointmentsFor(p.id).filter(function (a) { return !slt || L.apptDept(S.state, a) === slt; }), p.sessionsAllotted);
-    return '<span class="counts"><strong>' + c.attended + '</strong> of ' + c.allotted + ' sessions attended' +
+    if (!c.allotted && !c.attended && !c.upcoming) return '';
+    return '<span class="counts"><strong>' + c.attended + '</strong> of ' + c.allotted + ' speech therapy sessions attended' +
       (c.missed ? ' · <span class="bad">' + c.missed + ' did not attend</span>' : '') +
       (c.cancelled ? ' · ' + c.cancelled + ' cancelled' : '') +
       (c.rescheduled ? ' · ' + c.rescheduled + ' rescheduled' : '') +
@@ -2136,7 +2226,7 @@
     const run = canRunSession(a, p);
     const obs = (a.observers || []);
     const st = a.status;
-    let h = '<section class="card session-tools"><div class="st-row"><div>' + countsLine(p) + '</div>' +
+    let h = '<section class="card session-tools"><div class="st-row"><div>' + countsLine(p, apptDeptId(a)) + '</div>' +
       (run ? '<div class="head-actions"><button class="btn btn-sm" data-action="reschedule" data-id="' + a.id + '">Reschedule</button>' +
         '<button class="btn btn-sm" data-action="invite" data-id="' + a.id + '">Invite to observe</button></div>' : '') + '</div>';
     if (run) {
@@ -3945,10 +4035,20 @@
     'decline-ref': function (el) { declineForm(el.dataset.id); },
     'allot-ep': function (el) { allotEpisodeForm(el.dataset.id); },
     'close-ep': function (el) {
-      const res = S.pathway('closeEpisode', el.dataset.id);
-      if (res.error) { toast(res.error); return; }
-      S.audit((res.episode.status === 'discharged' ? 'Discharged from ' : 'Reopened in ') + deptName(res.episode.deptId), res.episode.patientId);
-      render();
+      const ep = S.state.episodes.find(function (e) { return e.id === el.dataset.id; });
+      const done = function (opts) {
+        const res = S.pathway('closeEpisode', el.dataset.id, opts || {});
+        if (res.error) { toast(res.error); return; }
+        S.audit((res.episode.status === 'discharged' ? 'Discharged from ' : 'Reopened in ') + deptName(res.episode.deptId), res.episode.patientId);
+        if (res.episode.status === 'discharged') toast('Discharged. The file stays under Patients → Discharged.');
+        render();
+      };
+      if (!ep || ep.status === 'discharged') { done(); return; }
+      openModal('Discharge from ' + deptName(ep.deptId) + ' – ' + pseud(S.patient(ep.patientId)),
+        '<p class="small muted">The patient\'s file is kept. Everyone who cared for them can still open it under Patients → Discharged.</p>' +
+        '<label>Reason<select name="reason">' + L.DISCHARGE_REASONS.map(function (r, i) { return opt(r, r, i === 0); }).join('') + '</select></label>' +
+        '<label>Discharge summary<textarea name="note" rows="5" placeholder="Where they started, what changed, devices or advice given, when to come back"></textarea></label>',
+        function (fd) { done({ reason: fd.get('reason'), note: fd.get('note') }); });
     },
     'new-intake': function () { patientForm(null, { intake: true }); },
     'leave-answer': function (el) {
@@ -5512,8 +5612,8 @@
   function homeTodo(u, todays) {
     const items = [], t = L.todayISO();
     if (todays.length) items.push({ label: todays.length + ' session' + (todays.length === 1 ? '' : 's') + ' today' + (todays[0] ? ' · next ' + L.formatTime(todays[0].time) + ' ' + pseud(S.patient(todays[0].patientId)) : ''), href: homeHref(t) });
-    const recent = visibleAppts(S.state.appointments).filter(function (a) { return mineAppt(a) && a.date <= t && a.date >= L.addDays(t, -7) && a.status === 'attended' && !S.logForAppointment(a.id); });
-    if (recent.length) items.push({ label: recent.length + ' session note' + (recent.length === 1 ? '' : 's') + ' to write', href: '#/session/' + recent[0].id + '?tab=log', alert: true });
+    const recent = visibleAppts(S.state.appointments).filter(function (a) { return mineAppt(a) && a.date <= t && a.date >= L.addDays(t, -30) && a.status === 'attended' && !S.logForAppointment(a.id); });
+    if (recent.length) items.push({ label: recent.length + ' visit note' + (recent.length === 1 ? '' : 's') + ' to write', href: '#/session/' + recent[0].id + '?tab=log', alert: true });
     const seen = {};
     todays.forEach(function (a) {
       if (seen[a.patientId]) return; seen[a.patientId] = true;
@@ -5694,13 +5794,43 @@
         (e ? ' <span class="small">' + esc(L.EPISODE_STATUS[e.status] || e.status) + '</span>' : '') + (t.dept.id === me().deptId ? ' <span class="pocket-mine" title="Your department">●</span>' : '') + '</a>';
     }).join('') + '<a class="pocket' + (sel === 'all' ? ' on' : '') + '" href="#/patients/' + p.id + '?tab=team&dept=all">All</a></nav>';
   }
+  function originLabel(e) {
+    if (e.origin && e.origin.kind === 'department' && S.dept(e.deptId) && e.origin.label.indexOf(S.dept(e.deptId).name + ' · ') === 0) return 'Booked directly by ' + e.origin.label.replace(' · ', ' (') + ')';
+    return e.origin ? e.origin.label : L.EPISODE_SOURCE[e.source] || '—';
+  }
   function pocketArrival(p, d, e) {
     if (!e) return '';
     const appts = S.state.appointments.filter(function (a) { return a.patientId === p.id && !a.busy && L.apptDept(S.state, a) === d.id; });
-    const att = appts.filter(function (a) { return a.status === 'attended'; }).length;
-    return '<div class="pocket-arrival small"><div><span class="muted">Arrived</span> ' + esc(fmtDay(e.openedAt)) + '</div><div><span class="muted">Came from</span> ' + esc(e.origin ? e.origin.label : L.EPISODE_SOURCE[e.source] || '—') + '</div>' +
+    const n = function (st) { return appts.filter(function (a) { return a.status === st; }).length; };
+    const parts = [[n('attended'), 'attended'], [n('missed'), 'did not attend'], [n('cancelled'), 'cancelled'], [appts.filter(function (a) { return a.status === 'scheduled' && a.date >= L.todayISO(); }).length, 'coming up']]
+      .filter(function (x) { return x[0]; }).map(function (x) { return x[0] + ' ' + x[1]; });
+    return '<div class="pocket-arrival small"><div><span class="muted">Arrived</span> ' + esc(fmtDay(e.openedAt)) + '</div><div><span class="muted">Came from</span> ' + esc(originLabel(e)) + '</div>' +
       (e.reason ? '<div><span class="muted">Concern here</span> ' + esc(e.reason) + '</div>' : '') +
-      '<div><span class="muted">Sessions</span> ' + att + ' attended of ' + appts.filter(function (a) { return a.status !== 'cancelled'; }).length + ' booked</div></div>';
+      '<div><span class="muted">Visits to ' + esc(d.name) + '</span> ' + esc(parts.join(' · ') || 'none yet') + '</div>' +
+      (e.status === 'discharged' ? '<div><span class="muted">Discharged</span> ' + esc(fmtDay(e.closedAt)) + (e.closeReason ? ' · ' + esc(e.closeReason) : '') + '</div>' : '') + '</div>' +
+      (e.status === 'discharged' && e.closeNote ? '<p class="small pre"><span class="muted">Discharge summary:</span> ' + esc(e.closeNote) + '</p>' : '') +
+      visitList(p, d, appts);
+  }
+  /* Every past visit to this department: what was done, by whom, and its note (or that it has none). */
+  function visitList(p, d, appts) {
+    const past = appts.filter(function (a) { return a.date <= L.todayISO() && a.status !== 'scheduled'; }).sort(function (a, b) { return (b.date + b.time).localeCompare(a.date + a.time); });
+    if (!past.length) return '';
+    const mine = me().deptId === d.id;
+    const missing = past.filter(function (a) { return a.status === 'attended' && !S.logForAppointment(a.id); }).length;
+    const evOn = {};
+    S.state.evaluations.forEach(function (x) { if (x.patientId === p.id && x.deptId === d.id && (mine || x.status === 'completed')) (evOn[x.date] = evOn[x.date] || []).push(x); });
+    return '<details class="visits"' + (mine && missing ? ' open' : '') + '><summary><strong>Visit notes</strong> <span class="muted small">(' + past.length + ' past visit' + (past.length === 1 ? '' : 's') +
+      (missing ? ' · <span class="text-warn">' + missing + ' without a note</span>' : '') + ')</span></summary><ul class="list visit-list">' + past.map(function (a) {
+      const log = S.logForAppointment(a.id), forms = evOn[a.date] || [];
+      const what = (log && log.done) || (a.payment && a.payment.service) || '';
+      const st = a.status === 'attended' ? '' : '<span class="badge badge-muted">' + (a.status === 'missed' ? 'Did not attend' : 'Cancelled') + '</span> ';
+      const note = a.status !== 'attended' ? '' : log ? esc(log.notes || (log.entries || []).length + ' goal' + ((log.entries || []).length === 1 ? '' : 's') + ' logged') + (log.plan ? ' <span class="muted">Plan: ' + esc(log.plan) + '</span>' : '')
+        : '<span class="badge badge-warn">No note written</span>' + (mine ? ' <span class="muted">Click to write it.</span>' : '');
+      return '<li><a class="row" href="#/session/' + a.id + '?tab=log"><div><strong>' + esc(L.formatDate(a.date, { day: 'numeric', month: 'short', year: 'numeric' })) + '</strong> ' + st +
+        (what ? esc(what) : '') + ' <span class="muted small">· ' + esc(userName(L.clinicianFor(a, p))) + '</span>' +
+        (note ? '<div class="small">' + note + '</div>' : '') +
+        (forms.length ? '<div class="small muted">Forms: ' + forms.map(function (x) { return esc((L.TEMPLATES[x.template] || { label: x.template }).label); }).join(', ') + '</div>' : '') + '</div></a></li>';
+    }).join('') + '</ul></details>';
   }
 
   /* ---------- audiology: first visit, tests and the hearing aid journey ---------- */
@@ -5733,6 +5863,12 @@
       (tests.length ? '<ul class="list">' + tests.map(function (x) {
         return '<li><a class="row" href="#/eval/' + x.id + '"><div><strong>' + esc(L.TEMPLATES[x.template].label) + '</strong><div class="muted small">' + esc(fmtDay(x.date)) + ' · ' + esc(userName(x.assessorId)) + (L.evaluationSummary(x) ? ' · ' + esc(L.evaluationSummary(x)) : '') + '</div></div>' + (x.status === 'draft' ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</a></li>';
       }).join('') + '</ul>' : '<p class="muted small">No tests yet.</p>') + '</section>';
+    const implant = devicesOf(p.id).filter(function (x) { return x.status === 'active'; }).some(function (x) { return x.type === 'ci' || x.type === 'baha'; });
+    if (!j.started && ep && ep.status === 'discharged') return html;
+    if (implant && !j.started) {
+      return html + '<section class="card ha-journey"><div class="card-head"><h2>Hearing aid journey</h2>' + start('ha-recommend', 'Start for a hearing aid') + '</div>' +
+        '<p class="muted small">Not started: ' + esc(nm(p)) + ' uses an implant (see Devices; mapping is recorded there and in visit notes). Start it only if a hearing aid is planned, e.g. for the other ear.</p></section>';
+    }
     html += '<section class="card ha-journey"><div class="card-head"><h2>Hearing aid journey</h2>' + (j.next ? start(j.next.template, 'Next: ' + j.next.label, 'btn-primary') : '') + '</div>' +
       '<ol class="stages">' + j.stages.map(function (s2, i) {
         const state = s2.done ? 'done' : i === j.current + 1 ? 'next' : 'todo';
@@ -6344,7 +6480,7 @@
     if (t.dataset.nav && t.value) go('#/' + t.dataset.nav + '?date=' + t.value);
     if (t.closest('#patient-filters')) {
       const f = t.closest('#patient-filters');
-      go('#/patients?age=' + encodeURIComponent(f.querySelector('[name=age]').value) + '&condition=' + encodeURIComponent(f.querySelector('[name=condition]').value) + '&first=' + encodeURIComponent(f.querySelector('[name=first]').value));
+      go('#/patients?tab=' + encodeURIComponent(f.dataset.tab || 'care') + ['q', 'sort', 'age', 'condition', 'first'].map(function (k) { const v = f.querySelector('[name=' + k + ']').value; return v ? '&' + k + '=' + encodeURIComponent(v) : ''; }).join(''));
     }
     if (t.closest('#goal-filters')) {
       const f = t.closest('#goal-filters');
@@ -6404,12 +6540,16 @@
         date: a.date, entries: entries,
         notes: form.querySelector('[name=notes]').value.trim(), homework: form.querySelector('[name=homework]').value.trim()
       });
+      ['done', 'plan'].forEach(function (k) { const f = form.querySelector('[name=' + k + ']'); if (f) log[k] = f.value.trim(); });
+      if (!entries.length && !log.notes && !log.done) { toast('Write what was done or a note first.'); return; }
+      log.by = log.by || me().id;
       delete log.reportText; // regenerate from the updated log
       S.upsert('logs', log);
       a.status = 'attended';
       S.save();
-      toast('Session saved');
-      go('#/session/' + a.id + '?tab=report');
+      toast(entries.length ? 'Session saved' : 'Visit note saved');
+      if (entries.length) go('#/session/' + a.id + '?tab=report');
+      else { const h = '#/session/' + a.id + '?tab=log'; if (route === h) render(); else go(h); }
     }
     if (SUBMITS[form.id]) {
       ev.preventDefault();

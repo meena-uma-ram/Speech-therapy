@@ -1001,7 +1001,7 @@
     };
     open('p_kavya', 'dep_aud', 'intake', 'u_aud', 'u_desk', 'Failed newborn hearing screen; confirm and fit', 40);
     open('p_kavya', 'dep_avt', 'referral', 'u_avt', 'u_audhead', 'Listening and spoken language after hearing aid fitting', 30);
-    open('p_arjun', 'dep_aud', 'direct', 'u_aud', 'u_audhead', 'Cochlear implant follow-up and mapping', 90);
+    open('p_arjun', 'dep_aud', 'direct', 'u_aud', 'u_audhead', 'Cochlear implant follow-up and mapping', 90).origin = { kind: 'outside', label: 'Implant team, City ENT Hospital (after surgery)' };
     open('p_arjun', 'dep_avt', 'referral', 'u_avtstu', 'u_avtsup', 'AVT after implant switch-on', 80);
     open('p_zara', 'dep_bt', 'intake', 'u_bt', 'u_desk', 'Meltdowns at transitions at school and home', 30);
     open('p_zara', 'dep_ot', 'referral', 'u_otstu', 'u_otsup', 'Handwriting and sensory regulation', 20);
@@ -1234,6 +1234,52 @@
       p.registeredAt = L.addDays(ds[0], -7) + 'T09:00:00.000Z'; p.referredAt = L.addDays(ds[0], -7);
       p.dischargedAt = L.addDays(ds[ds.length - 1], 1);
       s.episodes.forEach(function (e) { if (e.patientId === p.id) { e.openedAt = p.referredAt; e.closedAt = p.dischargedAt; } });
+    });
+
+    // Every attended visit has a note, as it would in a real clinic; the audiologist's two most recent are left to write (Home shows them).
+    const NOTES = {
+      dep_aud: [['Hearing aid check', 'Aids checked and listened to; both working. Tubing replaced on the left. Datalogging 9 h/day.', 'Review in 3 months.'],
+        ['Implant mapping', 'Impedances normal. T and C levels adjusted; comfortable at all electrodes. Responds to Ling 6 at 1 m.', 'Map review in 6 weeks; AVT to continue.'],
+        ['Hearing test (PTA)', 'Thresholds stable compared with the last test. Good reliability.', 'Annual review.'],
+        ['Tympanometry', 'Type A both ears. No middle-ear involvement today.', 'No action.'],
+        ['Hearing aid fitting', 'Fine-tuned to targets; real-ear checked. Parent confident with insertion and battery change.', 'Follow-up in 2 weeks.']],
+      dep_avt: [['AVT session', 'Ling 6 at 2 m: 6/6 detected. Worked on auditory memory (2 critical elements). Parent led the turn-taking game well.', 'Practise "listen first" before showing pictures.'],
+        ['AVT session', 'Following 2-step directions in quiet; harder with background noise. Introduced new vocabulary: kitchen items.', 'Use the new words at meal times.'],
+        ['AVT session', 'Good listening throughout; spontaneous 3-word phrases. Coached parent on expansion.', 'Read the picture book daily, expanding his phrases.']],
+      dep_ot: [['OT session', 'Sensory circuit before table work; sat for 10 minutes. Pencil grip improving with the triangular grip.', 'Heavy work before homework.']],
+      dep_bt: [['Behaviour session', 'Visual timetable used for transitions; 2 meltdowns (down from 5). ABC data reviewed with mother.', 'Use first–then board at home.']],
+      dep_pt: [['Physio session', 'Knee flexion 105°. Gait training with one stick; stairs with rail.', 'Home exercises twice daily.']],
+      dep_paed: [['Consultation', 'Growth on the 25th centile. Development reviewed; fine motor still behind.', 'Continue OT; review in 3 months.']],
+      dep_neuro: [['Consultation', 'Seizure-free for 6 weeks on current dose. No side effects reported.', 'Continue; EEG before the next visit.']],
+      dep_ent: [['Consultation', 'Bilateral glue ear on otoscopy. Discussed grommets with the family.', 'Hearing test and tympanometry, then decide.']],
+      dep_slt: [['Therapy session', 'Worked on /s/ in words: about 70% with a visual cue. Good attention.', 'Practise the word list 5 minutes a day.']],
+      dep_dx: [['Assessment', 'Assessment completed; report written.', 'Discuss results with the family.']]
+    };
+    // Audiology visits billed as what fits the patient: Arjun has an implant (mapping); nobody else has one (fitting instead).
+    const audSvc = function (name) { return s.services.find(function (x) { return x.deptId === 'dep_aud' && x.name === name; }); };
+    s.appointments.forEach(function (a) {
+      if (a.id.indexOf('h_') !== 0 || a.deptId !== 'dep_aud' || !a.payment) return;
+      const want = a.patientId === 'p_arjun' ? 'Implant mapping' : a.payment.service === 'Implant mapping' ? 'Hearing aid fitting' : '';
+      const sv = want && audSvc(want);
+      if (sv) { Object.assign(a.payment, { serviceId: sv.id, service: sv.name, amount: sv.price }); a.duration = sv.minutes; }
+    });
+    const leaveForAud = s.appointments.filter(function (a) { return a.deptId === 'dep_aud' && a.status === 'attended' && a.clinicianId === 'u_aud' && a.patientId.indexOf('p_past_') !== 0 && a.date >= L.addDays(t, -30); })
+      .sort(function (a, b) { return b.date.localeCompare(a.date); }).slice(0, 2).map(function (a) { return a.id; });
+    s.appointments.forEach(function (a, i) {
+      if (a.id.indexOf('h_') !== 0 || a.status !== 'attended' || leaveForAud.indexOf(a.id) >= 0) return;
+      if (s.logs.some(function (l) { return l.appointmentId === a.id; })) return;
+      const dep = a.deptId || 'dep_slt', pool = NOTES[dep] || NOTES.dep_slt;
+      const svc = a.payment && a.payment.service;
+      let n = pool.find(function (x) { return x[0] === svc; }) || pool[i % pool.length];
+      if (dep === 'dep_aud' && svc && n[0] !== svc) n = [svc, svc === 'ABR' ? 'ABR under natural sleep. Responses present; thresholds recorded in the test form.' : svc === 'OAE screen' ? 'TEOAEs recorded; result in the test form.' : 'Done as planned; results in the test form.', 'Discuss results at the next visit.'];
+      if (dep === 'dep_aud' && a.patientId === 'p_arjun') n = NOTES.dep_aud[1];
+      s.logs.push({ id: 'log_' + a.id, appointmentId: a.id, patientId: a.patientId, date: a.date, entries: [], done: (a.payment && a.payment.service) || n[0], notes: n[1], plan: n[2], homework: '', by: a.clinicianId || 'u_ther', deptId: a.deptId });
+    });
+    // Past patients: a discharge summary on each closed episode.
+    s.episodes.forEach(function (e) {
+      if (e.patientId.indexOf('p_past_') !== 0 || e.status !== 'discharged' || e.closeNote) return;
+      e.closeReason = 'Goals met';
+      e.closeNote = 'Course of care completed. Goals met; family given a home plan. Come back if new concerns.';
     });
 
     // Patients still in speech therapy have enough sessions allotted for what they have had and what is booked.

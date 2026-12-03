@@ -258,6 +258,7 @@
     { id: 'dep_dx', name: 'Diagnostics', code: 'DX', discipline: 'slp-dx', specialty: '', active: true },
     { id: 'dep_slt', name: 'Speech therapy', code: 'SLT', discipline: 'slp', specialty: '', active: true }
   ];
+  const DISCHARGE_REASONS = ['Goals met', 'Plan complete; review as needed', 'Moved to another department', 'Family chose to stop', 'Moved away', 'Did not attend', 'Other'];
   const EPISODE_STATUS = { referred: 'Requested', desk: 'At front desk', waiting: 'Waiting list', active: 'In care', discharged: 'Discharged', declined: 'Declined' };
   const EPISODE_SOURCE = { intake: 'Walk-in at the front desk', referral: 'Request', direct: 'Came to the department' };
   // Where a patient came from, shown on every request and waiting list.
@@ -339,7 +340,8 @@
     const mine = (episodes || []).filter(function (e) { return e.patientId === p.id && e.deptId === user.deptId && e.status !== 'declined'; });
     switch (user.role) {
       case 'supervisor': return !episodes || mine.length > 0;
-      case 'diagnostician': return p.status === 'waiting' || p.assessedBy === user.id || mine.some(function (e) { return e.status !== 'discharged'; });
+      // Discharged patients stay visible to the people who looked after them.
+      case 'diagnostician': return p.status === 'waiting' || p.assessedBy === user.id || mine.some(function (e) { return e.status !== 'discharged' || e.assignedTo === user.id; });
       case 'therapist':
       case 'student': return p.assignedTo === user.id || mine.some(function (e) { return e.assignedTo === user.id; });
       default: return false;
@@ -416,7 +418,7 @@
     if (!ep) {
       ep = { id: uid('ep'), patientId: p.id, deptId: d.id, status: 'waiting', assignedTo: '', source: a.source || 'direct',
         referralId: a.referralId || '', priority: a.priority || 'Routine', reason: a.reason || '', openedAt: todayISO(), closedAt: '',
-        origin: a.origin || (a.source === 'intake' ? { kind: 'walk-in', label: 'Walk-in' } : originOf(by, state.departments)) };
+        origin: a.origin || (a.source === 'intake' ? { kind: 'walk-in', label: 'Walk-in' } : by && by.deptId === d.id ? { kind: 'direct', label: 'Booked directly by ' + d.name + (by.name ? ' (' + by.name + ')' : '') } : originOf(by, state.departments)) };
       state.episodes.push(ep);
     } else ep.status = 'waiting';
     enterSpeechQueues(state, p, d, ep, by && by.id, a.priority, a.reason);
@@ -524,11 +526,17 @@
       subject: 'New patient – ' + (p.caseCode || '') + ' (' + d.name + ')', body: ep.reason || '' }] };
   }
 
-  function closeEpisode(state, epId) {
+  /* Discharge (with an optional summary: why, outcome, advice) or reopen. The summary stays on the record when reopened. */
+  function closeEpisode(state, epId, opts) {
     const ep = (state.episodes || []).find(function (e) { return e.id === epId; });
     if (!ep) return { error: 'Not found.' };
+    const o = opts && typeof opts === 'object' && !opts.role ? opts : {};
     if (ep.status === 'discharged') { ep.status = ep.assignedTo ? 'active' : 'waiting'; ep.closedAt = ''; }
-    else { ep.status = 'discharged'; ep.closedAt = todayISO(); }
+    else {
+      ep.status = 'discharged'; ep.closedAt = todayISO();
+      if (o.reason) ep.closeReason = String(o.reason);
+      if (o.note) ep.closeNote = String(o.note).trim();
+    }
     return { episode: ep, notes: [] };
   }
 
@@ -1855,9 +1863,9 @@
   };
   const DIARY_VIA = { phone: 'Told us by phone', visit: 'Told us at a visit', message: 'Sent by message', family: 'Entered by the family', clinician: 'Clinician’s note' };
 
-  const DEMO_VERSION = 10;
+  const DEMO_VERSION = 11;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.03 · Home, time clock, holistic record';
+  const APP_VERSION = '2026.12.03b · Visit notes, discharged patients';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -1870,7 +1878,7 @@
     ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
     EPISODE_SOURCE: EPISODE_SOURCE, ORIGINS: ORIGINS, originOf: originOf, requestNewPatient: requestNewPatient, registerAtDesk: registerAtDesk, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
-    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
+    admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, DISCHARGE_REASONS: DISCHARGE_REASONS, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
     canSeeMaterial: canSeeMaterial, canManageAccount: canManageAccount, sameDepartment: sameDepartment,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
     hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,

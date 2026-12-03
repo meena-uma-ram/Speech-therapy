@@ -1034,3 +1034,10 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 .seg-toggle a { padding: 6px 10px; text-decoration: none; color: inherit; }
 .seg-toggle a.on { background: var(--primary); color: var(--primary-ink); }
 @media print { .me-menu, .mic-btn { display: none !important; } }
+
+/* Visit notes in a department pocket */
+.visits { margin: .5rem 0 .75rem; }
+.visits > summary { cursor: pointer; padding: .35rem 0; }
+.visit-list li .row { padding: .45rem .6rem; }
+.text-warn { color: var(--warn, #9a5b00); font-weight: 600; }
+#patient-filters input[type=search] { min-width: 14rem; }
