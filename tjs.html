@@ -1055,6 +1055,13 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 .text-warn { color: var(--warn, #9a5b00); font-weight: 600; }
 #patient-filters input[type=search] { min-width: 14rem; }
 
+/* Clinics on this browser (lock, sign-in and setup screens) */
+.clinic-switch { margin-top: 1.25rem; padding-top: .9rem; border-top: 1px solid var(--line, #e3e0d8); }
+.clinic-switch .meta-label { margin: 0 0 .4rem; }
+.clinic-switch .actions { justify-content: flex-start; margin: 0 0 .4rem; }
+.me-clinics { margin: .6rem 0 0; }
+#setup-go[disabled] { opacity: .75; cursor: progress; }
+
 </style>
 </head>
 <body>
@@ -2966,7 +2973,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 
   const DEMO_VERSION = 11;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.03b · Visit notes, discharged patients';
+  const APP_VERSION = '2026.12.03c · Several clinics per browser, visit notes';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -3953,11 +3960,16 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
   const Sync = window.Sync;
   const C = window.Consent;
   const REMOTE = !!(window.document && document.querySelector('meta[name="therapy-server"]'));
-  // Two workspaces per device, kept apart: the demo (fake data, for showing people) and the clinic (real data, starts empty).
+  // Workspaces on one browser, kept apart: the demo (fake data, for showing people) and one or more clinics (real data, each
+  // starting empty). The first clinic keeps the original storage keys; each further clinic has its own ('clinic-<id>'):
+  // its own data, encryption passphrase, patient keys, files and accounts. Nobody signed in to one clinic can see another.
   const BASE_KEY = 'speech-therapy-planner-v1';
   const WS_KEY = 'tjs-workspace';
+  const CLINICS_KEY = 'tjs-clinics'; // [{ ws, name, at }]: only the names, so the sign-in screen can offer them
+  const LAST_CLINIC_KEY = 'tjs-last-clinic';
+  const isClinicWs = function (ws) { return ws === 'clinic' || /^clinic-[a-z0-9]{4,20}$/.test(ws || ''); };
   const WORKSPACE = REMOTE ? '' : pickWorkspace();
-  const KEY = WORKSPACE === 'demo' ? BASE_KEY + '-demo' : BASE_KEY;
+  const KEY = WORKSPACE === 'demo' ? BASE_KEY + '-demo' : WORKSPACE && WORKSPACE !== 'clinic' ? BASE_KEY + '-' + WORKSPACE : BASE_KEY;
   const ENC_KEY = KEY + '-encrypted';
   // Per-patient keys live apart from the data and are never written into a backup.
   const KEYRING_KEY = KEY + '-patient-keys';
@@ -3998,11 +4010,32 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 
   function blank() { return JSON.parse(JSON.stringify(EMPTY)); }
 
+  /* The clinics on this browser. The first clinic is listed even if it was set up before the list existed. */
+  function clinicList() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(CLINICS_KEY) || '[]').filter(function (c) { return c && isClinicWs(c.ws); }); } catch (e) { list = []; }
+    try {
+      if (!list.some(function (c) { return c.ws === 'clinic'; }) && (localStorage.getItem(BASE_KEY + '-encrypted') || hasAccounts(localStorage.getItem(BASE_KEY)))) list.unshift({ ws: 'clinic', name: '', at: '' });
+    } catch (e) { /* storage blocked */ }
+    return list;
+  }
+  function hasAccounts(raw) { try { const o = JSON.parse(raw || 'null'); return !!(o && !o.seeded && (o.users || []).length); } catch (e) { return false; } }
+  function rememberClinic(name) {
+    if (REMOTE || !isClinicWs(WORKSPACE)) return;
+    try {
+      const list = clinicList().filter(function (c) { return c.ws !== WORKSPACE; });
+      const old = clinicList().find(function (c) { return c.ws === WORKSPACE; });
+      list.push({ ws: WORKSPACE, name: String(name || (old && old.name) || '').slice(0, 80), at: (old && old.at) || new Date().toISOString() });
+      localStorage.setItem(CLINICS_KEY, JSON.stringify(list));
+      localStorage.setItem(LAST_CLINIC_KEY, WORKSPACE);
+    } catch (e) { /* storage blocked */ }
+  }
+
   /* Which workspace this device last used. Data from before workspaces existed: demo data becomes the demo, anything else the clinic. */
   function pickWorkspace() {
     try {
       const ws = localStorage.getItem(WS_KEY);
-      if (ws === 'demo' || ws === 'clinic') return ws;
+      if (ws === 'demo' || isClinicWs(ws)) return ws;
       const raw = localStorage.getItem(BASE_KEY);
       if (localStorage.getItem(BASE_KEY + '-encrypted')) { localStorage.setItem(WS_KEY, 'clinic'); return 'clinic'; }
       if (!raw) return '';
@@ -4255,6 +4288,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     return hashPassword(pass, u.pwSalt).then(function (h) {
       if (h.pwHash !== u.pwHash) fail();
       setSession(u.id);
+      if (isClinicWs(WORKSPACE)) rememberClinic(state.settings.messaging.clinicName);
       audit('Signed in');
       return u;
     });
@@ -4267,6 +4301,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
       const u = Object.assign({ id: L.uid('use'), name: name, email: email, role: 'supervisor', mustChange: false }, h);
       state.users.push(u);
       if (clinicName) state.settings.messaging.clinicName = clinicName;
+      rememberClinic(clinicName);
       setSession(u.id);
       audit('Created the clinic\u2019s first supervisor account', null, name);
       return u;
@@ -5766,9 +5801,20 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     demoRefreshed: function () { const r = demoRefreshed; demoRefreshed = false; return r; },
     isDemo: function () { return REMOTE ? !!serverInfo.demo : WORKSPACE === 'demo'; },
     chooseWorkspace: function (ws) {
-      try { localStorage.setItem(WS_KEY, ws); sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
+      // 'my-clinic' means the clinic last used on this browser; 'clinic' is the first clinic set up here.
+      if (ws === 'my-clinic') { ws = 'clinic'; try { const last = localStorage.getItem(LAST_CLINIC_KEY); if (last && clinicList().some(function (c) { return c.ws === last; })) ws = last; } catch (e) { /* ignore */ } }
+      if (ws !== 'demo' && !isClinicWs(ws)) return;
+      try { localStorage.setItem(WS_KEY, ws); if (isClinicWs(ws)) localStorage.setItem(LAST_CLINIC_KEY, ws); sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
       location.reload();
     },
+    /* Another clinic on this browser: a new, empty workspace that asks for its own first supervisor. */
+    newClinic: function () {
+      const id = 'clinic-' + Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(6)), function (b) { return (b % 36).toString(36); }).join('');
+      try { localStorage.setItem(WS_KEY, id); sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
+      location.reload();
+    },
+    clinics: function () { return REMOTE ? [] : clinicList().map(function (c) { return { ws: c.ws, name: c.name, current: c.ws === WORKSPACE }; }); },
+    rememberClinic: rememberClinic,
     createFirstSupervisor: createFirstSupervisor,
     recordConsent: recordConsent,
     addFile: addFile,
@@ -5810,7 +5856,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     },
     rawStorage: function () {
       const out = [];
-      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.indexOf(KEY) === 0) out.push(localStorage.getItem(k)); } } catch (e) { /* blocked */ }
+      try { [KEY, ENC_KEY, KEYRING_KEY, PREFS_KEY].forEach(function (k) { const v = localStorage.getItem(k); if (v != null) out.push(v); }); } catch (e) { /* blocked */ }
       return out.join('\n');
     },
     importJSON: function (text) { return restoreInner(JSON.parse(text)); },
@@ -7074,13 +7120,26 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
       '<div class="actions"><button class="btn btn-primary" data-action="reconnect">Try again</button></div></div></div>';
   }
 
+  /* Which clinic this browser is showing, and the others it holds. Each clinic's data, passphrase and accounts are its own. */
+  function clinicName(c) { return c.name || (c.ws === 'clinic' ? 'My clinic' : 'Clinic set up on this browser'); }
+  function currentClinic() { return S.isServer() || S.isDemo() ? null : S.clinics().find(function (c) { return c.current; }) || null; }
+  function clinicSwitcher() {
+    if (S.isServer()) return '';
+    const list = S.clinics(), others = list.filter(function (c) { return !c.current; });
+    return '<div class="clinic-switch small"><p class="meta-label">' + (S.isDemo() ? 'Clinics on this browser' : others.length ? 'Other clinics on this browser' : 'Another clinic?') + '</p><div class="actions wrap">' +
+      (S.isDemo() ? list : others).map(function (c) { return '<button type="button" class="btn btn-sm" data-action="choose-workspace" data-ws="' + esc(c.ws) + '">' + esc(clinicName(c)) + ' ›</button>'; }).join('') +
+      '<button type="button" class="btn btn-sm btn-ghost" data-action="new-clinic">+ Set up a new clinic</button>' +
+      (S.isDemo() ? '' : '<button type="button" class="btn btn-sm btn-ghost" data-action="choose-workspace" data-ws="demo">Open the demo</button>') + '</div>' +
+      '<p class="muted">Each clinic keeps its own patients, accounts and passphrase. Signing in to one never shows another.</p></div>';
+  }
   function lockScreen() {
+    const c = currentClinic();
     return '<div class="lock"><form id="unlock-form" class="card lock-card">' +
-      '<h1>TJS is locked</h1><p class="muted">Patient data on this device is encrypted. Enter the passphrase to continue.</p>' +
+      '<h1>' + (c ? esc(clinicName(c)) + ' is locked' : 'TJS is locked') + '</h1><p class="muted">Patient data on this device is encrypted. Enter the passphrase to continue.</p>' +
       '<label>Passphrase<input type="password" name="pass" id="unlock-pass" autocomplete="current-password" required></label>' +
       '<p class="form-error" id="unlock-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Unlock</button></div>' +
-      '<p class="muted small">If the passphrase is lost, the data cannot be recovered. Restore from a backup instead.</p></form></div>';
+      '<p class="muted small">If the passphrase is lost, the data cannot be recovered. Restore from a backup instead.</p>' + clinicSwitcher() + '</form></div>';
   }
 
   /* ---------- diagnostics department ---------- */
@@ -7676,7 +7735,7 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     if (S.isDemo() && !srv) {
       html += '<section class="card"><h2>Demo</h2><p class="small">This is the demo workspace: fake data only, kept apart from your clinic\u2019s real records.</p><div class="actions wrap">' +
         '<button class="btn" data-action="fake-patients">+ Generate fake patients</button><button class="btn" data-action="reset-demo">Reset demo</button>' +
-        '<button class="btn" data-action="choose-workspace" data-ws="clinic">Go to my clinic</button></div></section>';
+        '<button class="btn" data-action="choose-workspace" data-ws="my-clinic">Go to my clinic</button></div></section>';
     } else if (isLead && !srv) {
       html += '<section class="card"><h2>Start over</h2><div class="actions wrap">' +
         '<button class="btn btn-danger" data-action="clear-all">Delete all patient data</button>' +
@@ -7970,15 +8029,14 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     const accounts = S.isServer() ? info.demoAccounts : S.state.seeded && S.state.users.map(function (u) { return { login: u.email || u.name, name: u.name, role: u.role, deptId: u.deptId || '', dept: u.deptId ? deptName(u.deptId) : '', title: title(u) }; });
     const demo = !!accounts;
     return '<div class="lock"><form id="login-form" class="card lock-card">' +
-      '<h1>Sign in to TJS</h1><p class="muted">Each person signs in with their own account and sees only the patients they need.</p>' +
+      '<h1>Sign in to ' + (currentClinic() ? esc(clinicName(currentClinic())) : 'TJS') + '</h1><p class="muted">Each person signs in with their own account and sees only the patients they need.</p>' +
       (S.isServer() ? '<p class="small muted">Connected to ' + esc(info.clinic || 'your clinic') + '\u2019s server at ' + esc(location.host) + (info.https ? '' : ' (use only inside the clinic VPN)') + '.</p>' : '') +
       '<label>Email or name<input name="login" id="login-name" autocomplete="username" required></label>' +
       '<label>Password<input type="password" name="pass" autocomplete="current-password"></label>' +
       '<p class="form-error" id="login-error" hidden></p>' +
       '<div class="actions"><button class="btn btn-primary" type="submit">Sign in</button></div>' +
       (demo ? demoAccountsList(accounts) : '<p class="muted small">Forgotten your password? Ask your clinical supervisor to reset it.</p>') +
-      (S.isServer() ? '' : '<p class="small"><button type="button" class="link" data-action="choose-workspace" data-ws="' + (S.isDemo() ? 'clinic' : 'demo') + '">' + (S.isDemo() ? 'Go to my clinic (real data) ›' : 'Open the demo (fake data) ›') + '</button></p>') +
-      '</form></div>';
+      clinicSwitcher() + '</form></div>';
   }
 
   function newPasswordScreen(u) {
@@ -9250,28 +9308,30 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     return '<div class="lock"><div class="card lock-card welcome"><h1>Welcome to TJS</h1>' +
       '<p class="muted">Speech diagnostics and therapy: referrals, timetable, goals, sessions, consent and reports.</p>' +
       '<div class="ws-choice"><button class="ws-btn" data-action="choose-workspace" data-ws="demo"><strong>Try the demo</strong><span>A full fake clinic with demo accounts. Nothing real goes in.</span></button>' +
-      '<button class="ws-btn" data-action="choose-workspace" data-ws="clinic"><strong>Set up my clinic</strong><span>Starts empty. You create the first supervisor account and an encryption passphrase.</span></button></div>' +
+      '<button class="ws-btn" data-action="choose-workspace" data-ws="my-clinic"><strong>Set up my clinic</strong><span>Starts empty. You create the first supervisor account and an encryption passphrase.</span></button></div>' +
       '<p class="small muted">The two are kept apart on this device. You can switch at any time from the sign-in screen.</p></div></div>';
   }
 
   function setupScreen() {
-    return '<div class="lock"><form id="setup-form" class="card lock-card"><h1>Set up your clinic</h1>' +
-      '<p class="muted">You will be the first clinical supervisor. You then create everyone else’s accounts.</p>' +
+    const others = S.clinics().filter(function (c) { return !c.current; });
+    return '<div class="lock"><form id="setup-form" class="card lock-card" novalidate><h1>Set up ' + (others.length ? 'a new' : 'your') + ' clinic</h1>' +
+      '<p class="muted">You will be the first clinical supervisor. You then create everyone else’s accounts.' + (others.length ? ' This clinic is separate from the others on this browser: its own patients, accounts and passphrase.' : '') + '</p>' +
       '<div class="grid-2"><label>Clinic name<input name="clinic" required value=""></label>' +
       '<label>Country<select name="region">' + Object.keys(R.REGIONS).map(function (k) { return opt(k, R.REGIONS[k].name, k === 'IN'); }).join('') + '</select></label></div>' +
       '<div class="grid-2"><label>Your name<input name="name" required autocomplete="name"></label><label>Your email<input name="email" type="email" required autocomplete="username"></label></div>' +
       '<div class="grid-2"><label>Your password<input type="password" name="p1" minlength="10" required autocomplete="new-password"></label><label>Repeat password<input type="password" name="p2" minlength="10" required autocomplete="new-password"></label></div>' +
       '<h2>Encrypt this device’s data</h2><p class="small">Patients can only be added once the data is encrypted. Choose a passphrase of at least 10 characters, different from your password. <strong>If it is lost, the data cannot be recovered</strong>, so keep it somewhere safe and make backups.</p>' +
       '<div class="grid-2"><label>Passphrase<input type="password" name="k1" minlength="10" required autocomplete="new-password"></label><label>Repeat passphrase<input type="password" name="k2" minlength="10" required autocomplete="new-password"></label></div>' +
-      '<p class="form-error" id="setup-error" hidden></p>' +
-      '<div class="actions"><button class="btn btn-primary" type="submit">Create clinic</button></div>' +
-      '<p class="small"><button type="button" class="link" data-action="choose-workspace" data-ws="demo">Open the demo instead</button></p></form></div>';
+      '<p class="form-error" id="setup-error" role="alert" hidden></p>' +
+      '<div class="actions"><button class="btn btn-primary" type="submit" id="setup-go">Create clinic</button></div>' +
+      '<p class="small">' + others.map(function (c) { return '<button type="button" class="link" data-action="choose-workspace" data-ws="' + esc(c.ws) + '">Back to ' + esc(clinicName(c)) + '</button> · '; }).join('') +
+      '<button type="button" class="link" data-action="choose-workspace" data-ws="demo">Open the demo instead</button></p></form></div>';
   }
 
   function demoBanner() {
     return '<div class="demo-banner" role="note"><strong>Demo – fake data only.</strong> <span>Don’t enter real patients here.</span>' +
       '<span class="demo-actions">' + (me().role === 'supervisor' || !S.isServer() ? '<button class="btn btn-sm" data-action="fake-patients">+ Generate fake patients</button>' : '') +
-      (!S.isServer() ? '<button class="btn btn-sm" data-action="reset-demo">Reset demo</button><button class="btn btn-sm" data-action="choose-workspace" data-ws="clinic">Go to my clinic</button>' : '') + '</span></div>';
+      (!S.isServer() ? '<button class="btn btn-sm" data-action="reset-demo">Reset demo</button><button class="btn btn-sm" data-action="choose-workspace" data-ws="my-clinic">Go to my clinic</button>' : '') + '</span></div>';
   }
 
   /* Patients can be added only once the data is encrypted (the demo is fake data). */
@@ -9301,6 +9361,10 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 
   Object.assign(ACTIONS, {
     'choose-workspace': function (el) { S.chooseWorkspace(el.dataset.ws); },
+    'new-clinic': function () {
+      if (S.isDemo() || !S.currentUser()) { S.newClinic(); return; }
+      ask('Set up a new, separate clinic on this browser? You will be signed out of ' + (currentClinic() ? clinicName(currentClinic()) : 'this clinic') + '. Its records stay as they are.', 'Set up a new clinic').then(function (ok) { if (ok) S.newClinic(); });
+    },
     'fake-patients': function () {
       try {
         const made = S.generateFake(6);
@@ -9318,12 +9382,28 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
   Object.assign(SUBMITS, {
     'setup-form': function (form) {
       const v = function (n) { return form.querySelector('[name=' + n + ']').value; };
-      const err = document.getElementById('setup-error');
-      const fail = function (m) { err.textContent = m; err.hidden = false; };
-      if (v('p1') !== v('p2')) return fail('The passwords don’t match.');
-      if (v('k1') !== v('k2')) return fail('The passphrases don’t match.');
-      if (v('k1') === v('p1')) return fail('Use a passphrase that is different from your password.');
+      const err = document.getElementById('setup-error'), btn = document.getElementById('setup-go');
+      if (btn && btn.disabled) return; // already creating: a second press would make a second account
+      const fail = function (m, field) {
+        err.textContent = m; err.hidden = false;
+        if (btn) { btn.disabled = false; btn.textContent = 'Create clinic'; }
+        const f = field && form.querySelector('[name=' + field + ']');
+        if (f) f.focus();
+        err.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      };
+      err.hidden = true;
+      // Our own checks, shown on the page: some browsers (e.g. inside WhatsApp or Instagram) never show the browser's own warnings.
+      const need = [['clinic', 'the clinic name'], ['name', 'your name'], ['email', 'your email'], ['p1', 'a password'], ['p2', 'the password again'], ['k1', 'a passphrase'], ['k2', 'the passphrase again']]
+        .filter(function (x) { return !v(x[0]).trim(); });
+      if (need.length) return fail('Please fill in ' + need.map(function (x) { return x[1]; }).join(', ') + '.', need[0][0]);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email').trim())) return fail('Check your email address: it should look like name@clinic.in.', 'email');
+      if (v('p1').length < 10) return fail('Your password needs at least 10 characters (it has ' + v('p1').length + ').', 'p1');
+      if (v('k1').length < 10) return fail('The passphrase needs at least 10 characters (it has ' + v('k1').length + ').', 'k1');
+      if (v('p1') !== v('p2')) return fail('The passwords don’t match.', 'p2');
+      if (v('k1') !== v('k2')) return fail('The passphrases don’t match.', 'k2');
+      if (v('k1') === v('p1')) return fail('Use a passphrase that is different from your password.', 'k1');
       if (!S.cryptoAvailable()) return fail('This browser cannot encrypt data here. Open TJS from a file or over https in an up-to-date browser.');
+      if (btn) { btn.disabled = true; btn.textContent = 'Creating your clinic… (a few seconds)'; }
       S.createFirstSupervisor(v('name').trim(), v('email').trim(), v('p1'), v('clinic').trim())
         .then(function () { S.state.settings.region = v('region'); S.save(); })
         .then(function () { return S.setPassphrase(v('k1')); })
@@ -11428,13 +11508,16 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
     const row = function (k, v) { return '<div class="me-row"><span class="muted">' + esc(k) + '</span><span>' + v + '</span></div>'; };
     return '<details class="me-menu"><summary><span class="clock-dot" data-state="' + st + '" title="' + esc(CLOCK_TEXT[st]) + '"></span><strong>' + esc(u.name) + '</strong><span class="muted rb-title"> · ' + esc(title(u)) + '</span></summary>' +
       '<div class="me-panel" role="group" aria-label="Your account"><p class="me-name"><strong>' + esc(u.name) + '</strong><br><span class="muted small">' + esc(title(u)) + (u.deptId ? ' · ' + esc(deptName(u.deptId)) : '') + '</span></p>' +
-      row('Email', esc(u.email || '—')) + row('Signed in', esc(stampLabel(signedInAt(u.id)))) + row('Sign-in before this', esc(prev ? stampLabel(prev) : '—')) +
+      (currentClinic() ? row('Clinic', esc(clinicName(currentClinic()))) : '') + row('Email', esc(u.email || '—')) + row('Signed in', esc(stampLabel(signedInAt(u.id)))) + row('Sign-in before this', esc(prev ? stampLabel(prev) : '—')) +
       row('Today', '<span class="clock-dot" data-state="' + st + '"></span> ' + esc(clockLine(rec))) +
       '<p class="small muted">Sign-in times are kept on this device.</p><div class="actions wrap">' +
       (st === 'none' ? '<button class="btn btn-sm btn-primary" data-action="clock-in">Time in</button>' : st === 'in' || st === 'break' ? '<button class="btn btn-sm btn-primary" data-action="clock-out">Time out</button>' : '') +
       '<a class="btn btn-sm btn-ghost" href="#/privacy">' + (u.role === 'admin' ? 'My account' : 'Settings') + '</a>' +
       (S.hasPassphrase() ? '<button class="btn btn-sm btn-ghost" data-action="lock-now">Lock</button>' : '') +
-      '<button class="btn btn-sm" data-action="sign-out">Sign out</button></div></div></details>';
+      '<button class="btn btn-sm" data-action="sign-out">Sign out</button></div>' +
+      (S.isServer() || S.isDemo() || !(u.role === 'supervisor' || isDirector() || S.clinics().length > 1) ? '' : '<p class="small me-clinics">' +
+        S.clinics().filter(function (c) { return !c.current; }).map(function (c) { return '<button type="button" class="link" data-action="choose-workspace" data-ws="' + esc(c.ws) + '">Switch to ' + esc(clinicName(c)) + '</button> · '; }).join('') +
+        '<button type="button" class="link" data-action="new-clinic">Set up a new clinic</button></p>') + '</div></details>';
   }
 
   /* ---------- Home: greeting, things to do today, today's sessions, time clock and a short calendar ---------- */

@@ -13,11 +13,16 @@
   const Sync = window.Sync;
   const C = window.Consent;
   const REMOTE = !!(window.document && document.querySelector('meta[name="therapy-server"]'));
-  // Two workspaces per device, kept apart: the demo (fake data, for showing people) and the clinic (real data, starts empty).
+  // Workspaces on one browser, kept apart: the demo (fake data, for showing people) and one or more clinics (real data, each
+  // starting empty). The first clinic keeps the original storage keys; each further clinic has its own ('clinic-<id>'):
+  // its own data, encryption passphrase, patient keys, files and accounts. Nobody signed in to one clinic can see another.
   const BASE_KEY = 'speech-therapy-planner-v1';
   const WS_KEY = 'tjs-workspace';
+  const CLINICS_KEY = 'tjs-clinics'; // [{ ws, name, at }]: only the names, so the sign-in screen can offer them
+  const LAST_CLINIC_KEY = 'tjs-last-clinic';
+  const isClinicWs = function (ws) { return ws === 'clinic' || /^clinic-[a-z0-9]{4,20}$/.test(ws || ''); };
   const WORKSPACE = REMOTE ? '' : pickWorkspace();
-  const KEY = WORKSPACE === 'demo' ? BASE_KEY + '-demo' : BASE_KEY;
+  const KEY = WORKSPACE === 'demo' ? BASE_KEY + '-demo' : WORKSPACE && WORKSPACE !== 'clinic' ? BASE_KEY + '-' + WORKSPACE : BASE_KEY;
   const ENC_KEY = KEY + '-encrypted';
   // Per-patient keys live apart from the data and are never written into a backup.
   const KEYRING_KEY = KEY + '-patient-keys';
@@ -58,11 +63,32 @@
 
   function blank() { return JSON.parse(JSON.stringify(EMPTY)); }
 
+  /* The clinics on this browser. The first clinic is listed even if it was set up before the list existed. */
+  function clinicList() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(CLINICS_KEY) || '[]').filter(function (c) { return c && isClinicWs(c.ws); }); } catch (e) { list = []; }
+    try {
+      if (!list.some(function (c) { return c.ws === 'clinic'; }) && (localStorage.getItem(BASE_KEY + '-encrypted') || hasAccounts(localStorage.getItem(BASE_KEY)))) list.unshift({ ws: 'clinic', name: '', at: '' });
+    } catch (e) { /* storage blocked */ }
+    return list;
+  }
+  function hasAccounts(raw) { try { const o = JSON.parse(raw || 'null'); return !!(o && !o.seeded && (o.users || []).length); } catch (e) { return false; } }
+  function rememberClinic(name) {
+    if (REMOTE || !isClinicWs(WORKSPACE)) return;
+    try {
+      const list = clinicList().filter(function (c) { return c.ws !== WORKSPACE; });
+      const old = clinicList().find(function (c) { return c.ws === WORKSPACE; });
+      list.push({ ws: WORKSPACE, name: String(name || (old && old.name) || '').slice(0, 80), at: (old && old.at) || new Date().toISOString() });
+      localStorage.setItem(CLINICS_KEY, JSON.stringify(list));
+      localStorage.setItem(LAST_CLINIC_KEY, WORKSPACE);
+    } catch (e) { /* storage blocked */ }
+  }
+
   /* Which workspace this device last used. Data from before workspaces existed: demo data becomes the demo, anything else the clinic. */
   function pickWorkspace() {
     try {
       const ws = localStorage.getItem(WS_KEY);
-      if (ws === 'demo' || ws === 'clinic') return ws;
+      if (ws === 'demo' || isClinicWs(ws)) return ws;
       const raw = localStorage.getItem(BASE_KEY);
       if (localStorage.getItem(BASE_KEY + '-encrypted')) { localStorage.setItem(WS_KEY, 'clinic'); return 'clinic'; }
       if (!raw) return '';
@@ -315,6 +341,7 @@
     return hashPassword(pass, u.pwSalt).then(function (h) {
       if (h.pwHash !== u.pwHash) fail();
       setSession(u.id);
+      if (isClinicWs(WORKSPACE)) rememberClinic(state.settings.messaging.clinicName);
       audit('Signed in');
       return u;
     });
@@ -327,6 +354,7 @@
       const u = Object.assign({ id: L.uid('use'), name: name, email: email, role: 'supervisor', mustChange: false }, h);
       state.users.push(u);
       if (clinicName) state.settings.messaging.clinicName = clinicName;
+      rememberClinic(clinicName);
       setSession(u.id);
       audit('Created the clinic\u2019s first supervisor account', null, name);
       return u;
@@ -1826,9 +1854,20 @@
     demoRefreshed: function () { const r = demoRefreshed; demoRefreshed = false; return r; },
     isDemo: function () { return REMOTE ? !!serverInfo.demo : WORKSPACE === 'demo'; },
     chooseWorkspace: function (ws) {
-      try { localStorage.setItem(WS_KEY, ws); sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
+      // 'my-clinic' means the clinic last used on this browser; 'clinic' is the first clinic set up here.
+      if (ws === 'my-clinic') { ws = 'clinic'; try { const last = localStorage.getItem(LAST_CLINIC_KEY); if (last && clinicList().some(function (c) { return c.ws === last; })) ws = last; } catch (e) { /* ignore */ } }
+      if (ws !== 'demo' && !isClinicWs(ws)) return;
+      try { localStorage.setItem(WS_KEY, ws); if (isClinicWs(ws)) localStorage.setItem(LAST_CLINIC_KEY, ws); sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
       location.reload();
     },
+    /* Another clinic on this browser: a new, empty workspace that asks for its own first supervisor. */
+    newClinic: function () {
+      const id = 'clinic-' + Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(6)), function (b) { return (b % 36).toString(36); }).join('');
+      try { localStorage.setItem(WS_KEY, id); sessionStorage.removeItem(SESSION_KEY); } catch (e) { /* storage blocked */ }
+      location.reload();
+    },
+    clinics: function () { return REMOTE ? [] : clinicList().map(function (c) { return { ws: c.ws, name: c.name, current: c.ws === WORKSPACE }; }); },
+    rememberClinic: rememberClinic,
     createFirstSupervisor: createFirstSupervisor,
     recordConsent: recordConsent,
     addFile: addFile,
@@ -1870,7 +1909,7 @@
     },
     rawStorage: function () {
       const out = [];
-      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.indexOf(KEY) === 0) out.push(localStorage.getItem(k)); } } catch (e) { /* blocked */ }
+      try { [KEY, ENC_KEY, KEYRING_KEY, PREFS_KEY].forEach(function (k) { const v = localStorage.getItem(k); if (v != null) out.push(v); }); } catch (e) { /* blocked */ }
       return out.join('\n');
     },
     importJSON: function (text) { return restoreInner(JSON.parse(text)); },

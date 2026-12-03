@@ -70,7 +70,7 @@ The **TJS Device Bridge** (`bridge/`) runs on the PC with the fitting software (
 
 TJS is privacy by design for clinics anywhere, built for the strictest laws (Europe's **GDPR** and India's **DPDP Act**). Under **Privacy → Settings → Country** (India, Sweden, another EU/EEA country, UK, other) a supervisor sets which law applies, the authority patients can complain to (named in notices and receipts), guardianship options, consent languages (Swedish added), the age at which consent is asked again, and the clinic's legal checklist. Every country's details are drafts for a local lawyer: see [docs/legal/13-countries.md](docs/legal/13-countries.md). The USA (HIPAA) is not covered.
 
-## Demo and clinic: two separate workspaces
+## Demo and clinics: separate workspaces
 
 The first screen asks: **Try the demo** or **Set up my clinic**. Each device keeps the two completely apart.
 
@@ -83,6 +83,8 @@ The first screen asks: **Try the demo** or **Set up my clinic**. Each device kee
 | Tools | **+ Generate fake patients** (Indian names, child and adult cases, waiting list → allotment → therapy → discharge, spread across every role), **Reset demo**, simulated one-time code for identity checks ("Demo code: 123456") | **Clean start** deletes every patient *and every account*, then asks for a new first supervisor |
 
 So you can always show TJS to people with a full, realistic demo, and your clinic's real records are never mixed with it. Switch from the sign-in screen (*Open the demo* / *Go to my clinic*). A clinic server started with `--demo` runs the demo for everyone.
+
+**Several clinics on one browser.** One browser can hold more than one clinic. Use *+ Set up a new clinic* on the lock or sign-in screen, or *Set up a new clinic* in the name panel (top right). Each clinic has its own patients, accounts, encryption passphrase and files, and signing in to one never shows another. Only the clinic names are stored openly, so the lock and sign-in screens can list them. Switch between clinics from those screens or from the name panel.
 
 ## Consent
 

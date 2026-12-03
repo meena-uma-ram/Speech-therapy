@@ -120,3 +120,21 @@ test('an older saved demo is rebuilt with every department; clinic data is never
   const c = boot('clinic', clinicMem);
   assert.strictEqual(c.S.state.patients[0].name, 'Real patient', 'clinic data kept');
 });
+
+test('several clinics on one browser: each starts empty, keeps its own accounts, and is listed by name', async () => {
+  const a = boot('clinic');
+  await a.S.createFirstSupervisor('Asha', 'asha@a.in', 'a-long-password', 'Clinic A');
+  a.S.upsert('patients', { id: 'p_a', name: 'Patient of A', status: 'waiting' });
+  a.S.save(); await a.S.flush();
+  const b = boot('clinic-b7k2q9', a.mem);
+  assert.strictEqual(b.S.state.users.length, 0, 'a new clinic starts empty');
+  assert.strictEqual(b.S.state.patients.length, 0);
+  await b.S.createFirstSupervisor('Bala', 'bala@b.in', 'b-long-password', 'Clinic B');
+  b.S.save(); await b.S.flush();
+  assert.ok(!b.S.rawStorage().includes('Patient of A'), "clinic B's storage holds nothing of clinic A");
+  const a2 = boot('clinic', b.mem);
+  assert.strictEqual(a2.S.state.users.map((u) => u.name).join(), 'Asha');
+  await assert.rejects(a2.S.signIn('bala@b.in', 'b-long-password'), /./, "B's account does not open A");
+  assert.strictEqual(a2.S.clinics().map((c) => c.name).sort().join(), 'Clinic A,Clinic B');
+  assert.strictEqual(a2.S.clinics().find((c) => c.current).name, 'Clinic A');
+});
