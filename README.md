@@ -254,6 +254,11 @@ Versions published before 2 December 2026 were under the GNU AGPL; that licence 
 | **Schedule** | A **timetable** of the day with a lunch band splitting morning and afternoon. Each block shows the time, patient, **case type** (e.g. *Child · CLP*, *Adult · Stroke – aphasia*, colour-coded by area) and the clinician. Tap an empty slot to book. **List** view groups sessions by morning and afternoon, with materials. |
 | **Session** | Goals & materials, plus the lesson plan and session report status for student cases → **Log session** (trials, correct, accuracy, cueing, progress, notes, home practice) → **Progress** → **Report** for the family (checks consent). |
 | **Materials** | Common materials across sessions, the full pick list, per session, and the library. |
+| **Home** | "Good morning, Priya", what to do today, a short calendar, and the **time in / time out** card. Click your name (top right) for your email, when you signed in and your previous sign-in. Corrections need a reason; heads see their team's hours under **Attendance**. |
+| **The patient page** | A summary every department sees (when they first came, how, the main concern, the diagnosis, alerts, the journey), then a **pocket** per department with its assessments done and treatment plan. **Pre-visit history** and the **Diary** have their own tabs. |
+| **Audiology** | First visit, tests (PTA, tympanometry, OAE, ABR, ASSR, aided testing…), and the **hearing aid journey**: recommendation → trial → order → fitting → real-ear measurements → handover (who collected it, ID seen, serials, items, signature) → follow-ups and repairs. |
+| **Online requests** | Requests from Instagram, WhatsApp, the website, LinkedIn, phone or walk-in, with urgent warnings. The family answers the **pre-visit history** (typed or as voice notes, also on a clinic tablet) so the first visit starts filled in. |
+| **Symptom diary** | Giddiness, tinnitus, hearing aid use, stammering, new words, behaviour (ABC), seizures, pain and sleep, entered as they happen, with a chart and "new since the last visit". |
 | **Goals / Patients / Reports** | SMART goals, patient files (goals, progress, session journal, details & consent), daily report status. |
 
 ## Running it

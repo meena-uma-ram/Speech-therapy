@@ -241,7 +241,8 @@
     pt: { label: 'Physiotherapy', clinician: 'Physiotherapist', head: 'Head of physiotherapy' },
     avt: { label: 'Auditory-verbal therapy', clinician: 'Auditory-verbal therapist', head: 'Head of auditory-verbal therapy' },
     bt: { label: 'Behaviour therapy', clinician: 'Behaviour therapist', head: 'Head of behaviour therapy' },
-    medical: { label: 'Medical', clinician: 'Doctor', head: 'Head of department' }
+    medical: { label: 'Medical', clinician: 'Doctor', head: 'Head of department' },
+    sped: { label: 'Special education', clinician: 'Special educator', head: 'Head of special education' }
   };
   const SPECIALTIES = {
     paeds: { label: 'Paediatrics', clinician: 'Paediatrician' },
@@ -291,7 +292,7 @@
   function isDeptHead(user) { return !!user && user.role === 'supervisor' && !!user.deptId; }
 
   /* Patient fields the front desk does not see (clinical detail). */
-  const CLINICAL_PATIENT_FIELDS = ['diagnosis', 'notes'];
+  const CLINICAL_PATIENT_FIELDS = ['diagnosis', 'notes', 'alerts'];
 
   function initials(name) {
     return (name || '').split(/\s+/).filter(Boolean).map(function (w) { return w[0].toUpperCase() + '.'; }).join('');
@@ -638,6 +639,100 @@
   };
   TEMPLATES['med-devpaeds'] = Object.assign({}, TEMPLATES['med-paeds'], { specialty: 'devpaeds' });
 
+  /* ---------- audiology: first visit, more tests, and the hearing aid journey (one form per stage) ---------- */
+  const REFERRED_BY = ['Walk-in / self', 'Paediatrician', 'ENT', 'Another department here', 'Outside doctor', 'School', 'Newborn screening', 'Online request', 'Other'];
+  const YNU = ['Yes', 'No', 'Not sure'];
+  const FREQ4 = ['500 Hz', '1 kHz', '2 kHz', '4 kHz'];
+  const FREQ6 = ['250 Hz', '500 Hz', '1 kHz', '2 kHz', '4 kHz', '6 kHz'];
+  const HA_ITEMS = ['Carry case', 'Charger', 'Batteries', 'Cleaning kit', 'Wax guards', 'Spare domes', 'Earmoulds', 'Warranty card', 'User guide', 'Remote / app set up', 'Remote microphone'];
+  const HA_COUNSEL = ['Putting in and taking out', 'Cleaning and wax guards', 'Battery or charging', 'Wearing schedule', 'Phone, TV and app', 'Whistling (feedback): what to do', 'Not working: what to check first', 'Keeping dry and safe', 'When to come back'];
+  Object.assign(TEMPLATES, {
+    'aud-history': { discipline: 'audiology', label: 'First visit & case history', first: true, sections: [
+      { title: 'First visit', fields: [T('referredBy', 'Referred by', 'select', { options: REFERRED_BY }), T('referrer', 'Referrer’s name', 'text'), T('firstVisit', 'First date in audiology', 'date'),
+        T('complaint', 'Chief complaint (in the family’s words)', 'textarea', { rows: 3 })] },
+      { title: 'Hearing history', fields: [T('ear', 'Which ear', 'select', { options: ['Right', 'Left', 'Both', 'Not sure'] }), T('onset', 'Onset', 'select', { options: ['Suddenly', 'Slowly', 'Since birth', 'Not sure'] }),
+        T('duration', 'How long', 'text', { placeholder: 'e.g. 6 months' }), T('tinnitus', 'Tinnitus (ringing)', 'select', { options: ['Yes', 'No', 'Sometimes'] }), T('vertigo', 'Giddiness / vertigo', 'select', { options: YNU }),
+        T('discharge', 'Ear pain or discharge', 'select', { options: YNU }), T('noise', 'Noise exposure', 'select', { options: YNU }), T('previous', 'Earlier hearing tests or hearing aids', 'textarea', { rows: 2 })] },
+      { title: 'Background', fields: [T('birth', 'Birth history (term, NICU, jaundice, newborn screen)', 'textarea', { rows: 2 }), T('development', 'Speech and development', 'textarea', { rows: 2 }),
+        T('medical', 'Medical history and medicines', 'textarea', { rows: 2 }), T('family', 'Family history of hearing loss', 'text')] },
+      { title: 'Plan', fields: [T('tests', 'Tests planned', 'checks', { options: ['Pure-tone audiometry', 'Tympanometry & reflexes', 'OAE', 'ABR', 'ASSR', 'Speech audiometry', 'Behavioural tests (child)'] }), T('plan', 'Plan', 'textarea', { rows: 2 })] }] },
+    'aud-assr': { discipline: 'audiology', label: 'Auditory steady-state response (ASSR)', sections: [
+      { title: 'ASSR', fields: [T('state', 'State', 'select', { options: ['Natural sleep', 'Sedated', 'Awake'] }), T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Bone conductor'] }),
+        T('thresholds', 'Thresholds (dB eHL)', 'table', { cols: ['Frequency', 'Right', 'Left'], rows: 4, rowLabels: FREQ4 }), T('interpretation', 'Interpretation', 'textarea', { rows: 3 })] }] },
+    'aud-paeds': { discipline: 'audiology', label: 'Behavioural tests for young children (BOA, VRA, play)', sections: [
+      { title: 'Test', fields: [T('method', 'Method', 'select', { options: ['Behavioural observation (BOA)', 'Visual reinforcement (VRA)', 'Conditioned play (CPA)'] }), T('condition', 'Condition', 'select', { options: ['Sound field', 'Insert earphones', 'Headphones', 'Bone conduction'] }),
+        T('responses', 'Minimum response levels (dB HL)', 'table', { cols: ['Frequency / stimulus', 'Right', 'Left', 'Sound field'], rows: 6, rowLabels: ['500 Hz', '1 kHz', '2 kHz', '4 kHz', 'Speech', 'Ling sounds'] }),
+        T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] }), T('interpretation', 'Interpretation', 'textarea', { rows: 3 })] }] },
+    'aud-aided': { discipline: 'audiology', label: 'Aided testing', sections: [
+      { title: 'Aided', fields: [T('devices', 'Devices worn', 'ears', { options: ['Hearing aid', 'Cochlear implant', 'Bone conduction', 'None'] }),
+        T('thresholds', 'Aided thresholds, sound field (dB HL)', 'table', { cols: ['Frequency', 'Right aided', 'Left aided', 'Both'], rows: 6, rowLabels: FREQ6 }),
+        T('quiet', 'Aided speech in quiet (%)', 'ears', { input: 'number' }), T('noiseScore', 'Aided speech in noise (%)', 'ears', { input: 'number' }), T('ling', 'Ling six sounds detected', 'text', { placeholder: 'e.g. all six at 1 m' }),
+        T('interpretation', 'Interpretation', 'textarea', { rows: 3 })] }] },
+    'ha-recommend': { discipline: 'audiology', journey: 'ha', label: 'Hearing aid: recommendation', sections: [
+      { title: 'Recommendation', fields: [T('ears', 'Which ear', 'select', { options: ['Right', 'Left', 'Both'] }), T('style', 'Type of aid suggested', 'select', { options: ['BTE', 'RIC / RITE', 'ITE', 'ITC / CIC', 'Bone conduction / BAHA', 'CROS / BiCROS'] }),
+        T('why', 'Based on (tests and findings)', 'textarea', { rows: 2 }), T('told', 'What the family was told, and what they agreed', 'textarea', { rows: 3 })] }] },
+    'ha-trial': { discipline: 'audiology', journey: 'ha', label: 'Hearing aid: trial', sections: [
+      { title: 'Aids tried', fields: [T('aids', 'Aids', 'table', { cols: ['Maker & model', 'Style', 'Ear', 'From', 'To'], rows: 3 }), T('programs', 'Programs set', 'text')] },
+      { title: 'How it went', fields: [T('aided', 'Aided results', 'textarea', { rows: 2 }), T('feedback', 'Patient / family feedback', 'textarea', { rows: 3 }),
+        T('decision', 'Decision', 'select', { options: ['Go ahead', 'Try another aid', 'Not now'] }), T('reason', 'Why', 'textarea', { rows: 2 })] }] },
+    'ha-order': { discipline: 'audiology', journey: 'ha', label: 'Hearing aid: order', sections: [
+      { title: 'Order', fields: [T('model', 'Maker & model', 'text'), T('ears', 'Ear', 'select', { options: ['Right', 'Left', 'Both'] }), T('colour', 'Colour', 'text'), T('receiver', 'Receiver / tube size', 'text'),
+        T('impressions', 'Earmould impressions taken on', 'date'), T('impressionsBy', 'Impressions taken by', 'text'), T('orderedOn', 'Ordered on', 'date'), T('supplier', 'Supplier', 'text'),
+        T('expected', 'Expected on', 'date'), T('quote', 'Quote', 'text'), T('payment', 'Payment', 'select', { options: ['Paid in full', 'Advance paid', 'Insurance / scheme', 'Due', 'Waived'] })] }] },
+    'ha-fit': { discipline: 'audiology', journey: 'ha', label: 'Hearing aid: fitting', sections: [
+      { title: 'Fitting', fields: [T('serial', 'Serial numbers', 'ears'), T('software', 'Fitting software', 'text', { placeholder: 'e.g. Phonak Target 9' }),
+        T('target', 'Prescription target', 'select', { options: ['NAL-NL2', 'DSL v5 child', 'DSL v5 adult', 'Manufacturer first fit'] }), T('programs', 'Programs', 'text'), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'ha-rem': { discipline: 'audiology', journey: 'ha', label: 'Hearing aid: real-ear measurements (REM)', sections: [
+      { title: 'Measurement', fields: [T('kind', 'Measured', 'checks', { options: ['REUR', 'REOR', 'REAR', 'REIG', 'RECD (children)', 'Feedback test'] }), T('equipment', 'Equipment', 'text', { placeholder: 'e.g. Affinity, Aurical, Verifit' }),
+        T('match', 'Difference from target (dB, + above / − below)', 'table', { cols: ['Frequency', 'Right 55 dB', 'Right 65 dB', 'Left 55 dB', 'Left 65 dB'], rows: 6, rowLabels: FREQ6 }),
+        T('within', 'Within ±5 dB of target up to 4 kHz', 'select', { options: ['Yes', 'Mostly', 'No'] }), T('changes', 'Changes made after REM', 'textarea', { rows: 2 })] }] },
+    'ha-handover': { discipline: 'audiology', journey: 'ha', label: 'Hearing aid: handover', sections: [
+      { title: 'Who collected it', fields: [T('handedOn', 'Handed over on', 'date'), T('handedAt', 'Time', 'text', { placeholder: 'e.g. 11:30' }),
+        T('collectedBy', 'Collected by', 'select', { options: ['The patient', 'Parent', 'Guardian', 'Spouse', 'Other family member', 'Carer', 'Someone else'] }), T('collector', 'Their name', 'text'),
+        T('relation', 'Relationship to the patient', 'text'), T('idSeen', 'Identity', 'select', { options: ['Known to the clinic', 'ID document seen', 'Not checked'] }), T('signature', 'Signature of the person collecting', 'signature')] },
+      { title: 'What went home', fields: [T('serial', 'Serial numbers handed over', 'ears'), T('serialsMatch', 'Serial numbers match the order', 'check'), T('items', 'Items', 'checks', { options: HA_ITEMS }),
+        T('warrantyFrom', 'Warranty from', 'date'), T('warrantyTo', 'Warranty to', 'date'), T('payment', 'Payment', 'select', { options: ['Paid in full', 'Balance paid today', 'Insurance / scheme', 'Due', 'Waived'] })] },
+      { title: 'Counselling given', fields: [T('counselling', 'Covered', 'checks', { options: HA_COUNSEL }), T('nextVisit', 'Next visit', 'date'), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'ha-followup': { discipline: 'audiology', journey: 'ha', label: 'Hearing aid: follow-up', sections: [
+      { title: 'Follow-up', fields: [T('when', 'Which visit', 'select', { options: ['2 weeks', '3 months', '6 months', 'Yearly', 'Unplanned'] }), T('wear', 'Wear time from datalogging (hours a day)', 'number', { step: 0.1 }),
+        T('concerns', 'Concerns raised', 'textarea', { rows: 2 }), T('adjust', 'Adjustments made', 'textarea', { rows: 2 }), T('aided', 'Aided results', 'text'), T('next', 'Next follow-up', 'date')] }] },
+    'ha-repair': { discipline: 'audiology', journey: 'ha', label: 'Hearing aid: repair, remould or replacement', sections: [
+      { title: 'Repair', fields: [T('what', 'What', 'select', { options: ['Repair', 'New earmould', 'Loaner given', 'Replacement'] }), T('ear', 'Ear', 'select', { options: ['Right', 'Left', 'Both'] }),
+        T('problem', 'Problem', 'textarea', { rows: 2 }), T('sentOn', 'Sent on', 'date'), T('backOn', 'Back on', 'date'), T('loaner', 'Loaner serial', 'text'), T('dueReplace', 'Replacement due', 'date')] }] },
+    'sped-eval': { discipline: 'sped', label: 'Educational assessment', first: true, sections: [
+      { title: 'School', fields: [T('school', 'School and class', 'text'), T('board', 'Board and medium of instruction', 'text'), T('concern', 'Concerns (family and teachers)', 'textarea', { rows: 3 })] },
+      { title: 'Current levels', fields: [T('levels', 'Working at', 'table', { cols: ['Area', 'Level (class)', 'Notes'], rows: 6, rowLabels: ['Reading', 'Writing', 'Spelling', 'Maths', 'Comprehension', 'Attention & organisation'] }),
+        T('tests', 'Tests used and scores', 'table', { cols: ['Test', 'Score', 'Interpretation'], rows: 3 })] },
+      { title: 'Summary', fields: [T('strengths', 'Strengths and how they learn best', 'textarea', { rows: 2 }), T('impression', 'Impression', 'textarea', { rows: 2 }), T('recommendations', 'Recommendations (school and home)', 'textarea', { rows: 3 })] }] },
+    'sped-iep': { discipline: 'sped', label: 'Individual education plan (IEP)', sections: [
+      { title: 'Goals', fields: [T('goals', 'Goals', 'table', { cols: ['Area', 'Goal', 'How measured', 'By when'], rows: 4 })] },
+      { title: 'Support', fields: [T('accommodations', 'Accommodations (seating, extra time, reader, scribe…)', 'textarea', { rows: 3 }), T('support', 'Support in class and at home', 'textarea', { rows: 2 }),
+        T('school', 'Agreed with the school (name, date)', 'text'), T('review', 'Review on', 'date'), T('plan', 'Plan', 'textarea', { rows: 2 })] }] },
+    'sped-obs': { discipline: 'sped', label: 'Classroom observation', sections: [
+      { title: 'Observation', fields: [T('setting', 'Setting and lesson', 'text'), T('observed', 'What was observed', 'textarea', { rows: 4 }), T('peers', 'With peers', 'textarea', { rows: 2 }),
+        T('teacher', 'What the teacher does that helps', 'textarea', { rows: 2 }), T('recommendations', 'Recommendations', 'textarea', { rows: 3 })] }] }
+  });
+  /* The hearing aid journey, in order. Each stage is a form; a stage is done when one of its forms is completed. */
+  const HA_STAGES = [['ha-recommend', 'Recommended'], ['ha-trial', 'Trial'], ['ha-order', 'Ordered'], ['ha-fit', 'Fitted'], ['ha-rem', 'Real-ear check'], ['ha-handover', 'Handed over'], ['ha-followup', 'Follow-ups']];
+  function haJourney(evaluations) {
+    const list = (evaluations || []).filter(function (e) { return (TEMPLATES[e.template] || {}).journey === 'ha'; });
+    const stages = HA_STAGES.map(function (st) {
+      const mine = list.filter(function (e) { return e.template === st[0]; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+      const done = mine.filter(function (e) { return e.status === 'completed'; });
+      return { template: st[0], label: st[1], done: done.length > 0, count: done.length, draft: mine.some(function (e) { return e.status !== 'completed'; }), last: mine[0] || null };
+    });
+    let current = -1;
+    stages.forEach(function (s2, i) { if (s2.done) current = i; });
+    return { started: list.length > 0, stages: stages, current: current, next: stages[current + 1] || null,
+      repairs: list.filter(function (e) { return e.template === 'ha-repair'; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); }) };
+  }
+  /* One line for the handover: who collected the aid and when. */
+  function handoverLine(ev) {
+    const d = (ev && ev.data) || {};
+    if (!ev) return '';
+    return [d.collector ? d.collector + (d.relation ? ' (' + d.relation + ')' : '') : d.collectedBy, d.handedOn, d.handedAt].filter(Boolean).join(' · ');
+  }
+
   /* Templates a department uses: its discipline's own, plus the medical ones for its specialty. */
   function templatesFor(dept) {
     if (!dept) return [];
@@ -654,7 +749,8 @@
     pt: ['Gross motor', 'Strength', 'Balance', 'Gait', 'Range of motion', 'Endurance', 'Other'],
     avt: ['Auditory skills', 'Listening & spoken language', 'Speech', 'Parent coaching', 'Other'],
     bt: ['Reduce behaviour', 'Replacement skill', 'Communication', 'Social skills', 'Daily routines', 'Other'],
-    medical: ['Medical management', 'Medication', 'Monitoring', 'Other']
+    medical: ['Medical management', 'Medication', 'Monitoring', 'Other'],
+    sped: ['Reading', 'Writing', 'Maths', 'Attention & organisation', 'Social & classroom skills', 'Life skills', 'Other']
   };
 
   /* WHO 2021 grades of hearing loss from a four-frequency average (500, 1000, 2000, 4000 Hz). */
@@ -699,7 +795,10 @@
       const s = audiogramSummary(d.audiogram);
       return EARS.map(function (e) { return s[e].pta == null ? '' : e + ': ' + s[e].grade + ' (' + s[e].pta + ' dB HL)'; }).filter(Boolean).join(' · ');
     }
-    const keys = ['impression', 'interpretation', 'decision', 'plan'];
+    if (ev.template === 'ha-handover') { const h = handoverLine(ev); return h ? 'Collected by ' + h : ''; }
+    if (ev.template === 'ha-order') return [d.model, d.ears, d.expected ? 'expected ' + d.expected : ''].filter(Boolean).join(' · ');
+    if (ev.template === 'aud-history' && d.complaint) return String(d.complaint).split('\n')[0].slice(0, 140);
+    const keys = ['impression', 'interpretation', 'decision', 'plan', 'told', 'changes', 'adjust', 'recommendations'];
     for (let i = 0; i < keys.length; i++) if (d[keys[i]]) return String(d[keys[i]]).split('\n')[0].slice(0, 140);
     return '';
   }
@@ -1177,7 +1276,7 @@
 
   /* ---------- per-patient backup bundles (for crypto-shredding) ---------- */
 
-  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings', 'evaluations'];
+  const PATIENT_COLLECTIONS = ['goals', 'appointments', 'logs', 'assessments', 'referrals', 'documents', 'messages', 'audit', 'reminders', 'consents', 'attachments', 'letters', 'episodes', 'devices', 'fittings', 'evaluations', 'intakes', 'diary'];
 
   /*
    * Split app data into what is shared (people, materials, settings, receipts) and one bundle per patient,
@@ -1542,9 +1641,223 @@
   }
 
   // Bump when the demo data changes shape, so saved demos are rebuilt (demo only; real clinic data is never touched).
-  const DEMO_VERSION = 9;
+
+  /* ---------- home page and time clock ---------- */
+
+  function greeting(hour) { return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'; }
+  /* A month as weeks (Monday first) of ISO dates; days outside the month are ''. */
+  function monthGrid(year, month) {
+    const first = new Date(Date.UTC(year, month, 1)), days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const lead = (first.getUTCDay() + 6) % 7, cells = [];
+    for (let i = 0; i < lead; i++) cells.push('');
+    for (let d = 1; d <= days; d++) cells.push(year + '-' + String(month + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0'));
+    while (cells.length % 7) cells.push('');
+    const weeks = [];
+    for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+    return weeks;
+  }
+  function toMin(hhmm) { const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+  /*
+   * One person's day on the time clock: { id, userId, deptId, date, in, out, breaks:[{from,to}], edits:[{at, field, from, to, reason}] }.
+   * Times are the clinic's local 'HH:MM'. Status: none, in, break, done, or missing (an earlier day with no time out).
+   */
+  function clockStatus(rec, today) {
+    if (!rec || !rec.in) return 'none';
+    if (rec.out) return 'done';
+    if (rec.date < (today || todayISO())) return 'missing';
+    const b = (rec.breaks || [])[(rec.breaks || []).length - 1];
+    return b && !b.to ? 'break' : 'in';
+  }
+  /* Minutes worked: time in to time out, less breaks. Null until there is a time out. */
+  function workedMinutes(rec) {
+    if (!rec || !rec.in || !rec.out) return null;
+    const a = toMin(rec.in), b = toMin(rec.out);
+    if (a == null || b == null || b < a) return null;
+    const br = (rec.breaks || []).reduce(function (n, x) { const f = toMin(x.from), t = toMin(x.to); return n + (f != null && t != null && t > f ? t - f : 0); }, 0);
+    return Math.max(0, b - a - br);
+  }
+  function hoursLabel(min) { return min == null ? '' : Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min'; }
+  /* A correction is kept with who, when and why; times are never changed silently. Returns an error, or ''. */
+  function correctClock(rec, field, value, reason, byId, at) {
+    if (['in', 'out'].indexOf(field) < 0) return 'Only the time in or time out can be corrected.';
+    if (!/^\d{1,2}:\d{2}$/.test(value || '')) return 'Enter the time as HH:MM.';
+    if (!String(reason || '').trim()) return 'Say why the time is being corrected.';
+    const other = field === 'in' ? rec.out : rec.in;
+    if (other && (field === 'in' ? toMin(value) > toMin(other) : toMin(value) < toMin(other))) return 'Time out must be after time in.';
+    rec.edits = (rec.edits || []).concat([{ at: at || new Date().toISOString(), by: byId || '', field: field, from: rec[field] || '', to: value, reason: String(reason).trim() }]);
+    rec[field] = value;
+    return '';
+  }
+
+  /* ---------- before the first visit: history questions, voice answers and the symptom diary ---------- */
+
+  const AREAS_ASKED = ['Hearing', 'Giddiness or balance', 'Speech or language', 'Behaviour', 'Movement or walking', 'Feeding or swallowing', 'Learning or school', 'Development', 'Other'];
+  const Q = function (k, q, label, type, more) { return Object.assign({ k: k, q: q, label: label, type: type || 'text' }, more || {}); };
+  /* Everyone answers the core; each other part appears only when it applies (the areas they chose, or a child's age). */
+  const HISTORY = [
+    { id: 'core', title: 'About the concern', questions: [
+      Q('concern', 'In your own words, what is the main concern?', 'Main concern', 'textarea', { core: true }),
+      Q('areas', 'Which of these would you like help with?', 'Areas', 'multi', { options: AREAS_ASKED, core: true }),
+      Q('since', 'Since when?', 'Since', 'select', { options: ['Days', 'Weeks', 'Months', 'Years', 'Since birth', 'Not sure'], core: true }),
+      Q('sinceDetail', 'Roughly when did you first notice it?', 'First noticed'),
+      Q('course', 'Is it getting better, worse or staying the same?', 'Course', 'select', { options: ['Better', 'Worse', 'Same', 'Comes and goes', 'Not sure'], core: true }),
+      Q('triggers', 'Does anything make it better or worse?', 'Better / worse with', 'textarea'),
+      Q('seenBefore', 'Has a doctor, therapist or school looked at this before? What did they say?', 'Seen before', 'textarea', { core: true }),
+      Q('treatment', 'Any treatment, therapy, medicines or hearing aids for it so far?', 'Treatment so far', 'textarea'),
+      Q('medicines', 'Medicines taken regularly', 'Medicines'), Q('allergies', 'Allergies', 'Allergies'),
+      Q('familyHistory', 'Does anyone in the family have similar difficulties?', 'Family history', 'textarea', { core: true }),
+      Q('languages', 'Languages spoken at home', 'Languages at home'),
+      Q('hopes', 'What would you most like to change?', 'Hopes', 'textarea')] },
+    { id: 'child', title: 'Pregnancy, birth and growing up', when: 'child', questions: [
+      Q('pregnancy', 'Any problems during the pregnancy?', 'Pregnancy', 'textarea'),
+      Q('birthTerm', 'Was the baby born on time?', 'Born', 'select', { options: ['On time', 'Early (premature)', 'Late', 'Not sure'], core: true }),
+      Q('birthWeight', 'Birth weight, if you know it', 'Birth weight'),
+      Q('nicu', 'After birth, did the baby need special care (NICU), treatment for jaundice, or oxygen?', 'NICU / jaundice', 'select', { options: YNU, core: true }),
+      Q('nicuDetail', 'If yes, for how long and what for?', 'NICU detail'),
+      Q('newbornScreen', 'Newborn hearing screen', 'Newborn screen', 'select', { options: ['Passed', 'Referred (did not pass)', 'Not done', 'Not sure'] }),
+      Q('milestones', 'At what age did your child sit, walk, and say first words?', 'Milestones', 'textarea', { core: true }),
+      Q('schoolNow', 'School and class; any concerns from teachers?', 'School', 'textarea')] },
+    { id: 'hearing', title: 'Hearing', when: 'Hearing', questions: [
+      Q('ear', 'Which ear?', 'Ear', 'select', { options: ['Right', 'Left', 'Both', 'Not sure'], core: true }),
+      Q('onset', 'Did it start suddenly or slowly?', 'Onset', 'select', { options: ['Suddenly', 'Slowly', 'Since birth', 'Not sure'], core: true }),
+      Q('ringing', 'Ringing or other noises in the ears?', 'Tinnitus', 'select', { options: ['Yes', 'No', 'Sometimes'] }),
+      Q('discharge', 'Ear pain or discharge?', 'Pain / discharge', 'select', { options: YNU }),
+      Q('noise', 'Exposure to loud noise (work, music)?', 'Noise exposure', 'select', { options: YNU }),
+      Q('aids', 'Has hearing been tested before, or hearing aids used?', 'Earlier tests / aids', 'textarea')] },
+    { id: 'giddiness', title: 'Giddiness or balance', when: 'Giddiness or balance', questions: [
+      Q('feel', 'What does it feel like?', 'Feels like', 'select', { options: ['The room spins', 'Light-headed or faint', 'Unsteady on my feet', 'Not sure'], core: true }),
+      Q('spellLength', 'How long does each spell last?', 'Spell length', 'select', { options: ['Seconds', 'Minutes', 'Hours', 'Days', 'All the time'], core: true }),
+      Q('howOften', 'How often does it happen?', 'How often'),
+      Q('bringsOn', 'What brings it on?', 'Brought on by', 'multi', { options: ['Turning in bed', 'Getting up', 'Moving the head', 'Loud sounds', 'Nothing in particular'] }),
+      Q('withHearing', 'During a spell, does hearing change or do the ears ring or feel full?', 'Hearing during spells', 'select', { options: YNU, core: true }),
+      Q('nausea', 'Nausea or vomiting with it?', 'Nausea', 'select', { options: YNU }),
+      Q('falls', 'Any falls?', 'Falls', 'select', { options: YNU })] },
+    { id: 'speech', title: 'Speech and language', when: 'Speech or language', questions: [
+      Q('understands', 'What does the person understand?', 'Understands', 'textarea'),
+      Q('says', 'How do they communicate now (words, sentences, gestures)?', 'Communicates by', 'textarea', { core: true }),
+      Q('stammer', 'Any stammering or getting stuck on words?', 'Stammering', 'select', { options: ['Yes', 'No', 'Sometimes'] }),
+      Q('voice', 'Any change in the voice?', 'Voice change', 'select', { options: YNU })] },
+    { id: 'behaviour', title: 'Behaviour', when: 'Behaviour', questions: [
+      Q('behaviours', 'Which behaviours worry you most?', 'Behaviours', 'textarea', { core: true }),
+      Q('whenWhere', 'When and where do they happen most?', 'When / where', 'textarea'),
+      Q('sleep', 'How is sleep?', 'Sleep', 'select', { options: ['Good', 'Poor', 'Very poor'] })] },
+    { id: 'movement', title: 'Movement', when: 'Movement or walking', questions: [
+      Q('mobility', 'How does the person move about (walks, needs help, wheelchair)?', 'Mobility', 'text', { core: true }),
+      Q('pain', 'Any pain? Where, and how bad from 0 to 10?', 'Pain')] },
+    { id: 'feeding', title: 'Feeding and swallowing', when: 'Feeding or swallowing', questions: [
+      Q('eating', 'Any difficulty chewing or swallowing, or coughing or choking while eating?', 'Eating', 'textarea', { core: true }),
+      Q('weight', 'Any weight loss or poor weight gain?', 'Weight', 'select', { options: YNU })] },
+    { id: 'learning', title: 'Learning and school', when: 'Learning or school', questions: [
+      Q('hardest', 'Which subjects or skills are hardest?', 'Hardest', 'textarea', { core: true }),
+      Q('support', 'Any support at school now?', 'School support')] }
+  ];
+  function historyQuestions() { const out = {}; HISTORY.forEach(function (sec) { sec.questions.forEach(function (q) { out[q.k] = q; }); }); return out; }
+  /* The parts that apply: the core, a child's part under 18, and one part per area chosen. */
+  function historySections(answers, isChild) {
+    const areas = (answers && answers.areas) || [];
+    return HISTORY.filter(function (sec) { return !sec.when || (sec.when === 'child' ? isChild : areas.indexOf(sec.when) >= 0); });
+  }
+  function answered(v) { return Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== ''; }
+  /* Key questions (marked core) in the parts that apply, still unanswered. */
+  function historyGaps(answers, isChild) {
+    const out = [];
+    historySections(answers, isChild).forEach(function (sec) { sec.questions.forEach(function (q) { if (q.core && !answered((answers || {})[q.k])) out.push({ section: sec.title, k: q.k, label: q.label }); }); });
+    return out;
+  }
+  /* Questions the clinician may want to ask next, from what was answered. A prompt list, not advice. */
+  function historySuggestions(a, isChild) {
+    a = a || {};
+    const areas = a.areas || [], out = [];
+    const has = function (x) { return areas.indexOf(x) >= 0; };
+    if (a.course === 'Worse') out.push('Getting worse: how quickly, and since when?');
+    if (has('Hearing') && a.onset === 'Suddenly') out.push('Sudden hearing loss: exactly when did it start? If within the last few days, this is urgent.');
+    if (has('Hearing') && a.discharge === 'Yes') out.push('Ear pain or discharge: which ear, since when, any treatment?');
+    if (has('Hearing') && (a.ringing === 'Yes' || a.ringing === 'Sometimes')) out.push('Tinnitus: one ear or both, constant or on and off, and how much it bothers them.');
+    if (has('Giddiness or balance')) {
+      if (!answered(a.spellLength)) out.push('How long does each giddy spell last?');
+      if (a.withHearing === 'Yes') out.push('Hearing changes during spells: ask about ear fullness and whether hearing comes back between spells.');
+      if ((a.bringsOn || []).some(function (x) { return x === 'Turning in bed' || x === 'Moving the head'; })) out.push('Brought on by head movement: which way, and how long does it last each time?');
+      if (a.falls === 'Yes') out.push('Falls: how many, any injury, and how they get about now.');
+    }
+    if (has('Speech or language') && (a.stammer === 'Yes' || a.stammer === 'Sometimes')) out.push('Stammering: when did it start, does it change by situation, and is there a family history?');
+    if (has('Feeding or swallowing') && answered(a.eating)) out.push('Swallowing: chest infections, food sticking, or long mealtimes?');
+    if (isChild && a.nicu === 'Yes') out.push('Special care after birth: how long, breathing support, antibiotics, jaundice treatment?');
+    if (isChild && a.newbornScreen === 'Referred (did not pass)') out.push('Newborn screen not passed: was a follow-up test done, and where?');
+    if (isChild && a.birthTerm === 'Early (premature)') out.push('Born early: how many weeks?');
+    if (answered(a.familyHistory) && !/^(no|none|nil|not sure)\.?$/i.test(String(a.familyHistory).trim())) out.push('Family history: who, and what was found?');
+    return out;
+  }
+  /*
+   * Fields of each department's first form that the pre-visit answers can fill. The clinician checks them; nothing is
+   * taken as confirmed. Each entry: form field → answer key (or a function of the answers).
+   */
+  const HISTORY_PREFILL = {
+    'aud-history': { complaint: 'concern', ear: 'ear', onset: function (a) { return a.onset === 'Suddenly' || a.onset === 'Slowly' || a.onset === 'Since birth' ? a.onset : ''; }, duration: 'sinceDetail', tinnitus: 'ringing',
+      vertigo: function (a) { return (a.areas || []).indexOf('Giddiness or balance') >= 0 ? 'Yes' : ''; }, discharge: 'discharge', noise: 'noise', previous: 'aids', family: 'familyHistory',
+      birth: function (a) { return [a.birthTerm, a.nicu === 'Yes' ? 'NICU / jaundice: ' + (a.nicuDetail || 'yes') : '', a.newbornScreen ? 'Newborn screen: ' + a.newbornScreen : ''].filter(Boolean).join('; '); },
+      development: 'milestones', medical: function (a) { return [a.medicines, a.allergies ? 'Allergies: ' + a.allergies : ''].filter(Boolean).join('; '); } },
+    'med-consult': { complaint: 'concern', history: function (a) { return [a.since ? 'Since: ' + a.since + (a.sinceDetail ? ' (' + a.sinceDetail + ')' : '') : '', a.course ? 'Course: ' + a.course : '', a.triggers, a.seenBefore ? 'Seen before: ' + a.seenBefore : ''].filter(Boolean).join('\n'); },
+      past: function (a) { return [a.pregnancy, a.birthTerm, a.nicu === 'Yes' ? 'NICU / jaundice: ' + (a.nicuDetail || 'yes') : '', a.milestones].filter(Boolean).join('; '); }, meds: 'medicines', allergies: 'allergies', family: 'familyHistory' },
+    'ot-eval': { concern: 'concern', history: 'seenBefore' },
+    'pt-eval': { concern: 'concern' },
+    'sped-eval': { concern: 'concern', school: 'schoolNow' }
+  };
+  function prefillFromHistory(template, answers) {
+    const map = HISTORY_PREFILL[template], tpl = TEMPLATES[template], out = {};
+    if (!map || !tpl || !answers) return out;
+    const fields = {};
+    tpl.sections.forEach(function (s2) { s2.fields.forEach(function (f) { fields[f.k] = f; }); });
+    Object.keys(map).forEach(function (k) {
+      const src = map[k], f = fields[k];
+      let v = typeof src === 'function' ? src(answers) : answers[src];
+      if (Array.isArray(v)) v = v.join(', ');
+      if (!f || !answered(v)) return;
+      if (f.type === 'select' && f.options.indexOf(v) < 0) return;
+      out[k] = String(v);
+    });
+    return out;
+  }
+
+  /* Where people find the clinic. Each channel's link carries its key (…?from=instagram). */
+  const INTAKE_SOURCES = { instagram: 'Instagram', whatsapp: 'WhatsApp', website: 'Website', linkedin: 'LinkedIn', facebook: 'Facebook', google: 'Google', doctor: 'A doctor', school: 'A school', friend: 'Family or friend', poster: 'Poster / QR code', phone: 'Phone call', 'walk-in': 'Walk-in', other: 'Other' };
+  const INTAKE_STATUS = { new: 'New', contacted: 'Called back', registered: 'Registered', closed: 'Closed' };
+
+  /*
+   * Warning signs in anything a family writes or says. They show the clinic's number and emergency advice at once and
+   * are flagged to the front desk. The list must be signed off by the clinic's doctors.
+   */
+  const RED_FLAGS = [
+    [/sudden(ly)?\b[^.]{0,40}\b(hearing|deaf|can'?t hear|cannot hear)|\b(lost|lose|losing)\b[^.]{0,20}hearing[^.]{0,20}sudden/i, 'Sudden hearing loss'],
+    [/\b(faint(ed|ing)?|passed out|black(ed)? out|unconscious|collapsed?)\b/i, 'Fainting or collapse'],
+    [/\b(seizure|fit|fits|convulsion)s?\b[^.]{0,40}\b([5-9]|\d{2,})\s*(min|minute)|\b(seizure|convulsion)s?\b[^.]{0,30}\b(won'?t stop|not stopping|long)/i, 'A long seizure'],
+    [/chest pain|can'?t breathe|cannot breathe|difficulty breathing|struggling to breathe/i, 'Chest pain or breathing difficulty'],
+    [/\b(face|mouth)\b[^.]{0,20}\b(droop|drooping)|\bweak(ness)?\b[^.]{0,20}\bone side|slurred speech/i, 'Signs of a stroke'],
+    [/suicid|self[- ]?harm|kill (my|him|her)self|hurt (my|him|her)self|end (my|his|her) life/i, 'Thoughts of self-harm'],
+    [/worst headache|headache[^.]{0,30}\b(sudden|severe)\b/i, 'Sudden severe headache']
+  ];
+  function redFlags(text) {
+    const t = String(text || '');
+    return RED_FLAGS.filter(function (r) { return r[0].test(t); }).map(function (r) { return r[1]; });
+  }
+
+  /* Diary types, so the questions fit the department. Every entry also has date, time, what happened, how bad, how long. */
+  const DIARY_KINDS = {
+    general: { label: 'Symptoms', extra: [] },
+    giddiness: { label: 'Giddiness or vertigo', extra: [['feel', 'What it felt like'], ['withHearing', 'Hearing or ringing during it']] },
+    tinnitus: { label: 'Tinnitus (ringing)', extra: [['ear', 'Which ear']] },
+    'hearing-aid': { label: 'Hearing aid wear', extra: [['hours', 'Hours worn'], ['problem', 'Any problem']] },
+    stammer: { label: 'Stammering moments', extra: [['situation', 'Situation']] },
+    words: { label: 'New words or sounds', extra: [['words', 'Words or sounds']] },
+    abc: { label: 'Behaviour (before, during, after)', extra: [['before', 'What happened before'], ['after', 'What happened after']] },
+    seizure: { label: 'Seizures', extra: [['after', 'How they were afterwards']] },
+    pain: { label: 'Pain or falls', extra: [['where', 'Where']] },
+    sleep: { label: 'Sleep and feeding', extra: [['sleep', 'Sleep'], ['feeding', 'Feeding']] }
+  };
+  const DIARY_VIA = { phone: 'Told us by phone', visit: 'Told us at a visit', message: 'Sent by message', family: 'Entered by the family', clinician: 'Clinician’s note' };
+
+  const DEMO_VERSION = 10;
   // Shown at the foot of every page, so anyone can tell which release they are using.
-  const APP_VERSION = '2026.12.03 · TJS Pay inside TJS';
+  const APP_VERSION = '2026.12.03 · Home, time clock, holistic record';
 
   const api = {
     uid: uid, toISODate: toISODate, todayISO: todayISO, addDays: addDays,
@@ -1571,6 +1884,10 @@
     PAY_DEMO_URL: PAY_DEMO_URL, PAY_STATES: PAY_STATES, emailIn: emailIn, payBillable: payBillable, payLinked: payLinked, paySyncPayload: paySyncPayload, applyPayResult: applyPayResult, payRole: payRole,
     apptDept: apptDept, DEPT_OWNED: DEPT_OWNED, recordDept: recordDept, goalDept: goalDept, canEditRecord: canEditRecord, deptByDiscipline: deptByDiscipline,
     registerCounts: registerCounts, yearReport: yearReport, registerReviewers: registerReviewers,
+    greeting: greeting, monthGrid: monthGrid, toMin: toMin, clockStatus: clockStatus, workedMinutes: workedMinutes, hoursLabel: hoursLabel, correctClock: correctClock,
+    HISTORY: HISTORY, AREAS_ASKED: AREAS_ASKED, historyQuestions: historyQuestions, historySections: historySections, historyGaps: historyGaps, historySuggestions: historySuggestions, answered: answered,
+    HISTORY_PREFILL: HISTORY_PREFILL, prefillFromHistory: prefillFromHistory, INTAKE_SOURCES: INTAKE_SOURCES, INTAKE_STATUS: INTAKE_STATUS, redFlags: redFlags, DIARY_KINDS: DIARY_KINDS, DIARY_VIA: DIARY_VIA,
+    HA_STAGES: HA_STAGES, haJourney: haJourney, handoverLine: handoverLine, REFERRED_BY: REFERRED_BY,
     PATIENT_COLLECTIONS: PATIENT_COLLECTIONS, splitForBackup: splitForBackup, mergeBundles: mergeBundles,
     weekStart: weekStart, freeSlots: freeSlots, CHANNEL_LABELS: CHANNEL_LABELS, LETTER_KINDS: LETTER_KINDS, letterDraft: letterDraft, mailtoLink: mailtoLink,
     MEETING_APPS: MEETING_APPS, meetingLink: meetingLink, icsCalendar: icsCalendar, calendarLinks: calendarLinks,
