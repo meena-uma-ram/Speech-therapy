@@ -373,6 +373,8 @@ function createServer(opts) {
         return json(res, 401, { error: 'Email or password not recognised.' });
       }
       failures.delete(login);
+      // A new account signs in once the director has approved it.
+      if (u.pending) { log(req, u, 'Sign-in refused: account waiting for approval'); return json(res, 403, { error: 'Your account is waiting for the director\u2019s approval.' }); }
       const token = crypto.randomBytes(32).toString('base64url');
       sessions.set(token, { userId: u.id, created: Date.now(), seen: Date.now() });
       log(req, u, 'Signed in');
@@ -391,7 +393,7 @@ function createServer(opts) {
     if (pathname === '/api/state' && req.method === 'GET') {
       const view = Sync.viewFor(me, db.state);
       log(req, me, 'Opened records', view.patients.length + ' patients visible');
-      return json(res, 200, { version: db.version, me: me.id, state: view, keys: me.role === 'supervisor' ? keys : null });
+      return json(res, 200, { version: db.version, me: me.id, state: view, keys: me.role === 'supervisor' || me.role === 'manager' ? keys : null });
     }
     if (pathname === '/api/changes' && req.method === 'POST') {
       const body = await readBody(req);
@@ -422,7 +424,7 @@ function createServer(opts) {
       return json(res, 200, { version: db.version, applied: r.applied, rejected: r.rejected });
     }
     if (pathname === '/api/tjs-pay/sync' && req.method === 'POST') {
-      if (me.role !== 'admin' && !L.isOrgLead(me)) return json(res, 403, { error: 'The front desk or the director sends sessions to TJS Pay.' });
+      if (me.role !== 'admin' && !L.runsAdmin(me)) return json(res, 403, { error: 'The front desk or the Administrator sends sessions to TJS Pay.' });
       try {
         const r = await paySync();
         log(req, me, 'TJS Pay sync', (r.added.sessions || 0) + ' sent · ' + r.changed + ' updated');
@@ -433,7 +435,7 @@ function createServer(opts) {
       const body = await readBody(req);
       const target = userById(body.userId);
       if (!target) return json(res, 404, { error: 'No such account' });
-      if (target.id !== me.id && !L.canManageAccount(me, target)) return json(res, 403, { error: 'Only the director or the person\'s department supervisor can reset their password' });
+      if (target.id !== me.id && !L.canManageAccount(me, target)) return json(res, 403, { error: 'Only the Administrator or the person\'s department supervisor can reset their password' });
       if (String(body.password || '').length < 8) return json(res, 400, { error: 'Use at least 8 characters.' });
       Object.assign(target, hashPassword(body.password), { mustChange: target.id === me.id ? false : !!body.mustChange });
       if (target.id !== me.id) endSessionsOf(target.id);
@@ -462,12 +464,19 @@ function createServer(opts) {
       return res.end(buf);
     }
     if (pathname === '/api/mail/settings' && req.method === 'GET') {
-      if (me.role !== 'supervisor') return json(res, 200, { ready: mailReady() || !!db.state.seeded, demo: !!db.state.seeded, reminders: { enabled: !!(mail.reminders || {}).enabled, time: (mail.reminders || {}).time } });
+      if (!L.runsAdmin(me)) return json(res, 200, { ready: mailReady() || !!db.state.seeded, demo: !!db.state.seeded, reminders: { enabled: !!(mail.reminders || {}).enabled, time: (mail.reminders || {}).time, daysAhead: (mail.reminders || {}).daysAhead || 1 } });
       return json(res, 200, Object.assign(publicMail(), { presets: Mailer.PRESETS, outbox: db.state.seeded ? outbox : [] }));
     }
     if (pathname === '/api/mail/settings' && req.method === 'PUT') {
-      if (me.role !== 'supervisor') return json(res, 403, { error: 'Only a supervisor sets up email' });
+      if (!L.runsAdmin(me) && !L.isDeptHead(me)) return json(res, 403, { error: 'Only the Administrator sets up email' });
       const b = await readBody(req);
+      // A department head changes the reminders only; the email account is the Administrator's.
+      if (!L.runsAdmin(me)) {
+        mail = Object.assign({}, mail, { reminders: { enabled: !!(b.reminders && b.reminders.enabled), time: /^\d\d:\d\d$/.test((b.reminders || {}).time) ? b.reminders.time : '18:00', daysAhead: Math.min(Math.max(Number((b.reminders || {}).daysAhead) || 1, 1), 3) } });
+        persistMail();
+        log(req, me, 'Changed email reminders', mail.reminders.enabled ? 'on at ' + mail.reminders.time : 'off');
+        return json(res, 200, publicMail());
+      }
       const from = String(b.from || '').trim();
       if (from && !Mailer.EMAIL.test(from)) return json(res, 400, { error: 'The sending address does not look right.' });
       if (from && Mailer.PERSONAL_DOMAINS.test(from) && !b.personalOk) return json(res, 400, { error: 'This looks like a personal mailbox. Use the clinic\'s business account (Google Workspace, Microsoft 365), or confirm that you accept the risk.' });
@@ -483,7 +492,7 @@ function createServer(opts) {
       return json(res, 200, publicMail());
     }
     if (pathname === '/api/mail/test' && req.method === 'POST') {
-      if (me.role !== 'supervisor') return json(res, 403, { error: 'Only a supervisor' });
+      if (!L.runsAdmin(me)) return json(res, 403, { error: 'Only the Administrator' });
       const b = await readBody(req);
       try {
         const r = await deliver({ to: [String(b.to || me.email || '').trim()], subject: 'Test email from TJS', text: 'This is a test from TJS at ' + clinicName() + '. Email sending works.' });
@@ -515,12 +524,12 @@ function createServer(opts) {
       }
     }
     if (pathname === '/api/mail/reminders-now' && req.method === 'POST') {
-      if (me.role !== 'supervisor') return json(res, 403, { error: 'Only a supervisor' });
+      if (!L.runsAdmin(me) && !L.isDeptHead(me)) return json(res, 403, { error: 'Only the Administrator or a department head' });
       const out = await emailReminders(new Date());
       return json(res, 200, out);
     }
     if (pathname === '/api/keys' && req.method === 'PUT') {
-      if (me.role !== 'supervisor') return json(res, 403, { error: 'Only a supervisor manages patient keys' });
+      if (me.role !== 'supervisor' && me.role !== 'manager') return json(res, 403, { error: 'Only the Administrator, the director or a department head manages patient keys' });
       const body = await readBody(req);
       if (!body.keys || typeof body.keys !== 'object') return json(res, 400, { error: 'No keys' });
       keys = {};
@@ -620,7 +629,7 @@ function initAdmin(opts) {
   if (!opts.initAdmin.name || !email) throw new Error('Usage: --init-admin "Full name" email');
   if (db.state.users.some((u) => (u.email || '').toLowerCase() === email.toLowerCase())) throw new Error('Someone already uses ' + email);
   const pass = tempPassword();
-  db.state.users.push(Object.assign({ id: L.uid('use'), name: opts.initAdmin.name, email: email, role: 'supervisor', mustChange: true }, hashPassword(pass)));
+  db.state.users.push(Object.assign({ id: L.uid('use'), name: opts.initAdmin.name, email: email, role: 'supervisor', alsoAdmin: true, mustChange: true }, hashPassword(pass)));
   db.version++;
   vault.write('clinic-data.json', db);
   console.log('Created supervisor ' + opts.initAdmin.name + ' <' + email + '>\nTemporary password: ' + pass + '\nThey choose their own password at first sign-in.');

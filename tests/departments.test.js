@@ -9,6 +9,7 @@ function clinic() {
     users: [
       { id: 'u_lead', name: 'Priya', role: 'supervisor' },
       { id: 'u_desk', name: 'Ravi', role: 'admin', deptId: '' },
+      { id: 'u_admin', name: 'Geeta', role: 'manager', deptId: '' },
       { id: 'u_audhead', name: 'Anu', role: 'supervisor', deptId: 'dep_aud' },
       { id: 'u_aud', name: 'Kiran', role: 'therapist', deptId: 'dep_aud' },
       { id: 'u_ther', name: 'Sam', role: 'therapist' },
@@ -76,7 +77,7 @@ test('front desk sees registration details only, never clinical records', () => 
   // No clinical writes, no deletes, no departments.
   assert.match(Sync.checkWrite(desk, { c: 'goals', id: 'g9', v: { id: 'g9', patientId: 'p1' } }, s), /access/);
   assert.match(Sync.checkWrite(desk, { c: 'patients', id: 'p1', del: true }, s), /front desk|director/);
-  assert.match(Sync.checkWrite(desk, { c: 'departments', id: 'd9', v: { id: 'd9' } }, s), /organisation lead/);
+  assert.match(Sync.checkWrite(desk, { c: 'departments', id: 'd9', v: { id: 'd9' } }, s), /Administrator/);
 });
 
 test('a department head sees only patients their department holds or was asked to take', () => {
@@ -93,9 +94,10 @@ test('a department head sees only patients their department holds or was asked t
   // A declined referral closes the door again.
   s.episodes.find((e) => e.id === 'ep_a').status = 'declined';
   assert.deepStrictEqual(Object.keys(Sync.visiblePatients(head, s)), []);
-  // A department head is not the organisation lead: accounts and departments stay with the lead.
+  // A department head is not the Administrator: accounts and departments stay with the Administrator.
   assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_x', v: { id: 'u_x' } }, s), /own department|supervisor/);
-  assert.strictEqual(Sync.checkWrite(s.users[0], { c: 'departments', id: 'd9', v: { id: 'd9' } }, s), '');
+  assert.match(Sync.checkWrite(head, { c: 'departments', id: 'd9', v: { id: 'd9' } }, s), /Administrator/);
+  assert.strictEqual(Sync.checkWrite(s.users.find((u) => u.id === 'u_admin'), { c: 'departments', id: 'd9', v: { id: 'd9', pending: true } }, s), '');
 });
 
 function withPatient(status) {
@@ -264,9 +266,9 @@ test('the director oversees departments but has no supervisor controls', () => {
   const ep = Object.assign(s.episodes.find((e) => e.id === r.episode.id), { status: 'waiting' });
   assert.match(Sync.checkWrite(lead, { c: 'episodes', id: ep.id, v: Object.assign({}, ep, { status: 'active', assignedTo: 'u_aud' }) }, s), /supervisor/);
   assert.strictEqual(Sync.checkWrite(s.users.find((u) => u.id === 'u_audhead'), { c: 'episodes', id: ep.id, v: Object.assign({}, ep, { status: 'active', assignedTo: 'u_aud' }) }, s), '');
-  // The director still sees everything and manages departments and accounts.
+  // The director still sees everything, but the Administrator looks after departments and accounts.
   assert.strictEqual(Object.keys(Sync.visiblePatients(lead, s)).length, s.patients.length);
-  assert.strictEqual(Sync.checkWrite(lead, { c: 'departments', id: 'dep_new', v: { id: 'dep_new', name: 'Psychology' } }, s), '');
+  assert.match(Sync.checkWrite(lead, { c: 'departments', id: 'dep_new', v: { id: 'dep_new', name: 'Psychology' } }, s), /Administrator/);
 });
 
 test('the director can refer a patient to a department, and nothing more', () => {
@@ -282,12 +284,86 @@ test('the director can refer a patient to a department, and nothing more', () =>
   assert.match(L.respondToReferral(s, r.referral.id, true, '', lead).error, /supervisor/);
 });
 
-test('only the director can erase a patient record on the server', () => {
+test('only the director can erase a patient record on the server, once the erasure is approved', () => {
   const s = clinic();
   const U = (id) => s.users.find((u) => u.id === id);
-  assert.match(Sync.checkWrite(U('u_ther'), { c: 'patients', id: 'p1', del: true }, s), /director/);
-  assert.match(Sync.checkWrite(U('u_audhead'), { c: 'patients', id: 'p1', del: true }, s), /director|access/);
-  assert.strictEqual(Sync.checkWrite(U('u_lead'), { c: 'patients', id: 'p1', del: true }, s), '');
+  const del = { c: 'patients', id: 'p1', del: true };
+  assert.match(Sync.checkWrite(U('u_ther'), del, s), /director/);
+  assert.match(Sync.checkWrite(U('u_audhead'), del, s), /director|access/);
+  assert.match(Sync.checkWrite(U('u_admin'), del, s), /director approves/);
+  assert.match(Sync.checkWrite(U('u_lead'), del, s), /approved erasure/);
+  // The Administrator asks; the director approves; the director's approval erases.
+  const a = L.requestApproval(s, { kind: 'erasure', refId: 'p1', summary: 'SLT-26-001', reason: 'Family asked' }, U('u_admin')).approval;
+  assert.strictEqual(Sync.checkWrite(U('u_admin'), { c: 'approvals', id: a.id, v: a }, s), '');
+  assert.match(Sync.checkWrite(U('u_ther'), { c: 'approvals', id: 'x', v: Object.assign({}, a, { id: 'x', requestedBy: 'u_ther' }) }, s), /Administrator or a department head/);
+  s.approvals = [a];
+  const yes = L.decideApproval(a, true, '', U('u_lead')).approval;
+  assert.match(Sync.checkWrite(U('u_admin'), { c: 'approvals', id: a.id, v: Object.assign({}, a, { status: 'approved', decidedBy: 'u_admin' }) }, s), /Only the director/);
+  assert.strictEqual(Sync.checkWrite(U('u_lead'), { c: 'approvals', id: a.id, v: yes }, s), '');
+  s.approvals = [yes];
+  assert.strictEqual(Sync.checkWrite(U('u_lead'), del, s), '');
+  assert.strictEqual(Sync.checkWrite(U('u_lead'), { c: 'goals', id: 'g1', del: true }, s), '', 'linked records go with it');
+  assert.match(Sync.checkWrite(U('u_lead'), { c: 'patients', id: 'p2', del: true }, s), /approved erasure/, 'only the approved patient');
+  // A director who also runs administration erases without asking.
+  assert.strictEqual(Sync.checkWrite(Object.assign({}, U('u_lead'), { alsoAdmin: true }), { c: 'patients', id: 'p2', del: true }, s), '');
+});
+
+test('the Administrator runs the clinic around the patients and never sees their records', () => {
+  const s = clinic();
+  const U = (id) => s.users.find((u) => u.id === id);
+  const admin = U('u_admin');
+  const v = Sync.viewFor(admin, s);
+  assert.strictEqual(v.patients.length, s.patients.length);
+  v.patients.forEach((p) => { assert.strictEqual(p.diagnosis, undefined); assert.strictEqual(p.notes, undefined); assert.strictEqual(p.contact, undefined); });
+  assert.strictEqual(v.goals.length, 0);
+  assert.strictEqual(v.episodes.length, 0);
+  assert.strictEqual(v.consents.length, 0);
+  assert.ok((v.appointments || []).every((a) => a.busy), 'sessions only as busy times');
+  assert.ok(Sync.canRead(admin, 'audit', { id: 'x' }, s), 'the access log is theirs');
+  assert.ok(!L.canSeePatient(admin, s.patients[0]));
+  assert.match(Sync.checkWrite(admin, { c: 'goals', id: 'g9', v: { id: 'g9', patientId: 'p1' } }, s), /patients/);
+  assert.match(Sync.checkWrite(admin, { c: 'patients', id: 'p1', v: Object.assign({}, s.patients[0], { name: 'x' }) }, s), /patients/);
+  // Departments, branches, fees, staff files and clinic settings are theirs; a new department waits for the director.
+  assert.match(Sync.checkWrite(admin, { c: 'departments', id: 'dep_new', v: { id: 'dep_new', name: 'Psychology' } }, s), /approval/);
+  assert.strictEqual(Sync.checkWrite(admin, { c: 'departments', id: 'dep_new', v: { id: 'dep_new', name: 'Psychology', pending: true, active: false } }, s), '');
+  assert.strictEqual(Sync.checkWrite(admin, { c: 'branches', id: 'b1', v: { id: 'b1', name: 'Velachery' } }, s), '');
+  assert.strictEqual(Sync.checkWrite(admin, { c: 'settings', k: 'retentionYears', v: 8 }, s), '');
+  s.departments.push({ id: 'dep_new', name: 'Psychology', pending: true, active: false });
+  const approve = { c: 'departments', id: 'dep_new', v: { id: 'dep_new', name: 'Psychology', active: true } };
+  assert.match(Sync.checkWrite(admin, approve, s), /director approves/);
+  assert.strictEqual(Sync.checkWrite(U('u_lead'), approve, s), '');
+  assert.match(Sync.checkWrite(U('u_lead'), { c: 'departments', id: 'dep_new', v: Object.assign({}, approve.v, { name: 'Renamed' }) }, s), /Administrator/);
+  // New accounts wait for the director; the director's account is the director's own.
+  assert.match(Sync.checkWrite(admin, { c: 'users', id: 'u_n', v: { id: 'u_n', name: 'New', role: 'therapist', deptId: 'dep_aud' } }, s), /approval/);
+  assert.strictEqual(Sync.checkWrite(admin, { c: 'users', id: 'u_n', v: { id: 'u_n', name: 'New', role: 'therapist', deptId: 'dep_aud', pending: true } }, s), '');
+  assert.ok(!L.canManageAccount(admin, U('u_lead')));
+  assert.match(Sync.checkWrite(admin, { c: 'users', id: 'u_lead', v: Object.assign({}, U('u_lead'), { alsoAdmin: true }) }, s), /Administrator|director/);
+});
+
+test('a small clinic: the director may run administration too, and hands it over once there is an Administrator', () => {
+  const s = clinic();
+  const U = (id) => s.users.find((u) => u.id === id);
+  const lead = U('u_lead');
+  assert.ok(L.oversees(lead) && !L.runsAdmin(lead));
+  assert.strictEqual(Sync.checkWrite(lead, { c: 'users', id: 'u_lead', v: Object.assign({}, lead, { alsoAdmin: true }) }, s), '');
+  const both = Object.assign({}, lead, { alsoAdmin: true });
+  assert.ok(L.runsAdmin(both) && !L.oversees(both) && !L.needsApproval(both));
+  assert.strictEqual(Sync.checkWrite(both, { c: 'departments', id: 'dep_new', v: { id: 'dep_new', name: 'Psychology' } }, s), '', 'no approval needed');
+  assert.strictEqual(Sync.checkWrite(both, { c: 'users', id: 'u_n', v: { id: 'u_n', name: 'New', role: 'therapist', deptId: 'dep_aud' } }, s), '');
+  // Still no clinical changes.
+  assert.match(Sync.checkWrite(both, { c: 'goals', id: 'g1', v: Object.assign({}, s.goals.find((g) => g.id === 'g1'), { title: 'x' }) }, s), /oversee/);
+  // Handing over needs an Administrator who can sign in.
+  s.users = s.users.filter((u) => u.role !== 'manager');
+  s.users.find((u) => u.id === 'u_lead').alsoAdmin = true;
+  assert.match(Sync.checkWrite(both, { c: 'users', id: 'u_lead', v: Object.assign({}, both, { alsoAdmin: false }) }, s), /Add an Administrator/);
+  // Older clinics: the director keeps administration until an Administrator is added.
+  const old = clinic();
+  old.users = old.users.filter((u) => u.role !== 'manager');
+  Sync.migrateDepartments(old);
+  assert.strictEqual(old.users.find((u) => u.id === 'u_lead').alsoAdmin, true);
+  const withAdmin = clinic();
+  Sync.migrateDepartments(withAdmin);
+  assert.strictEqual(withAdmin.users.find((u) => u.id === 'u_lead').alsoAdmin, undefined);
 });
 
 test('leave is approved by the supervisor before cover; nobody approves their own', () => {
@@ -303,17 +379,22 @@ test('leave is approved by the supervisor before cover; nobody approves their ow
   assert.match(Sync.checkWrite(U('u_audhead'), { c: 'leave', id: 'l2', v: Object.assign({}, s.leave[1], { status: 'declined' }) }, s), /supervisor/);
 });
 
-test('supervisors manage their own department\'s clinicians and students; the director manages anyone', () => {
+test('supervisors manage their own department\'s clinicians and students; the Administrator manages anyone', () => {
   const s = clinic();
   const U = (id) => s.users.find((u) => u.id === id);
   const head = U('u_audhead');
-  assert.strictEqual(Sync.checkWrite(head, { c: 'users', id: 'u_new', v: { id: 'u_new', name: 'New audiologist', role: 'therapist', deptId: 'dep_aud' } }, s), '');
+  assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_new', v: { id: 'u_new', name: 'New audiologist', role: 'therapist', deptId: 'dep_aud' } }, s), /approval/);
+  assert.strictEqual(Sync.checkWrite(head, { c: 'users', id: 'u_new', v: { id: 'u_new', name: 'New audiologist', role: 'therapist', deptId: 'dep_aud', pending: true } }, s), '');
   assert.strictEqual(Sync.checkWrite(head, { c: 'users', id: 'u_aud', del: true }, s), '');
   assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_x', v: { id: 'u_x', role: 'therapist', deptId: 'dep_slt' } }, s), /own department/);
   assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_y', v: { id: 'u_y', role: 'supervisor', deptId: 'dep_aud' } }, s), /own department/);
-  assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_ther', v: Object.assign({}, U('u_ther'), { name: 'x' }) }, s), /director/);
+  assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_ther', v: Object.assign({}, U('u_ther'), { name: 'x' }) }, s), /Administrator/);
   assert.match(Sync.checkWrite(head, { c: 'users', id: 'u_aud', v: Object.assign({}, U('u_aud'), { deptId: 'dep_slt' }) }, s), /own department/, 'cannot move someone out');
-  assert.strictEqual(Sync.checkWrite(U('u_lead'), { c: 'users', id: 'u_z', v: { id: 'u_z', role: 'supervisor', deptId: 'dep_ot' } }, s), '');
+  assert.match(Sync.checkWrite(U('u_lead'), { c: 'users', id: 'u_z', v: { id: 'u_z', role: 'supervisor', deptId: 'dep_ot' } }, s), /Administrator/, 'the director oversees accounts');
+  assert.strictEqual(Sync.checkWrite(U('u_admin'), { c: 'users', id: 'u_z', v: { id: 'u_z', role: 'supervisor', deptId: 'dep_ot', pending: true } }, s), '');
+  s.users.push({ id: 'u_z', role: 'supervisor', deptId: 'dep_ot', pending: true });
+  assert.strictEqual(Sync.checkWrite(U('u_lead'), { c: 'users', id: 'u_z', v: { id: 'u_z', role: 'supervisor', deptId: 'dep_ot' } }, s), '', 'the director approves it');
+  assert.match(Sync.checkWrite(U('u_admin'), { c: 'users', id: 'u_z', v: { id: 'u_z', role: 'supervisor', deptId: 'dep_ot' } }, s), /director approves/);
   assert.ok(L.canManageAccount(head, U('u_aud')) && !L.canManageAccount(head, U('u_lead')) && !L.canManageAccount(U('u_aud'), U('u_aud')));
 });
 
@@ -463,10 +544,11 @@ test('shared care record: every department on the case reads the others\' work; 
     { c: 'appointments', id: 'a_aud', v: Object.assign({}, s.appointments[1], { status: 'scheduled', time: '10:00' }) }
   ]);
   assert.deepStrictEqual(w.rejected.map((x) => x.i), [1]);
-  // The front desk still books and checks in any department's sessions; the director changes anything.
+  // The front desk still books and checks in any department's sessions; the director reads everything and changes nothing.
   assert.strictEqual(L.canEditRecord(u('u_desk'), s, 'appointments', s.appointments[1]), true);
   assert.strictEqual(L.canEditRecord(u('u_desk'), s, 'goals', s.goals[1]), false);
-  assert.strictEqual(L.canEditRecord(u('u_lead'), s, 'goals', s.goals[1]), true);
+  assert.strictEqual(L.canEditRecord(u('u_lead'), s, 'goals', s.goals[1]), false);
+  assert.strictEqual(L.canEditRecord(u('u_admin'), s, 'appointments', s.appointments[1]), false);
 });
 
 test('record sharing: "whole clinic" lets every department open any patient; students keep to their cases', () => {
@@ -496,8 +578,12 @@ test('the director oversees the front desk but does not do its work', () => {
   assert.match(Sync.checkWrite(lead, consent, s), /front desk or the clinician/);
   assert.strictEqual(Sync.checkWrite(lead, ask, s), '', 'the director can ask for a patient');
   for (const op of [register, book, pay, consent]) assert.strictEqual(Sync.checkWrite(desk, op, s), '', 'the front desk does it: ' + op.c);
-  // The deletion test's made-up patient is the director's to create and erase.
-  assert.strictEqual(Sync.checkWrite(lead, { c: 'patients', id: 'pt', v: { id: 'pt', name: 'Test', status: 'discharged', deletionTest: true } }, s), '');
+  // The deletion test's made-up patient is the Administrator's to create and erase.
+  const admin = s.users.find((u) => u.id === 'u_admin');
+  assert.strictEqual(Sync.checkWrite(admin, { c: 'patients', id: 'pt', v: { id: 'pt', name: 'Test', status: 'discharged', deletionTest: true } }, s), '');
+  s.patients.push({ id: 'pt', name: 'Test', status: 'discharged', deletionTest: true });
+  assert.strictEqual(Sync.checkWrite(admin, { c: 'goals', id: 'gt', v: { id: 'gt', patientId: 'pt', title: 'Test' } }, s), '');
+  assert.strictEqual(Sync.checkWrite(admin, { c: 'patients', id: 'pt', del: true }, s), '');
 });
 
 test('case codes: letters of the department the patient first came to, one number across the clinic', () => {

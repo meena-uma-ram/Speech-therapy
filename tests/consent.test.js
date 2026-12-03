@@ -62,14 +62,16 @@ test('notices: every language covers every purpose; missing text falls back to E
 });
 
 test('server rules: the consent ledger is append-only', () => {
-  const s = { settings: {}, users: [{ id: 't', role: 'therapist' }, { id: 's', role: 'supervisor' }], patients: [{ id: 'p', assignedTo: 't' }], appointments: [], consents: [] };
+  const s = { settings: {}, users: [{ id: 't', role: 'therapist' }, { id: 's', role: 'supervisor', alsoAdmin: true }], patients: [{ id: 'p', assignedTo: 't' }], appointments: [], consents: [] };
   const e = C.makeEntry([], { patientId: 'p', decisions: all('grant'), giver, recordedBy: 't', method: 'signature' });
   assert.strictEqual(Sync.applyFrom(s.users[0], s, [{ c: 'consents', id: e.id, v: e }]).applied, 1);
   const changed = Object.assign({}, e, { decisions: all('refuse') });
   assert.strictEqual(Sync.applyFrom(s.users[0], s, [{ c: 'consents', id: e.id, v: changed }]).rejected.length, 1);
   assert.strictEqual(Sync.applyFrom(s.users[1], s, [{ c: 'consents', id: e.id, v: changed }]).rejected.length, 1);
   assert.strictEqual(Sync.applyFrom(s.users[0], s, [{ c: 'consents', id: e.id, del: true }]).rejected.length, 1);
-  assert.strictEqual(Sync.applyFrom(s.users[1], s, [{ c: 'consents', id: e.id, del: true }]).applied, 1);
+  // Consent entries go only with the whole record, when it is erased.
+  assert.strictEqual(Sync.applyFrom(s.users[1], s, [{ c: 'consents', id: e.id, del: true }]).rejected.length, 1);
+  assert.strictEqual(Sync.applyFrom(s.users[1], s, [{ c: 'patients', id: 'p', del: true }, { c: 'consents', id: e.id, del: true }]).applied, 2);
 });
 
 test('countries: complete entries, offered languages exist, the notice names the right authority', () => {

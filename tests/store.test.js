@@ -76,9 +76,9 @@ test('fake patients only in the demo, at every stage, with consent', async () =>
 test('the demo shows every department: staff, referrals in every state, devices and evaluations', () => {
   const { S } = boot('demo');
   const st = S.state;
-  assert.strictEqual(st.departments.length, 11);
+  assert.strictEqual(st.departments.filter((d) => !d.pending).length, 11);
   assert.ok(st.users.some((u) => u.role === 'admin'));
-  st.departments.forEach((d) => assert.ok(st.users.some((u) => u.deptId === d.id) || d.id === 'dep_pt', d.name + ' has staff'));
+  st.departments.filter((d) => !d.pending).forEach((d) => assert.ok(st.users.some((u) => u.deptId === d.id) || d.id === 'dep_pt', d.name + ' has staff'));
   const ids = new Set(st.patients.map((p) => p.id));
   st.episodes.forEach((e) => assert.ok(ids.has(e.patientId) && st.departments.some((d) => d.id === e.deptId), e.id));
   const states = new Set(st.referrals.filter((r) => r.toDeptId).map((r) => r.status));
@@ -99,14 +99,19 @@ test('demo: a director, a front desk at each branch, HR, and a supervisor, clini
   assert.deepStrictEqual(st.users.filter((u) => u.role === 'admin').map((u) => u.branchId).sort(), st.branches.map((b) => b.id).sort());
   assert.strictEqual(st.users.filter((u) => u.role === 'hr').length, 1);
   assert.strictEqual(st.users.filter((u) => u.role === 'supervisor' && !u.deptId).length, 1);
-  st.departments.forEach((d) => {
+  // The director oversees; Geeta is the Administrator; a new account, a department and an erasure wait for the director.
+  assert.strictEqual(st.users.find((u) => u.role === 'supervisor' && !u.deptId).alsoAdmin, false);
+  assert.strictEqual(st.users.filter((u) => u.role === 'manager').length, 1);
+  assert.strictEqual(st.approvals.filter((a) => a.status === 'pending').map((a) => a.kind).sort().join(), 'department,erasure,staff');
+  assert.ok(st.users.find((u) => u.id === 'u_newot').pending && st.departments.find((d) => d.id === 'dep_psy').pending);
+  st.departments.filter((d) => !d.pending).forEach((d) => {
     const people = st.users.filter((u) => u.deptId === d.id);
     assert.strictEqual(people.filter((u) => u.role === 'supervisor').length, 1, d.name + ' supervisor');
     assert.ok(people.some((u) => u.role === 'therapist' || u.role === 'diagnostician'), d.name + ' clinician');
     assert.strictEqual(people.some((u) => u.role === 'student'), d.discipline !== 'medical', d.name + ' students');
   });
   // Every department keeps its own materials, and leave goes inside the department.
-  st.departments.forEach((d) => assert.ok(st.materials.some((m) => m.deptId === d.id), d.name + ' materials'));
+  st.departments.filter((d) => !d.pending).forEach((d) => assert.ok(st.materials.some((m) => m.deptId === d.id), d.name + ' materials'));
   const L = { approvers: (uid) => st.users.filter((u) => u.role === 'supervisor' && u.deptId === st.users.find((x) => x.id === uid).deptId).map((u) => u.id) };
   assert.strictEqual(L.approvers('u_aud').join(), 'u_audhead');
 });
@@ -115,7 +120,7 @@ test('an older saved demo is rebuilt with every department; clinic data is never
   const mem = {};
   mem['speech-therapy-planner-v1-demo'] = JSON.stringify({ seeded: true, users: [{ id: 'u_sup', name: 'Old', role: 'supervisor' }], patients: [] });
   const { S } = boot('demo', mem);
-  assert.strictEqual(S.state.departments.length, 11, 'old demo replaced');
+  assert.strictEqual(S.state.departments.filter((d) => !d.pending).length, 11, 'old demo replaced');
   assert.ok(S.state.users.some((u) => u.role === 'admin'));
   const clinicMem = { 'speech-therapy-planner-v1': JSON.stringify({ users: [{ id: 'u1', name: 'Real', role: 'supervisor' }], patients: [{ id: 'p1', name: 'Real patient', status: 'active' }] }) };
   const c = boot('clinic', clinicMem);

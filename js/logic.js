@@ -227,7 +227,9 @@
     supervisor: { label: 'Clinical supervisor', dept: 'Therapy' },
     student: { label: 'Student clinician', dept: 'Therapy' },
     admin: { label: 'Front desk', dept: 'Front desk' },
-    hr: { label: 'HR', dept: 'HR' }
+    hr: { label: 'HR', dept: 'HR' },
+    // Runs the clinic around the patients: accounts, departments, settings, finance, security and privacy. Never patients' records.
+    manager: { label: 'Administrator', dept: 'Administration' }
   };
 
   /*
@@ -279,6 +281,7 @@
     if (!user) return '';
     if (user.role === 'admin') return ROLES.admin.label;
     if (user.role === 'hr') return user.title || 'HR';
+    if (user.role === 'manager') return ROLES.manager.label;
     if (isOrgLead(user)) return 'Director';
     const d = deptOf(departments, user.deptId);
     if (!d) return (ROLES[user.role] || {}).label || user.role;
@@ -292,6 +295,15 @@
   /* A supervisor without a department leads the whole organisation; with one, they head that department. */
   function isOrgLead(user) { return !!user && user.role === 'supervisor' && !user.deptId; }
   function isDeptHead(user) { return !!user && user.role === 'supervisor' && !!user.deptId; }
+  /*
+   * The Administrator runs the clinic around the patients: accounts, departments, branches, clinic settings, finance,
+   * security and privacy. A small clinic may let its director do this too (alsoAdmin); otherwise the director only oversees.
+   */
+  function runsAdmin(user) { return !!user && (user.role === 'manager' || (isOrgLead(user) && !!user.alsoAdmin)); }
+  /* A director who oversees: sees everything, refers patients and approves, but changes nothing. */
+  function oversees(user) { return isOrgLead(user) && !user.alsoAdmin; }
+  /* Security and privacy settings (access log, keys, erasure, retention, clinic settings): the Administrator's. */
+  function seesSecurity(user) { return runsAdmin(user) || isOrgLead(user); }
 
   /* Patient fields the front desk does not see (clinical detail). */
   const CLINICAL_PATIENT_FIELDS = ['diagnosis', 'notes', 'alerts'];
@@ -332,6 +344,7 @@
    */
   function canSeePatient(user, p, grants, episodes, sharing) {
     if (!user || !p) return false;
+    if (user.role === 'manager') return false;
     if (grants && grants[p.id]) return true;
     if (user.role === 'admin') return true;
     if (isOrgLead(user)) return true;
@@ -875,12 +888,13 @@
   }
 
   /*
-   * Accounts: the director manages anyone; a department supervisor manages the clinicians and students of their own
+   * Accounts: the Administrator manages anyone (new accounts wait for the director's approval); a department supervisor manages the clinicians and students of their own
    * department (not supervisors, the front desk or other departments).
    */
   function canManageAccount(manager, target) {
     if (!manager || !target) return false;
-    if (isOrgLead(manager)) return true;
+    // The director's own account is theirs (and another director's): the Administrator manages everyone else.
+    if (runsAdmin(manager)) return !isOrgLead(target) || isOrgLead(manager);
     return isDeptHead(manager) && target.deptId === manager.deptId && ['therapist', 'student', 'diagnostician'].indexOf(target.role) >= 0;
   }
 
@@ -888,7 +902,7 @@
   function canSeeMaterial(user, m) {
     if (!user || !m) return false;
     if (isOrgLead(user)) return true;
-    if (user.role === 'admin') return false;
+    if (user.role === 'admin' || user.role === 'manager') return false;
     return (m.deptId || '') === (user.deptId || '');
   }
 
@@ -1501,14 +1515,14 @@
     return !!a && (a.coverBy === user.id || (a.observers || []).some(function (o) { return o.userId === user.id && o.status === 'accepted'; }));
   }
   /*
-   * May this person change (or add) this record? The director may; the front desk books and checks in sessions;
-   * everyone else only in their own department. Records with no owning department are left to the other rules.
+   * May this person change (or add) this record? The front desk books and checks in sessions; everyone else only in
+   * their own department. The director reads every department's records but changes none; the Administrator has none. Records with no owning department are left to the other rules.
    */
   function canEditRecord(user, state, c, rec) {
     if (!user) return false;
     const owner = recordDept(state, c, rec);
+    if (isOrgLead(user) || user.role === 'manager') return false;
     if (owner === null || owner === '') return true;
-    if (isOrgLead(user)) return true;
     if (user.role === 'admin') return c === 'appointments';
     // Someone not yet put in a department (older single-department clinics) keeps working as before.
     if (!user.deptId) return true;
@@ -1551,14 +1565,15 @@
     };
   }
   /*
-   * What the signed-in person does in TJS Pay (see canDo in pay/src/practice.js). The clinic chooses who does finance
-   * (budgets and departments' money requests): the front desk (the default; the director oversees) or the director.
+   * What the signed-in person does in TJS Pay (see canDo in pay/src/practice.js). The front desk bills; the Administrator
+   * does finance (budgets, departments' money requests, payouts); the director sees it all and approves budgets and
+   * money requests (a director who is also the Administrator does both).
    */
-  function payRole(user, settings) {
+  function payRole(user) {
     if (!user) return '';
-    const financeBy = (settings && settings.financeBy) === 'director' ? 'director' : 'desk';
-    if (user.role === 'admin') return financeBy === 'desk' ? 'billing+finance' : 'billing';
-    if (isOrgLead(user)) return financeBy === 'director' ? 'finance+view' : 'oversee';
+    if (user.role === 'admin') return 'billing';
+    if (user.role === 'manager') return 'finance';
+    if (isOrgLead(user)) return user.alsoAdmin ? 'finance+approve' : 'approve';
     if (isDeptHead(user)) return user.deptId;
     return '';
   }
@@ -2018,7 +2033,39 @@
     }
     return out;
   }
-  function seesHr(user) { return !!user && (user.role === 'hr' || isOrgLead(user)); }
+  function seesHr(user) { return !!user && (user.role === 'hr' || user.role === 'manager' || isOrgLead(user)); }
+  /* Who keeps staff files: HR and the Administrator (the director reads them). */
+  function keepsHr(user) { return !!user && (user.role === 'hr' || runsAdmin(user)); }
+
+  /* ---------- approvals: the director signs off what the Administrator (or a department head) asks for ----------
+   * staff: a new account (it cannot sign in until approved) · department: a new department (inactive until approved)
+   * erasure: erasing a patient's record (the director's approval erases it, with a deletion receipt)
+   * Budgets and money requests are approved in TJS Pay. A director who also runs administration needs no approval.
+   */
+  const APPROVAL_KINDS = { staff: 'New staff account', department: 'New department', erasure: 'Erase a patient record' };
+  function needsApproval(by) { return !isOrgLead(by); }
+  function approvalsOf(state, filter) {
+    return (state.approvals || []).filter(function (a) {
+      return (!filter || !filter.status || a.status === filter.status) && (!filter || !filter.kind || a.kind === filter.kind) && (!filter || !filter.refId || a.refId === filter.refId);
+    });
+  }
+  function pendingApproval(state, kind, refId) { return approvalsOf(state, { kind: kind, refId: refId, status: 'pending' })[0] || null; }
+  /* A new approval request. Returns { approval } or { error }. */
+  function requestApproval(state, a, by) {
+    if (!APPROVAL_KINDS[a.kind]) return { error: 'Unknown kind of approval.' };
+    if (!a.refId) return { error: 'Nothing to approve.' };
+    if (pendingApproval(state, a.kind, a.refId)) return { error: 'Already waiting for the director.' };
+    return { approval: { id: 'apv_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), kind: a.kind, refId: a.refId, summary: String(a.summary || '').slice(0, 200),
+      reason: String(a.reason || '').slice(0, 500), requestedBy: by ? by.id : '', requestedAt: new Date().toISOString(), status: 'pending' } };
+  }
+  /* The director's answer. Returns { approval } (a changed copy) or { error }. */
+  function decideApproval(appr, approve, note, by) {
+    if (!appr) return { error: 'Approval not found.' };
+    if (!isOrgLead(by)) return { error: 'Only the director approves.' };
+    if (appr.status !== 'pending') return { error: 'This has already been decided.' };
+    if (!approve && !String(note || '').trim()) return { error: 'Give a reason for declining.' };
+    return { approval: Object.assign({}, appr, { status: approve ? 'approved' : 'declined', decidedBy: by.id, decidedAt: new Date().toISOString(), note: String(note || '').trim().slice(0, 500) }) };
+  }
   /* One row per person for a month: days in, hours, leave days and missing time-outs, for payroll. */
   function payrollRows(state, ym, today) {
     today = today || todayISO();
@@ -2084,7 +2131,7 @@
   }
   function prefsOf(state, userId) { return ((state && state.prefs) || []).find(function (p) { return p.userId === userId; }) || null; }
 
-  const DEMO_VERSION = 11;
+  const DEMO_VERSION = 12;
   // Shown at the foot of every page, so anyone can tell which release they are using.
   const APP_VERSION = '2026.12.04 · Branches, HR, your own menu';
 
@@ -2124,7 +2171,8 @@
     activeBranches: activeBranches, multiBranch: multiBranch, branchOf: branchOf, deptBranches: deptBranches, runsAt: runsAt, userBranchIds: userBranchIds, worksAt: worksAt,
     defaultBranchFor: defaultBranchFor, apptBranch: apptBranch, inBranch: inBranch, patientBranches: patientBranches, crossBranch: crossBranch, branchSummary: branchSummary,
     EMPLOYMENT_TYPES: EMPLOYMENT_TYPES, HR_DOCS: HR_DOCS, LEAVE_BUCKETS: LEAVE_BUCKETS, DEFAULT_ENTITLEMENT: DEFAULT_ENTITLEMENT, leaveBucket: leaveBucket, workdaysBetween: workdaysBetween,
-    hrRecordOf: hrRecordOf, leaveBalance: leaveBalance, hrAlerts: hrAlerts, seesHr: seesHr, payrollRows: payrollRows, payrollCsv: payrollCsv,
+    hrRecordOf: hrRecordOf, leaveBalance: leaveBalance, hrAlerts: hrAlerts, seesHr: seesHr, keepsHr: keepsHr, runsAdmin: runsAdmin, oversees: oversees, seesSecurity: seesSecurity,
+    APPROVAL_KINDS: APPROVAL_KINDS, needsApproval: needsApproval, approvalsOf: approvalsOf, pendingApproval: pendingApproval, requestApproval: requestApproval, decideApproval: decideApproval, payrollRows: payrollRows, payrollCsv: payrollCsv,
     MODULES: MODULES, LOCKED_NAV: LOCKED_NAV, moduleOn: moduleOn, modulesOff: modulesOff, arrange: arrange, prefsOf: prefsOf
   };
 

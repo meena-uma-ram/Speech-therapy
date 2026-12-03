@@ -12,8 +12,12 @@
   const TABS = { billing: ['week', 'appts', 'patients', 'ins', 'settings'], finance: ['depts', 'money'], dept: ['dept'] };
   // Opened inside TJS: TJS says who is using it (?as=…) and the demo switch is hidden. See canDo in src/practice.js.
   const Q = new URLSearchParams(location.search);
-  const AS = /^(billing|finance|billing\+finance|finance\+view|oversee|dep_[a-z0-9_]+)$/.test(Q.get('as') || '') ? Q.get('as') : '';
-  const BOTH = ['billing+finance', 'finance+view', 'oversee'].includes(AS);
+  const AS = /^(billing|finance|approve|finance\+approve|billing\+finance|finance\+view|oversee|dep_[a-z0-9_]+)$/.test(Q.get('as') || '') ? Q.get('as') : '';
+  const BOTH = ['billing+finance', 'finance+view', 'oversee', 'approve', 'finance+approve'].includes(AS);
+  // Inside TJS the director approves budgets and money requests, and finance (the Administrator) pays what was approved.
+  const APPROVES = !AS || AS === 'approve' || AS === 'finance+approve';
+  const PAYS = !AS || ['finance', 'billing+finance', 'finance+view', 'finance+approve'].includes(AS);
+  const TWO = () => !!(S && S.tjs);
   if (AS) role = BOTH ? 'billing' : AS;
   const FIN_TABS = TABS.finance;
   const team = () => (BOTH ? (FIN_TABS.includes(V.tab) ? 'finance' : 'billing') : role === 'billing' || role === 'finance' ? role : 'dept');
@@ -138,14 +142,17 @@
     $('role').value = role;
     $('role').closest('label').hidden = !!AS;
     document.body.classList.toggle('in-tjs', !!AS);
-    const needs = needsYou().length, asks = (S.requests || []).filter((r) => r.status === 'pending').length;
+    const needs = needsYou().length, asks = (S.requests || []).filter((r) => TWO() ? (APPROVES && r.status === 'pending') || (PAYS && r.status === 'approved') : r.status === 'pending').length;
     document.querySelectorAll('.tab').forEach((t) => {
       t.hidden = !tabs.includes(t.dataset.tab);
       t.setAttribute('aria-selected', String(t.dataset.tab === V.tab));
       if (t.dataset.tab === 'week') t.innerHTML = 'Overview' + (needs ? `<span class="count">${needs}</span>` : '');
       if (t.dataset.tab === 'depts') t.innerHTML = 'Budgets and requests' + (asks ? `<span class="count">${asks}</span>` : '');
     });
-    $('demo-note').innerHTML = AS === 'oversee' ? 'You are overseeing billing and finance: you see everything; the front desk does the work.'
+    $('demo-note').innerHTML = AS === 'approve' ? 'You are the director: you see billing and finance, and approve budgets and money requests. The Administrator pays them; the front desk bills.'
+      : AS === 'finance+approve' ? 'You run administration as well as directing: you approve budgets and money requests and pay them. The front desk bills.'
+      : AS === 'finance' ? 'You do finance: budgets, department requests and payouts. New budgets and money requests wait for the director’s approval before you pay.'
+      : AS === 'oversee' ? 'You are overseeing billing and finance: you see everything; the front desk does the work.'
       : AS === 'finance+view' ? 'You do finance (budgets and department requests) and see billing; the front desk does the billing.'
       : AS ? '' : S.clinic
       ? (S.mode === 'live' ? '' : 'PayPal sandbox: test money only. Switch PAYPAL_MODE to live when you are ready.')
@@ -273,22 +280,30 @@
   // ----- departments: budgets and money requests -----
   const dep = (id) => (S.departments || []).find((d) => d.id === id);
   const depOfSvc = (sid) => dep((svc(sid) || {}).department_id);
-  const RQ = { pending: ['todo', 'Waiting for Finance'], sending: ['', 'Sent with PayPal'], paid: ['paid', 'Paid with PayPal'], unclaimed: ['', 'Waiting to be claimed'], failed: ['late', 'Payout failed'], rejected: ['late', 'Not approved'] };
-  const rqTag = (x) => { const [c, t] = RQ[x] || ['', x]; return `<span class="tag ${c}">${esc(t)}</span>`; };
+  const RQ = { pending: ['todo', 'Waiting for Finance'], approved: ['todo', 'Approved · to pay'], sending: ['', 'Sent with PayPal'], paid: ['paid', 'Paid with PayPal'], unclaimed: ['', 'Waiting to be claimed'], failed: ['late', 'Payout failed'], rejected: ['late', 'Not approved'] };
+  const rqTag = (x) => { const [c, t] = x === 'pending' && TWO() ? ['todo', 'Waiting for the director'] : RQ[x] || ['', x]; return `<span class="tag ${c}">${esc(t)}</span>`; };
   const leftM = (p) => `<span class="m${p < 0 ? ' neg' : ''}">${gbp(p)}</span>`;
   const bar = (used, budget) => { const pc = budget ? Math.min(100, Math.round(used / budget * 100)) : 0; return `<span class="budget-bar${pc >= 90 ? ' hi' : ''}" role="img" aria-label="${pc}% used"><i class="w${Math.round(pc / 5) * 5}"></i></span>`; };
   async function loadDep() { try { DEP = await window.TJSPayAPI('departments', {}); render(); } catch (e) { toast(e.message, true); } }
   function requestRow(r, admin) {
-    const acts = admin && ['pending', 'failed'].includes(r.status)
+    const over = r.left_after < 0, btn = (act, label, cls = '') => `<button class="btn small${cls}" data-act="${act}" data-id="${esc(r.id)}" data-over="${over ? 1 : ''}">${label}</button>`;
+    const reject = btn('rq-reject', 'Reject', ' line');
+    const acts = !admin ? '' : TWO()
+      ? r.status === 'pending' && APPROVES ? `<div class="actions">${btn('rq-approve', over ? 'Approve over budget' : 'Approve', over ? ' warn' : '')}${PAYS ? btn('rq-approve', 'Approve and pay with PayPal', ' line').replace('data-act="rq-approve"', 'data-act="rq-approve" data-pay="1"') : ''}${reject}</div>`
+        : ['approved', 'failed'].includes(r.status) && PAYS ? `<div class="actions">${btn('rq-pay', r.status === 'failed' ? 'Pay again with PayPal' : 'Pay with PayPal')}${APPROVES ? reject : ''}</div>` : ''
+      : ['pending', 'failed'].includes(r.status)
       ? `<div class="actions"><button class="btn small${r.left_after < 0 ? ' warn' : ''}" data-act="rq-approve" data-id="${esc(r.id)}" data-over="${r.left_after < 0 ? 1 : ''}">${r.left_after < 0 ? 'Approve over budget' : 'Approve and pay with PayPal'}</button><button class="btn small line" data-act="rq-reject" data-id="${esc(r.id)}">Reject</button></div>` : '';
     return `<li class="rq"><div><p>${admin ? `<span class="code">${esc(r.code)}</span> ` : ''}<b>${m(r.pence)}</b> ${esc(r.purpose)} ${rqTag(r.status)}</p>
-      <p class="muted">To ${esc(r.payee_name)}${r.pay_to === 'supplier' ? ' (supplier)' : ''}, ${esc(r.payee_email)} · asked ${esc(day(r.created_at))}${['pending', 'failed'].includes(r.status) ? ` · budget left after: ${leftM(r.left_after)}` : r.decided_at ? ` · decided ${esc(day(r.decided_at))}` : ''}${r.reason ? ` · ${esc(r.reason)}` : ''}</p></div>${acts}</li>`;
+      <p class="muted">To ${esc(r.payee_name)}${r.pay_to === 'supplier' ? ' (supplier)' : ''}, ${esc(r.payee_email)} · asked ${esc(day(r.created_at))}${r.approved_at ? ` · approved ${esc(day(r.approved_at))}` : ''}${['pending', 'approved', 'failed'].includes(r.status) ? ` · budget left after: ${leftM(r.left_after)}` : r.decided_at ? ` · decided ${esc(day(r.decided_at))}` : ''}${r.reason ? ` · ${esc(r.reason)}` : ''}</p></div>${acts}</li>`;
   }
   function deptsView() {
-    const B = DEP, T = B.totals, waiting = B.requests.filter((r) => ['pending', 'failed'].includes(r.status)), done = B.requests.filter((r) => !['pending', 'failed'].includes(r.status));
+    const B = DEP, T = B.totals, OPEN = ['pending', 'approved', 'failed'], waiting = B.requests.filter((r) => OPEN.includes(r.status)), done = B.requests.filter((r) => !OPEN.includes(r.status));
+    const proposed = B.departments.filter((r) => r.proposed != null);
     return `<div class="page-h"><h1>Budgets and requests</h1><span class="muted">Finance department · financial year ${esc(B.fy)}</span></div>
-    ${assistantView()}
-    <p class="muted dep-intro">Finance allocates each department a budget for the year, within the overall budget set by the clinic’s leadership. Departments log what they spend and ask for money when they need it. You see what is used and left, then approve (the money is sent with <b>PayPal Payouts</b>, to the department’s PayPal account or straight to a supplier) or reject.</p>
+    ${PAYS ? assistantView() : ''}
+    <p class="muted dep-intro">Finance allocates each department a budget for the year, within the overall budget set by the clinic’s leadership. Departments log what they spend and ask for money when they need it. ${TWO() ? 'The director approves new budgets and each money request; finance then pays approved requests with <b>PayPal Payouts</b>, to the department’s PayPal account or straight to a supplier.' : 'You see what is used and left, then approve (the money is sent with <b>PayPal Payouts</b>, to the department’s PayPal account or straight to a supplier) or reject.'}</p>
+    ${proposed.length ? `<section class="panel"><div class="panel-h"><h2>New budgets for approval</h2><div class="actions">${APPROVES ? '<button class="btn small" data-act="bd-approve">Approve all</button><button class="btn small line" data-act="bd-decline">Decline</button>' : '<span class="muted">Waiting for the director</span>'}</div></div>
+      <ul class="rows">${proposed.map((r) => `<li class="rq"><div><p><span class="code">${esc(r.code)}</span> ${esc(r.name)}: ${m(r.budget)} → <b>${m(r.proposed)}</b></p><p class="muted">Used so far ${m(r.used)}</p></div>${APPROVES ? `<div class="actions"><button class="btn small line" data-act="bd-approve" data-id="${esc(r.id)}">Approve</button></div>` : ''}</li>`).join('')}</ul></section>` : ''}
     <section class="panel"><div class="panel-h"><h2>Money requests</h2><div class="actions">${done.some((r) => ['sending', 'unclaimed'].includes(r.status)) ? '<button class="btn small line" data-act="payout-refresh">Check status with PayPal</button>' : ''}<span class="muted">${waiting.length} waiting</span></div></div>
       ${waiting.length ? `<ul class="rows">${waiting.map((r) => requestRow(r, true)).join('')}</ul>` : '<p class="empty">No requests waiting.</p>'}
       ${done.length ? `<details class="done"><summary>Decided (${done.length})</summary><ul class="rows">${done.map((r) => requestRow(r, true)).join('')}</ul></details>` : ''}</section>
@@ -303,10 +318,10 @@
         <div class="actions">${x.to_pay ? `<button class="btn small" data-act="pt-pay" data-id="${esc(x.id)}">Pay ${esc(gbp(x.to_pay))} with PayPal</button>` : ''}</div></li>`).join('')}</ul>
         <p class="note">The patient pays the hospital; the partner who did the work (for example the MRI scan) is paid its agreed fee from money actually collected.</p>` : '<p class="empty">No outside providers.</p>'}</section>
     <section class="panel"><div class="panel-h"><h2>Spending logged by departments</h2></div>${B.spend.length ? `<div class="tbl"><table><thead><tr><th>Date</th><th>Code</th><th>What</th><th>Category</th><th class="num">Amount</th></tr></thead><tbody>${B.spend.slice(0, 20).map((x) => `<tr><td>${esc(day(x.date))}</td><td><span class="code">${esc(x.code)}</span></td><td>${esc(x.what)}</td><td>${esc(x.category)}</td><td class="num">${m(x.pence)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nothing logged yet.</p>'}</section>
-    <section class="panel"><div class="panel-h"><h2>Budgets and PayPal accounts</h2><button class="btn small" data-act="save-depts">Save</button></div>
+    ${PAYS ? `<section class="panel"><div class="panel-h"><h2>Budgets and PayPal accounts</h2><button class="btn small" data-act="save-depts">${TWO() && !APPROVES ? 'Save and send budgets to the director' : 'Save'}</button></div>
       <div class="tbl"><table><thead><tr><th>Code</th><th>Department</th><th>Budget ${esc(B.fy)} (${esc(sym())})</th><th>Department’s PayPal email</th></tr></thead><tbody>
-      ${S.departments.map((d) => `<tr data-dep="${esc(d.id)}"><td><input class="cd" value="${esc(d.code)}" maxlength="12" aria-label="Code"></td><td><input class="nm" value="${esc(d.name)}" maxlength="60" aria-label="Department name"></td><td><input class="bd" inputmode="decimal" value="${((d.budget_pence || 0) / 100).toFixed(0)}" aria-label="Budget for ${esc(d.code)}"></td><td><input class="em" type="email" value="${esc(d.payout_email || '')}" aria-label="PayPal email for ${esc(d.code)}"></td></tr>`).join('')}</tbody></table></div>
-      <p class="note">Departments need only a PayPal account that can receive money at this email; no PayPal app or keys. In the sandbox demo, every payout goes to the demo account so you can see it arrive.</p></section>`;
+      ${S.departments.map((d) => `<tr data-dep="${esc(d.id)}"><td><input class="cd" value="${esc(d.code)}" maxlength="12" aria-label="Code"></td><td><input class="nm" value="${esc(d.name)}" maxlength="60" aria-label="Department name"></td><td><input class="bd" inputmode="decimal" value="${((d.budget_proposed_pence != null ? d.budget_proposed_pence : d.budget_pence || 0) / 100).toFixed(0)}" aria-label="Budget for ${esc(d.code)}"></td><td><input class="em" type="email" value="${esc(d.payout_email || '')}" aria-label="PayPal email for ${esc(d.code)}"></td></tr>`).join('')}</tbody></table></div>
+      <p class="note">Departments need only a PayPal account that can receive money at this email; no PayPal app or keys. In the sandbox demo, every payout goes to the demo account so you can see it arrive.${TWO() && !APPROVES ? ' A changed budget takes effect once the director approves it.' : ''}</p></section>` : ''}`;
   }
 
   // ----- my department (department staff) -----
@@ -316,13 +331,13 @@
     const spend = DEP.spend.filter((x) => x.dept_id === d.id);
     const svcs = S.services.filter((v) => v.department_id === d.id && !v.plan_only);
     return `<div class="page-h"><h1><span class="code big">${esc(d.code)}</span> ${esc(d.name)}</h1><span class="muted">Financial year ${esc(DEP.fy)}</span></div>
-    <div class="figs dep-figs"><div class="fig"><span>Budget</span><b class="m">${gbp(r.budget)}</b></div><div class="fig"><span>Used</span><b class="m">${gbp(r.used)}</b>${bar(r.used, r.budget)}</div><div class="fig${r.left < 0 ? ' late' : ''}"><span>Left</span><b class="m">${gbp(r.left)}</b></div><div class="fig"><span>Waiting for Finance</span><b class="m">${gbp(r.waiting_pence)}</b></div></div>
+    <div class="figs dep-figs"><div class="fig"><span>Budget</span><b class="m">${gbp(r.budget)}</b></div><div class="fig"><span>Used</span><b class="m">${gbp(r.used)}</b>${bar(r.used, r.budget)}</div><div class="fig${r.left < 0 ? ' late' : ''}"><span>Left</span><b class="m">${gbp(r.left)}</b></div><div class="fig"><span>${TWO() ? 'Waiting for approval or payment' : 'Waiting for Finance'}</span><b class="m">${gbp(r.waiting_pence)}</b></div></div>
     <div class="two-col"><div>
       <section class="panel"><div class="panel-h"><h2>Ask for money</h2></div><div class="form">
         <div class="two"><label>How much (${esc(sym())})<input id="rq-amt" inputmode="decimal"></label><label>Pay to<select id="rq-to"><option value="department">Our PayPal account${d.payout_email ? ` (${esc(d.payout_email)})` : ''}</option><option value="supplier">A supplier</option></select></label></div>
         <label>What it’s for<input id="rq-purpose" maxlength="200" placeholder="e.g. Hearing aid batteries and repair kits"></label>
         <div class="two" id="rq-sup" hidden><label>Supplier<input id="rq-sname" maxlength="80"></label><label>Supplier’s PayPal email<input id="rq-semail" type="email" maxlength="120"></label></div>
-        <div class="actions"><button class="btn" data-act="rq-ask">Send to Finance</button><span class="muted fs-82">The finance department checks it against your budget and pays it with PayPal.</span></div></div></section>
+        <div class="actions"><button class="btn" data-act="rq-ask">${TWO() ? 'Send for approval' : 'Send to Finance'}</button><span class="muted fs-82">${TWO() ? 'The director approves it against your budget, then finance pays it with PayPal.' : 'The finance department checks it against your budget and pays it with PayPal.'}</span></div></div></section>
       <section class="panel"><div class="panel-h"><h2>Our requests</h2></div>${mine.length ? `<ul class="rows">${mine.map((x) => requestRow(x, false)).join('')}</ul>` : '<p class="empty">No requests yet.</p>'}</section>
       <section class="panel"><div class="panel-h"><h2>Log spending</h2></div><div class="logform">
         <label>Date<input type="date" id="sp-date" value="${esc(S.today)}" max="${esc(S.today)}"></label>
@@ -729,12 +744,21 @@
       case 'ap-noshow': if (window.confirm('Mark as a no-show? A held deposit is kept as the no-show fee.')) act(b, `appointments/${id}/no-show`, {}, () => toast('Marked as a no-show.')); break;
       case 'ap-cancel': if (window.confirm('Cancel this appointment? A held deposit is released.')) act(b, `appointments/${id}/cancel`, {}, () => toast('Cancelled.')); break;
       case 'payout-refresh': act(b, 'payouts/refresh', {}, () => toast('Checked with PayPal.')); break;
-      case 'save-depts': act(b, 'departments/settings', { departments: [...document.querySelectorAll('[data-dep]')].map((r) => ({ id: r.dataset.dep, code: r.querySelector('.cd').value, name: r.querySelector('.nm').value, budget: r.querySelector('.bd').value, payout_email: r.querySelector('.em').value })) }, () => { toast('Saved.'); act(null, 'state'); }); break;
+      case 'save-depts': act(b, 'departments/settings', { departments: [...document.querySelectorAll('[data-dep]')].map((r) => ({ id: r.dataset.dep, code: r.querySelector('.cd').value, name: r.querySelector('.nm').value, budget: r.querySelector('.bd').value, payout_email: r.querySelector('.em').value })) }, () => { toast(TWO() && !APPROVES && DEP && DEP.totals.proposed ? 'Saved. New budgets wait for the director’s approval.' : 'Saved.'); act(null, 'state'); }); break;
       case 'rq-approve': { const r = DEP.requests.find((x) => x.id === id); const over = !!b.dataset.over;
+        if (TWO()) {
+          const pay = !!b.dataset.pay;
+          if (!window.confirm(`${over ? `This takes ${r.code} ${gbp(-r.left_after)} over its budget. ` : ''}Approve ${gbp(r.pence)} to ${r.payee_name} for ${r.purpose}?${pay ? ' It is paid with PayPal straight away.' : ' Finance then pays it.'}`)) break;
+          act(b, `requests/${id}/approve`, { over_budget: over, and_pay: pay }, () => toast(pay ? 'Approved and sent with PayPal Payouts.' : 'Approved. Finance pays it.')); break;
+        }
         if (!window.confirm(over ? `This takes ${r.code} ${gbp(-r.left_after)} over its budget. Pay ${gbp(r.pence)} to ${r.payee_name} with PayPal anyway?` : `Pay ${gbp(r.pence)} to ${r.payee_name} with PayPal?`)) break;
         act(b, `requests/${id}/approve`, { over_budget: over }, () => toast('Sent with PayPal Payouts.')); break; }
+      case 'rq-pay': { const r = DEP.requests.find((x) => x.id === id); if (!window.confirm(`Pay ${gbp(r.pence)} to ${r.payee_name} with PayPal? The director approved it.`)) break;
+        act(b, `requests/${id}/pay`, {}, () => toast('Sent with PayPal Payouts.')); break; }
+      case 'bd-approve': act(b, 'departments/approve', id ? { ids: [id] } : {}, () => { toast('Budget approved.'); act(null, 'state'); }); break;
+      case 'bd-decline': { const why = window.prompt('Why not? Finance will see this in the log.'); if (why === null) break; act(b, 'departments/decline', { reason: why }, () => { toast('Kept the current budgets.'); act(null, 'state'); }); break; }
       case 'rq-reject': { const why = window.prompt('Why isn’t it approved? The department will see this.'); if (why === null) break; act(b, `requests/${id}/reject`, { reason: why }, () => toast('Marked as not approved.')); break; }
-      case 'rq-ask': act(b, 'requests', { dept_id: role, amount: $('rq-amt').value, purpose: $('rq-purpose').value.trim(), pay_to: $('rq-to').value, payee_name: $('rq-sname').value.trim(), payee_email: $('rq-semail').value.trim() }, () => toast('Sent to the finance department.')); break;
+      case 'rq-ask': act(b, 'requests', { dept_id: role, amount: $('rq-amt').value, purpose: $('rq-purpose').value.trim(), pay_to: $('rq-to').value, payee_name: $('rq-sname').value.trim(), payee_email: $('rq-semail').value.trim() }, () => toast(TWO() ? 'Sent for approval.' : 'Sent to the finance department.')); break;
       case 'sp-log': act(b, 'spend', { dept_id: role, date: $('sp-date').value, what: $('sp-what').value.trim(), category: $('sp-cat').value, amount: $('sp-amt').value }, () => toast('Logged against your budget.')); break;
       case 'dept-log': act(b, 'sessions', { patient_id: $('ds-pat').value, service_id: $('ds-svc').value, date: $('ds-date').value, where: $('ds-where').value }, () => toast('Logged. The billing office will invoice it.')); break;
       case 'ask-ex': ask(b.dataset.q, true); break;

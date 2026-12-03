@@ -747,7 +747,7 @@
           go('#/consent/' + saved.id + '?next=' + encodeURIComponent(next));
         } else S.audit('Edited patient details', saved.id);
       },
-      id && L.isOrgLead(me()) ? function () { const r = S.erasePatient(id, 'Erasure request'); toast('Erased · receipt ' + r.id); go('#/patients'); } : null);
+      id && L.isOrgLead(me()) && L.runsAdmin(me()) ? function () { const r = S.erasePatient(id, 'Erasure request'); toast('Erased · receipt ' + r.id); go('#/patients'); } : null);
   }
 
   /* Speech areas, or the areas of the person's own discipline; the organisation lead gets them all. */
@@ -963,17 +963,18 @@
   /* ---------- people, access and privacy helpers ---------- */
 
   const NAV_ROLES = {
-    home: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr'],
-    attendance: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr'],
-    hr: ['supervisor', 'hr'],
+    home: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr', 'manager'],
+    attendance: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr', 'manager'],
+    hr: ['supervisor', 'hr', 'manager'],
+    approvals: ['supervisor', 'manager'],
     requests: ['admin', 'supervisor'],
     overview: ['supervisor'],
     registers: ['supervisor', 'therapist', 'student', 'diagnostician'],
     figures: ['supervisor'],
     intake: ['admin', 'supervisor'],
     appointments: ['admin', 'supervisor'],
-    billing: ['admin', 'supervisor'],
-    people: ['supervisor'],
+    billing: ['admin', 'supervisor', 'manager'],
+    people: ['supervisor', 'manager'],
     dept: ['supervisor', 'therapist', 'student', 'diagnostician'],
     schedule: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin'],
     team: ['supervisor', 'therapist', 'student', 'diagnostician'],
@@ -983,9 +984,9 @@
     goals: ['supervisor', 'therapist', 'student', 'diagnostician'],
     materials: ['supervisor', 'therapist', 'student', 'diagnostician'],
     reports: ['supervisor', 'therapist', 'student', 'diagnostician'],
-    privacy: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr'],
-    inbox: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr'],
-    leave: ['supervisor', 'therapist', 'student', 'diagnostician', 'hr']
+    privacy: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr', 'manager'],
+    inbox: ['supervisor', 'therapist', 'student', 'diagnostician', 'admin', 'hr', 'manager'],
+    leave: ['supervisor', 'therapist', 'student', 'diagnostician', 'hr', 'manager']
   };
   const SEVERITY = ['Mild', 'Mild–moderate', 'Moderate', 'Moderate–severe', 'Severe', 'Profound'];
   const PRIORITY = ['Routine', 'Soon', 'Urgent'];
@@ -997,8 +998,9 @@
     if (key === 'hr') return L.seesHr(u);
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
     if (key === 'overview' || key === 'figures' || key === 'requests') return L.isOrgLead(u) || (key === 'requests' && u.role === 'admin');
-    if (key === 'people') return L.isOrgLead(u) || L.isDeptHead(u);
-    if (key === 'billing') return payConnected() && !!L.payRole(u, S.state.settings);
+    if (key === 'people') return L.isOrgLead(u) || L.runsAdmin(u) || L.isDeptHead(u);
+    if (key === 'approvals') return L.isOrgLead(u) || L.runsAdmin(u);
+    if (key === 'billing') return payConnected() && !!L.payRole(u);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
     if (['diagnostics', 'cases'].indexOf(key) >= 0 && u.role !== 'student' && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
     return true;
@@ -1664,14 +1666,23 @@
     const st = S.state, set = st.settings, u = me();
     const lockOn = S.hasPassphrase();
     const due = st.patients.filter(function (p) { return L.isPastRetention(p, set.retentionYears); });
-    const isLead = L.isOrgLead(u);
+    // Who sees what here. The Administrator (or a director who runs administration) changes the clinic's settings, security
+    // and privacy; the director sees them all and changes nothing; department heads make backups and change reminders;
+    // everyone else has only their own account.
+    const isLead = L.runsAdmin(u), sec = L.seesSecurity(u), head = L.isDeptHead(u), dir = L.isOrgLead(u);
     const srv = S.isServer(), info = S.serverInfo();
-    let html = '<header class="page-head"><div><h1>Privacy &amp; settings</h1><p class="muted">Privacy by design for patient data ' + (srv ? 'on your clinic\u2019s server' : 'on this device') + ' · ' + esc(region().name) + ': ' + esc(region().law) + '</p></div></header>';
+    if (!sec && !head) return viewMyAccount();
+    let html = '<header class="page-head"><div><h1>' + (sec ? (isLead ? 'Security &amp; settings' : 'Security &amp; privacy') : 'Settings') + '</h1><p class="muted">' +
+      (sec ? 'Privacy by design for patient data ' + (srv ? 'on your clinic\u2019s server' : 'on this device') + ' · ' + esc(region().name) + ': ' + esc(region().law)
+        : 'Your account, your department\u2019s backups, reminders and fees') + '</p></div></header>';
 
     html += myMenuSection();
-    if (isLead) html += modulesSection();
-    html += storageSection();
-    if (isLead) html += messagingSection() + mailSection() + paySection();
+    if (sec) html += modulesSection();
+    if (sec) html += storageSection();
+    if (sec || head) html += messagingSection();
+    if (sec || head) html += mailSection();
+    if (sec) html += paySection();
+    if (!sec) return html + displaySection() + headBackupSection() + servicesSection() + licenceSection();
     html += '<section class="card"><h2>How patient data is protected</h2><ul class="safeguards">' +
       (srv ? '<li>' + tick(true) + '<div><strong>Stays on your clinic\u2019s server.</strong> Records go only between this browser and the clinic computer, never to the app\u2019s makers or other websites. This device keeps nothing once you sign out.</div></li>' +
         '<li>' + tick(info.encryptedAtRest) + '<div><strong>Encrypted at rest on the server</strong> ' + (info.encryptedAtRest ? '(AES-256-GCM).' : '– not yet. Start the server with THERAPY_DATA_PASSPHRASE set, and turn on full-disk encryption.') + '</div></li>' +
@@ -1685,7 +1696,7 @@
         : '<li>' + caution() + '<div><strong>Individual sign-in and need-to-know screens – on one shared device, not a security barrier.</strong> Each person\u2019s screens show only their own patients. But on one device all records are stored together, and anyone who can unlock this browser, or use its developer tools, can read them. For real separation between staff, run the clinic server.</div></li>') +
       '<li>' + tick(true) + '<div><strong>Pseudonymised coursework.</strong> Lesson plans and reports use the case code and initials.</div></li>' +
       '<li>' + tick(true) + '<div><strong>Consent ledger.</strong> Each answer per purpose, who gave it, in which language and notice version, how they confirmed it. Entries are sealed and never edited; withdrawal takes effect straight away.</div></li>' +
-      '<li>' + tick(true) + '<div><strong>Access log</strong> of who opened, changed, shared or erased each record, seen only by supervisors.</div></li>' +
+      '<li>' + tick(true) + '<div><strong>Access log</strong> of who opened, changed, shared or erased each record, seen only by the Administrator and the director.</div></li>' +
       '<li>' + tick(due.length === 0) + '<div><strong>Retention:</strong> discharged records ' + (set.autoErase ? 'are erased automatically' : 'are flagged for erasure') + ' ' + esc(set.retentionYears) + ' years after therapy ends' + (due.length ? ' – <strong>' + due.length + ' due now</strong>' : '') + '.</div></li>' +
       '<li>' + tick(true) + '<div><strong>Crypto-shredding.</strong> Each patient has their own key, and backups store each patient encrypted with it. Erasing a patient destroys the key, so every earlier backup becomes unreadable for that patient. Each erasure leaves a deletion receipt.</div></li>' +
       '</ul><p class="small muted">Everyone signs in with their own password, stored only as a salted hash, and is signed out after ' + esc(set.autoLockMinutes) + ' minutes idle. ' +
@@ -1706,7 +1717,7 @@
 
     html += '<form class="card" id="settings-form"><h2>Settings</h2>' +
       '<label class="check"><input type="checkbox" name="hideNames"' + (set.hideNames ? ' checked' : '') + '> Hide patient names on screen (show case code and initials)</label>' +
-      (srv && !isLead ? '<p class="small muted">Clinic-wide settings are shared by everyone, so only a supervisor can change them.</p>' : '') +
+      (srv && !isLead ? '<p class="small muted">Clinic-wide settings are shared by everyone, so only the Administrator can change them.</p>' : '') +
       '<div class="grid-3"><label>Sign out / lock after (minutes idle)<input type="number" min="1" max="120" name="autoLockMinutes" value="' + esc(set.autoLockMinutes) + '"' + (srv && !isLead ? ' disabled' : '') + '></label>' +
       '<label>Keep records after therapy ends (years)<input type="number" min="0" max="30" name="retentionYears" value="' + esc(set.retentionYears) + '"' + (isLead ? '' : ' disabled') + '></label>' +
       '<label>Name used to sign family reports<input name="therapistName" value="' + esc(set.therapistName) + '"' + (srv && !isLead ? ' disabled' : '') + '></label></div>' +
@@ -1726,50 +1737,55 @@
     if (due.length && isLead) {
       html += '<section class="card"><h2>Due for erasure</h2><ul class="list flat">' + due.map(function (p) {
         return '<li><div class="row"><div><strong>' + esc(pseud(p)) + '</strong><div class="muted small">Discharged ' + esc(L.formatDate(p.dischargedAt)) + '</div></div>' +
-          '<button class="btn btn-sm btn-danger" data-action="erase" data-reason="Retention period ended" data-id="' + p.id + '">Erase</button></div></li>';
+          (L.pendingApproval(st, 'erasure', p.id) ? '<span class="badge badge-warn">Waiting for the director</span>' : '<button class="btn btn-sm btn-danger" data-action="erase" data-reason="Retention period ended" data-id="' + p.id + '">' + (L.needsApproval(u) ? 'Ask to erase' : 'Erase') + '</button>') + '</div></li>';
       }).join('') + '</ul></section>';
     }
 
-    const vis = visiblePatients();
-    html += '<section class="card"><h2>Requests from patients</h2><p class="small muted">Right of access and portability: copy everything held about a person. Right to erasure: delete the record and all linked notes.</p>' +
+    // The Administrator never opens a patient's record: they see who it is, to ask for an erasure. Copying a record is for those who see it.
+    const vis = u.role === 'manager' ? st.patients.filter(function (p) { return !p.deletionTest; }) : visiblePatients();
+    html += '<section class="card"><h2>Requests from patients</h2><p class="small muted">' + (u.role === 'manager' ? 'Right of access and portability: the clinician or department head copies the record for the person. ' : 'Right of access and portability: copy everything held about a person. ') +
+      'Right to erasure: delete the record and all linked notes' + (dir && isLead ? '' : ', once the director approves') + '.</p>' +
       '<div class="filters"><select id="sar-patient" aria-label="Patient">' + vis.map(function (p) { return opt(p.id, pseud(p) + ' – ' + nm(p)); }).join('') + '</select>' +
-      '<button class="btn" data-action="copy-record">Copy full record</button>' +
-      (isLead ? '<button class="btn btn-danger" data-action="erase-selected">Erase record</button>' : '') + '</div></section>';
+      (u.role === 'manager' ? '' : '<button class="btn" data-action="copy-record">Copy full record</button>') +
+      (isLead ? '<button class="btn btn-danger" data-action="erase-selected">' + (L.needsApproval(u) ? 'Ask to erase record' : 'Erase record') + '</button>' : '') + '</div></section>';
 
     html += servicesSection();
-    if (isLead) html += '<section class="card"><h2>Departments and people</h2><p class="small">Departments, accounts and passwords are on the <a href="#/people">People</a> page.</p></section>';
+    if (sec) html += '<section class="card"><h2>Departments and people</h2><p class="small">Departments, accounts and passwords are on the <a href="#/people">People</a> page.</p></section>';
 
-    // The access log is for supervisors only (on the clinic server it is never even sent to anyone else).
-    const log = isLead ? st.audit.slice(-80).reverse() : [];
-    if (isLead) html += '<section class="card"><div class="card-head"><h2>Access log</h2><button class="btn btn-sm" data-action="copy-audit">Copy log</button></div>' +
+    // The access log is for the Administrator and the director only (on the clinic server it is never even sent to anyone else).
+    const log = sec ? st.audit.slice(-80).reverse() : [];
+    if (sec) html += '<section class="card"><div class="card-head"><h2>Access log</h2><button class="btn btn-sm" data-action="copy-audit">Copy log</button></div>' +
       '<div class="table-wrap"><table class="tbl"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Record</th></tr></thead><tbody>' +
       log.map(function (e) {
         return '<tr><td class="nowrap">' + esc(fmtStamp(e.at)) + '</td><td>' + esc(e.user) + '</td><td>' + esc(e.action) + (e.detail ? ' <span class="muted">(' + esc(e.detail) + ')</span>' : '') + '</td><td>' + esc(e.target || '') + '</td></tr>';
       }).join('') + '</tbody></table></div><p class="small muted">Showing the latest ' + log.length + ' of ' + st.audit.length + ' entries.</p></section>';
 
-    if (!srv || isLead) html += '<section class="card"><h2>Backups &amp; keys</h2>' +
+    // Making a backup needs the records, so on a clinic server the director (whole clinic) and department heads (their own) make them; the Administrator keeps the key file.
+    const canBackup = !srv || dir || head;
+    html += '<section class="card"><h2>Backups &amp; keys</h2>' +
       (srv ? '<p class="small"><strong>On the clinic server</strong>, back up with this button rather than by copying the data folder: copies of the folder hold every patient, and keep erased patients readable.</p>' : '') +
       (staleKeyFile() ? '<div class="callout warn"><strong>Replace your key file.</strong><span>A patient was erased after your last key file was made. Make a new key file now and destroy the old ones, or the erased patient can still be opened from old backups.</span></div>' : '') +
       '<p class="small">The <strong>whole backup is encrypted</strong> with a backup password you choose. Inside, <strong>each patient is encrypted again with their own key</strong>. The keys are never put in a backup: they stay ' + (srv ? 'on the server' : 'on this device') + ', with the key file as the recovery copy. Erasing a patient destroys their key, so later restores can\u2019t read them – as long as no key file made before the erasure is kept.</p>' +
-      '<div class="actions wrap"><button class="btn btn-primary" data-action="make-backup">Create backup</button><button class="btn" data-action="export">Download backup</button>' +
-      '<label class="btn">Restore backup or key file<input type="file" accept="application/json,.json" id="import-file" hidden></label></div>' +
+      (canBackup ? '<div class="actions wrap"><button class="btn btn-primary" data-action="make-backup">Create backup</button><button class="btn" data-action="export">Download backup</button>' +
+        (isLead ? '<label class="btn">Restore backup or key file<input type="file" accept="application/json,.json" id="import-file" hidden></label>' : '') + '</div>'
+        : '<p class="small">You don\u2019t open patients\u2019 records, so the director (whole clinic) or a department head (their department) makes the backups. You keep the key file.</p>') +
       '<div id="backup-out"></div>' +
       '<p class="small muted">Patient keys ' + (srv ? 'on the clinic server' : 'on this device') + ': ' + S.keyCount() + '. To restore on another device you also need the <strong>key file</strong>. It is the master copy of the keys, like a cloud key management service, so keep it in one secure place separate from backups. Replace it after every erasure: an old key file can still open erased patients in old backups.</p>' +
       (isLead ? '<div class="actions wrap"><button class="btn btn-sm" data-action="copy-keys">Copy key file</button></div>' : '') + '</section>';
 
-    if (isLead) {
+    if (sec) {
       const receipts = (st.deletionReceipts || []).slice().reverse();
       html += '<section class="card"><div class="card-head"><h2>Deletion receipts</h2>' + (receipts.length ? '<button class="btn btn-sm" data-action="copy-receipts">Copy receipts</button>' : '') + '</div>' +
         '<p class="small muted">Proof of each erasure without keeping the data: receipt number, case code, date, who erased it and why.</p>' +
         (receipts.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Receipt</th><th>Case</th><th>Erased</th><th>By</th><th>Reason</th><th>Backups</th></tr></thead><tbody>' + receipts.map(function (r) {
           return '<tr><td class="nowrap"><code>' + esc(r.id) + '</code>' + (r.test ? ' <span class="badge">Test</span>' : '') + '</td><td class="nowrap">' + esc(r.caseCode) + '</td><td class="nowrap">' + esc(fmtStamp(r.erasedAt)) + '</td><td>' + esc(r.erasedBy) + '</td><td>' + esc(r.reason) + '</td><td class="small">' + esc(r.keyDestroyed) + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="muted small">No erasures yet.</p>') +
-        '<div class="actions wrap"><button class="btn" data-action="deletion-test">Run deletion test</button>' + (set.autoErase ? '' : '<button class="btn" data-action="run-retention">Apply retention rule now</button>') + '</div>' +
+        (isLead ? '<div class="actions wrap"><button class="btn" data-action="deletion-test">Run deletion test</button>' + (set.autoErase ? '' : '<button class="btn" data-action="run-retention">' + (L.needsApproval(u) ? 'Ask to apply the retention rule' : 'Apply retention rule now') + '</button>') + '</div>' : '') +
         '<div id="deletion-test-out"></div></section>';
     }
 
 
-    if (S.isDemo() && !srv) {
+    if (S.isDemo() && !srv && isLead) {
       html += '<section class="card"><h2>Demo</h2><p class="small">This is the demo workspace: fake data only, kept apart from your clinic\u2019s real records.</p><div class="actions wrap">' +
         '<button class="btn" data-action="fake-patients">+ Generate fake patients</button><button class="btn" data-action="reset-demo">Reset demo</button>' +
         '<button class="btn" data-action="choose-workspace" data-ws="clinic">Go to my clinic</button></div></section>';
@@ -1783,6 +1799,25 @@
     }
     html += licenceSection();
     return html;
+  }
+
+  /* Everyone's own account: their menu, how names show, locking this device. Nothing about the clinic's security. */
+  function viewMyAccount() {
+    const u = me();
+    return '<header class="page-head"><div><h1>My account</h1><p class="muted">' + esc(u.name) + ' · ' + esc(title(u)) + (u.deptId ? ' · ' + esc(deptName(u.deptId)) : '') + '</p></div></header>' +
+      myMenuSection() + displaySection() + licenceSection();
+  }
+  function displaySection() {
+    const u = me();
+    return '<form class="card" id="display-form"><h2>On this device</h2>' +
+      (u.role === 'hr' || u.role === 'manager' ? '' : '<label class="check"><input type="checkbox" name="hideNames"' + (S.state.settings.hideNames ? ' checked' : '') + '> Hide patient names on screen (show case code and initials)</label>') +
+      '<p class="small muted">You are signed out after ' + esc(S.state.settings.autoLockMinutes) + ' minutes idle.</p>' +
+      '<div class="actions wrap">' + (u.role === 'hr' || u.role === 'manager' ? '' : '<button class="btn btn-primary" type="submit">Save</button>') + (S.hasPassphrase() ? '<button class="btn" type="button" data-action="lock-now">Lock now</button>' : '') + '</div></form>';
+  }
+  /* A department head backs up their department's records if they want to. */
+  function headBackupSection() {
+    return '<section class="card"><h2>Backups</h2><p class="small">A backup holds the records you can see' + (S.isServer() ? ' (your department\u2019s)' : '') + ', encrypted with a backup password you choose, and each patient again with their own key. ' +
+      'The Administrator keeps the key file that opens them.</p><div class="actions wrap"><button class="btn btn-primary" data-action="make-backup">Create backup</button><button class="btn" data-action="export">Download backup</button></div><div id="backup-out"></div></section>';
   }
 
   /* ---------- actions & form handlers for the workflow ---------- */
@@ -1830,9 +1865,9 @@
       S.mirrorSpeech(p);
       S.save(); render();
     },
-    'remove-user': function (el) { if (!L.canManageAccount(me(), S.user(el.dataset.id))) { toast('Only the director or their supervisor can remove this account.'); return; } S.remove('users', el.dataset.id); render(); },
+    'remove-user': function (el) { if (!L.canManageAccount(me(), S.user(el.dataset.id))) { toast('Only the Administrator or their supervisor can remove this account.'); return; } S.remove('users', el.dataset.id); render(); },
     'copy-audit': function () {
-      if (me().role !== 'supervisor') return;
+      if (!L.seesSecurity(me())) return;
       copyText(S.state.audit.map(function (e) { return [e.at, e.user, e.action, e.target, e.detail].join('\t'); }).join('\n'));
     }
   };
@@ -1852,6 +1887,14 @@
       copyText(S.state.deletionReceipts.map(function (r) { return [r.id, r.caseCode, r.erasedAt, r.erasedBy, r.reason, r.keyDestroyed].join('\t'); }).join('\n'));
     },
     'run-retention': function () {
+      // The Administrator asks the director to approve each erasure; a director running administration applies the rule.
+      if (L.needsApproval(me())) {
+        const due = S.state.patients.filter(function (p) { return L.isPastRetention(p, S.state.settings.retentionYears) && !p.legalHold && !L.pendingApproval(S.state, 'erasure', p.id); });
+        due.forEach(function (p) { askApproval('erasure', p.id, pseud(p), 'Retention period ended (' + S.state.settings.retentionYears + ' years after discharge)'); });
+        toast(due.length ? due.length + ' erasure' + (due.length === 1 ? '' : 's') + ' sent to the director for approval' : 'No records have passed the retention period');
+        render();
+        return;
+      }
       const r = S.runRetention();
       toast(r.length ? r.length + ' record' + (r.length === 1 ? '' : 's') + ' erased by the retention rule' : 'No records have passed the retention period');
       render();
@@ -1933,6 +1976,20 @@
   function eraseRecord(pid, reason) {
     const p = S.patient(pid);
     if (!p) return;
+    // The Administrator asks; the director approves, and the approval erases the record.
+    if (L.needsApproval(me())) {
+      if (L.pendingApproval(S.state, 'erasure', pid)) { toast('Already waiting for the director\u2019s approval.'); return; }
+      openModal('Ask to erase ' + pseud(p),
+        '<p class="small">The director is asked to approve. Once approved, the whole record is erased: assessments, sessions, notes, coursework and files, and the patient\u2019s key, so earlier backups can no longer be read for this patient.</p>' +
+        '<label>Why (for example, the family\u2019s written request, or the retention period has ended)<textarea name="why" rows="3" required>' + esc(reason || '') + '</textarea></label>',
+        function (fd) {
+          askApproval('erasure', pid, pseud(p), fd.get('why').trim());
+          S.audit('Asked to erase record', pid);
+          toast('Sent to the director for approval');
+          render();
+        });
+      return;
+    }
     ask('Erase all data for ' + pseud(p) + '? This removes the record, assessments, sessions, notes, coursework and files from this device and destroys the patient\'s key, so earlier backups can no longer be read for this patient. It cannot be undone.', 'Erase').then(function (ok) {
       if (!ok) return;
       const r = S.erasePatient(pid, reason || 'Erasure request');
@@ -1940,6 +1997,109 @@
       go('#/patients');
       render();
     });
+  }
+
+  /* ---------- approvals: the Administrator (or a department head) asks, the director decides ---------- */
+
+  function askApproval(kind, refId, summary, reason) {
+    const r = L.requestApproval(S.state, { kind: kind, refId: refId, summary: summary, reason: reason }, me());
+    if (r.error) { toast(r.error); return null; }
+    S.upsert('approvals', r.approval);
+    S.state.users.filter(L.isOrgLead).forEach(function (d) {
+      S.send(d.id, { kind: 'note', link: '#/approvals', subject: 'For your approval: ' + L.APPROVAL_KINDS[kind].toLowerCase(), body: summary + (reason ? '\n' + reason : '') + '\nAsked by ' + me().name + '.' });
+    });
+    return r.approval;
+  }
+  function approvalTarget(a) {
+    if (a.kind === 'staff') return S.user(a.refId);
+    if (a.kind === 'department') return S.dept(a.refId);
+    if (a.kind === 'erasure') return S.patient(a.refId);
+    return null;
+  }
+  /* The director's answer, and what it does: an account can sign in, a department opens, a record is erased. */
+  function decide(a, approve, note) {
+    const r = L.decideApproval(a, approve, note, me());
+    if (r.error) { toast(r.error); return; }
+    const x = approvalTarget(a);
+    S.upsert('approvals', r.approval);
+    S.audit((approve ? 'Approved: ' : 'Declined: ') + L.APPROVAL_KINDS[a.kind].toLowerCase(), a.kind === 'erasure' ? a.refId : null, a.summary + (note ? ' · ' + note : ''));
+    if (a.requestedBy && a.requestedBy !== me().id) S.send(a.requestedBy, { kind: 'note', link: '#/approvals', subject: (approve ? 'Approved: ' : 'Not approved: ') + a.summary, body: approve ? 'The director approved this.' + (note ? '\n' + note : '') : 'The director did not approve this.\n' + note });
+    if (approve && x && a.kind === 'staff') { delete x.pending; S.upsert('users', x); }
+    if (approve && x && a.kind === 'department') { delete x.pending; x.active = true; S.upsert('departments', x); }
+    // The approval reaches the server first, so the server lets the erasure through.
+    if (approve && x && a.kind === 'erasure') {
+      S.save();
+      Promise.resolve(S.flush ? S.flush() : null).then(function () {
+        const rc = S.erasePatient(a.refId, 'Erasure approved by the director: ' + (a.reason || 'request'));
+        toast('Erased · deletion receipt ' + rc.id);
+        render();
+      });
+      return;
+    }
+    S.save();
+    toast(approve ? 'Approved' : 'Declined');
+    render();
+  }
+  Object.assign(ACTIONS, {
+    'approve': function (el) {
+      const a = S.state.approvals.find(function (x) { return x.id === el.dataset.id; });
+      if (!a) return;
+      if (a.kind === 'erasure') {
+        ask('Approve erasing ' + a.summary + '? The whole record is erased now, with a deletion receipt. It cannot be undone.', 'Approve and erase').then(function (ok) { if (ok) decide(a, true, ''); });
+      } else decide(a, true, '');
+    },
+    'decline': function (el) {
+      const a = S.state.approvals.find(function (x) { return x.id === el.dataset.id; });
+      if (!a) return;
+      openModal('Decline: ' + a.summary, '<label>Reason (sent to ' + esc(userName(a.requestedBy)) + ')<textarea name="note" rows="3" required></textarea></label>', function (fd) { decide(a, false, fd.get('note')); });
+    },
+    'also-admin': function () {
+      const u = S.user(me().id);
+      if (!u || !L.isOrgLead(u)) return;
+      const on = !u.alsoAdmin;
+      if (!on && !S.state.users.some(function (x) { return x.role === 'manager' && !x.pending; })) { toast('Add an Administrator (People) before you hand over administration.'); return; }
+      ask(on ? 'Run administration yourself as well? You will manage accounts, departments, settings, finance and security, and you won\u2019t need to approve your own changes.' : 'Hand administration to the Administrator? You will oversee and approve, and change nothing yourself.', on ? 'Run administration' : 'Hand over').then(function (ok) {
+        if (!ok) return;
+        u.alsoAdmin = on;
+        S.upsert('users', u);
+        S.audit(on ? 'Director runs administration' : 'Director handed administration to the Administrator');
+        render();
+      });
+    }
+  });
+
+  function viewApprovals() {
+    const u = me(), lead = L.isOrgLead(u);
+    const all = (S.state.approvals || []).slice().sort(function (a, b) { return (b.requestedAt || '').localeCompare(a.requestedAt || ''); });
+    const open = all.filter(function (a) { return a.status === 'pending'; }), done = all.filter(function (a) { return a.status !== 'pending'; }).slice(0, 30);
+    const item = function (a) {
+      return '<li><div class="row"><div><span class="chip">' + esc(L.APPROVAL_KINDS[a.kind] || a.kind) + '</span> <strong>' + esc(a.summary) + '</strong>' +
+        (a.reason ? '<div class="small">' + esc(a.reason) + '</div>' : '') +
+        '<div class="muted small">Asked by ' + esc(userName(a.requestedBy)) + ' · ' + esc(fmtStamp(a.requestedAt)) +
+        (a.status !== 'pending' ? ' · ' + (a.status === 'approved' ? 'Approved' : 'Declined') + ' by ' + esc(userName(a.decidedBy)) + ' · ' + esc(fmtStamp(a.decidedAt)) + (a.note ? ' · ' + esc(a.note) : '') : '') + '</div></div>' +
+        '<div class="head-actions">' + (a.status === 'pending' ? (lead ? '<button class="btn btn-sm btn-primary" data-action="approve" data-id="' + a.id + '">' + (a.kind === 'erasure' ? 'Approve and erase' : 'Approve') + '</button><button class="btn btn-sm btn-ghost" data-action="decline" data-id="' + a.id + '">Decline</button>'
+          : '<span class="badge badge-warn">Waiting for the director</span>') : '<span class="badge ' + (a.status === 'approved' ? 'badge-good' : 'badge-muted') + '">' + (a.status === 'approved' ? 'Approved' : 'Declined') + '</span>') + '</div></div></li>';
+    };
+    let html = '<header class="page-head"><div><p class="eyebrow">Organisation</p><h1>Approvals</h1><p class="muted">' +
+      (lead ? 'What the Administrator and department heads have asked you to approve: new staff accounts, new departments and erasing a patient\u2019s record.'
+        : 'What you have asked the director to approve. An account signs in, a department opens and a record is erased only once approved.') + '</p></div></header>';
+    html += '<section class="card"><h2>Waiting (' + open.length + ')</h2>' + (open.length ? '<ul class="list flat">' + open.map(item).join('') + '</ul>' : '<p class="muted small">Nothing waiting.</p>') + '</section>';
+    if (payConnected()) html += '<section class="card"><h2>Budgets and money requests</h2><p class="small">' + (lead ? 'Department budgets set by the Administrator, and departments\u2019 money requests, wait for you in <a href="#/billing">Billing &amp; finance</a> (TJS Pay).'
+      : 'Budgets you set and money requests from departments go to the director in TJS Pay; once approved, you send the payment from <a href="#/billing">Finance</a>.') + '</p></section>';
+    html += '<section class="card"><h2>Decided</h2>' + (done.length ? '<ul class="list flat">' + done.map(item).join('') + '</ul>' : '<p class="muted small">Nothing decided yet.</p>') + '</section>';
+    if (lead) html += '<section class="card"><h2>Who runs administration</h2><p class="small">' + (L.runsAdmin(u)
+      ? 'You run administration yourself as well: accounts, departments, settings, finance, security and privacy. Your own changes need no approval.'
+      : 'The Administrator runs administration. You oversee everything and approve; you change nothing yourself.') + '</p>' +
+      '<div class="actions"><button class="btn" data-action="also-admin">' + (L.runsAdmin(u) ? 'Hand administration to the Administrator' : 'Run administration myself as well') + '</button></div></section>';
+    return html;
+  }
+  function approvalsCard() {
+    const u = me();
+    if (!(L.isOrgLead(u) || L.runsAdmin(u))) return '';
+    const open = (S.state.approvals || []).filter(function (a) { return a.status === 'pending' && (L.isOrgLead(u) || a.requestedBy === u.id); });
+    if (!open.length) return '';
+    return '<section class="card"><div class="card-head"><h2>' + (L.isOrgLead(u) ? 'Waiting for your approval' : 'Waiting for the director') + ' (' + open.length + ')</h2><a class="btn btn-sm btn-ghost" href="#/approvals">Approvals \u203a</a></div><ul class="list flat">' +
+      open.slice(0, 5).map(function (a) { return '<li><span class="chip">' + esc(L.APPROVAL_KINDS[a.kind]) + '</span> ' + esc(a.summary) + '</li>'; }).join('') + '</ul></section>';
   }
 
   const SUBMITS = {
@@ -2427,15 +2587,15 @@
         '<span class="small muted">Share these in person or through your organisation\'s secure channel. They must choose a new password when they first sign in. This is shown only once.</span></div>';
       lastInvite = null;
     }
-    const lead = L.isOrgLead(u), d = S.dept(u.deptId);
-    // The director sees everyone; a supervisor sees and manages their own department.
-    const people = st.users.filter(function (x) { return lead || x.deptId === u.deptId; });
+    const lead = L.runsAdmin(u), all = lead || L.isOrgLead(u), d = S.dept(u.deptId);
+    // The Administrator and the director see everyone; a supervisor sees and manages their own department.
+    const people = st.users.filter(function (x) { return all || x.deptId === u.deptId; });
     html += '<ul class="list flat">' + people.map(function (x) {
       const n = st.patients.filter(function (p) { return p.assignedTo === x.id; }).length + st.episodes.filter(function (e) { return e.assignedTo === x.id && e.status === 'active'; }).length;
       const may = x.id !== u.id && L.canManageAccount(u, x);
       return '<li><div class="row"><div><strong>' + esc(x.name) + '</strong><div class="muted small">' + esc(title(x)) + ' · ' + esc(x.deptId ? deptName(x.deptId) : x.role === 'supervisor' ? 'Whole organisation' : 'No department') + (multiBranch() ? ' · ' + esc(L.userBranchIds(x).map(branchName).join(' + ') || 'All branches') : '') + (x.year ? ' · ' + esc(x.year) : '') + (x.email ? ' · ' + esc(x.email) : '') + ' · ' + n + ' cases' +
-        (x.mustChange ? ' · <span class="badge badge-warn">Invited</span>' : '') + '</div></div><div class="head-actions">' +
-        (lead && (x.role !== 'admin' || multiBranch()) ? '<button class="btn btn-sm btn-ghost" data-action="user-dept" data-id="' + x.id + '">' + (multiBranch() ? 'Department & branch' : 'Department') + '</button>' : '') +
+        (x.pending ? ' · <span class="badge badge-warn">Waiting for the director\u2019s approval</span>' : x.mustChange ? ' · <span class="badge badge-warn">Invited</span>' : '') + '</div></div><div class="head-actions">' +
+        (lead && (['admin', 'manager', 'hr'].indexOf(x.role) < 0 || multiBranch()) && L.canManageAccount(u, x) ? '<button class="btn btn-sm btn-ghost" data-action="user-dept" data-id="' + x.id + '">' + (multiBranch() ? 'Department & branch' : 'Department') + '</button>' : '') +
         (L.seesHr(u) ? '<a class="btn btn-sm btn-ghost" href="#/staff/' + x.id + '">Staff file</a>' : '') +
         (may ? '<button class="btn btn-sm btn-ghost" data-action="reset-pw" data-id="' + x.id + '">Reset password</button>' : '') +
         (may && !n ? '<button class="btn btn-sm btn-ghost" data-action="remove-user" data-id="' + x.id + '">Remove</button>' : '') + '</div></div></li>';
@@ -2448,7 +2608,9 @@
       '<label>Year / group<input name="year" placeholder="Students, e.g. Year 3"></label></div>' +
       (lead ? '<label>Department<select name="dept">' + opt('', 'None / whole organisation') + S.departments().map(function (x) { return opt(x.id, x.name); }).join('') + '</select></label>' : '<input type="hidden" name="dept" value="' + esc(u.deptId) + '">') +
       (multiBranch() ? '<label>Home branch<select name="branch">' + opt('', 'All branches') + S.branches().map(function (b) { return opt(b.id, b.name, b.id === (u.branchId || '')); }).join('') + '</select></label>' : '') +
-      '<div class="actions"><button class="btn" type="submit">Create account</button></div></form></section>';
+      '<div class="actions"><button class="btn" type="submit">' + (L.needsApproval(u) ? 'Create account and ask the director' : 'Create account') + '</button></div>' +
+      (L.needsApproval(u) ? '<p class="small muted">The account can sign in once the director approves it (Approvals).</p>' : '') + '</form></section>';
+    if (!lead && !L.isDeptHead(u)) html = html.replace(/<form id="user-form"[\s\S]*<\/form>/, '');
     return html;
   }
 
@@ -2533,10 +2695,13 @@
       if (S.state.users.some(function (x) { return (x.email || '').toLowerCase() === v('email').toLowerCase(); })) { toast('Someone already uses that email.'); return; }
       const dsel = form.querySelector('[name=dept]');
       const bsel = form.querySelector('[name=branch]');
-      const x = S.upsert('users', { name: v('name'), email: v('email'), role: v('role'), year: v('year'), deptId: v('role') === 'admin' || v('role') === 'hr' || !dsel ? '' : dsel.value, branchId: bsel ? bsel.value : '' });
+      const noDept = ['admin', 'hr', 'manager'].indexOf(v('role')) >= 0;
+      const ask = L.needsApproval(me());
+      const x = S.upsert('users', Object.assign({ name: v('name'), email: v('email'), role: v('role'), year: v('year'), deptId: noDept || !dsel ? '' : dsel.value, branchId: bsel ? bsel.value : '' }, ask ? { pending: true } : {}));
+      if (ask) askApproval('staff', x.id, x.name + ' · ' + title(x) + (x.deptId ? ' · ' + deptName(x.deptId) : ''), '');
       const pass = tempPassword();
       S.setPassword(x.id, pass, true).then(function () {
-        S.audit('Created account', null, x.name);
+        S.audit(ask ? 'Created account (waiting for approval)' : 'Created account', null, x.name);
         lastInvite = { name: x.name, email: x.email, pass: pass };
         render();
       });
@@ -3775,6 +3940,14 @@
     if (m && Date.now() - (m.at || 0) > 5000) loadMailStatus(true).then(function () { if (route.indexOf('#/privacy') === 0) render(); });
     if (!m) { loadMailStatus(true).then(function () { if (route.indexOf('#/privacy') === 0) render(); }); return '<section class="card"><h2>Email</h2><p class="muted small">Loading…</p></section>'; }
     const P = m.presets || {}, prov = m.provider || 'google', r = m.reminders || {};
+    // A department head changes the automatic reminders; the clinic's email account is the Administrator's.
+    if (!L.runsAdmin(me())) {
+      return '<form class="card" id="mail-form"><h2>Automatic email reminders</h2>' + (m.ready ? '' : '<p class="small muted">The Administrator has not set up the clinic\u2019s email yet.</p>') +
+        '<label class="check"><input type="checkbox" name="remEnabled"' + (r.enabled ? ' checked' : '') + '> Every day, email a reminder to patients who agreed to reminders and gave an email address</label>' +
+        '<div class="grid-3"><label>Send at<input type="time" name="remTime" value="' + esc(r.time || '18:00') + '"></label>' +
+        '<label>For appointments<select name="remDays">' + [1, 2, 3].map(function (d) { return opt(d, d === 1 ? 'Tomorrow' : 'In ' + d + ' days', Number(r.daysAhead || 1) === d); }).join('') + '</select></label></div>' +
+        '<p class="form-error" id="mail-error" hidden></p><div class="actions wrap"><button class="btn btn-primary" type="submit">Save</button><button class="btn" type="button" data-action="mail-reminders-now">Send reminders now</button></div></form>';
+    }
     return '<form class="card" id="mail-form"><h2>Email: send from the clinic’s account</h2>' +
       (m.demo ? '<div class="callout"><strong>Demo server: emails are captured, not sent.</strong><span>You can see them below.</span></div>' : '') +
       '<p class="small">TJS sends reports, thank-you emails and reminders through your clinic’s own email account. Use the clinic’s <strong>business</strong> account (Google Workspace or Microsoft 365, with their data processing terms), not a personal one.</p>' +
@@ -3828,10 +4001,10 @@
   });
   Object.assign(SUBMITS, {
     'mail-form': function (form) {
-      const v = function (n) { const el = form.querySelector('[name=' + n + ']'); return el.type === 'checkbox' ? el.checked : el.value.trim(); };
+      const v = function (n) { const el = form.querySelector('[name=' + n + ']'); return !el ? '' : el.type === 'checkbox' ? el.checked : el.value.trim(); };
       mailError('');
-      S.call('PUT', 'api/mail/settings', { provider: v('provider'), from: v('from'), host: v('host'), port: v('port'), security: v('security'), user: v('user'), password: form.querySelector('[name=password]').value,
-        fromName: v('fromName'), replyTo: v('replyTo'), personalOk: v('personalOk'), reminders: { enabled: v('remEnabled'), time: v('remTime'), daysAhead: v('remDays') } })
+      S.call('PUT', 'api/mail/settings', { provider: v('provider'), from: v('from'), host: v('host'), port: v('port'), security: v('security'), user: v('user'), password: v('password'),
+        fromName: v('fromName'), replyTo: v('replyTo'), personalOk: !!v('personalOk'), reminders: { enabled: v('remEnabled'), time: v('remTime'), daysAhead: v('remDays') } })
         .then(function (m) { mailStatus = Object.assign({}, mailStatus, m); toast('Email settings saved'); render(); }, function (e) { mailError(e.message); });
     }
   });
@@ -3874,12 +4047,13 @@
     return [['home', 'Home']].concat(navForRole(u)).filter(function (n) { return off.indexOf(n[0]) < 0 && (n[0] !== 'hr' || L.seesHr(u)); });
   }
   function navForRole(u) {
-    if (u.role === 'hr') return [['hr', 'HR'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
+    if (u.role === 'hr') return [['hr', 'HR'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'My account']];
+    if (u.role === 'manager') return [['approvals', 'Approvals'], ['people', 'People'], ['hr', 'HR'], ['billing', 'Finance'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Security & settings']];
     if (u.role === 'admin') return [['intake', 'Today'], ['requests', 'Online requests'], ['appointments', 'Appointments'], ['billing', 'Billing'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
-    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['figures', 'Reports'], ['billing', 'Billing & finance'], ['dept', 'Departments'], ['people', 'People'], ['hr', 'HR'], ['patients', 'Patients'], ['intake', 'Front desk'], ['requests', 'Online requests'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Privacy & settings']];
+    if (L.isOrgLead(u)) return [['overview', 'Overview'], ['approvals', 'Approvals'], ['figures', 'Reports'], ['billing', 'Billing & finance'], ['dept', 'Departments'], ['people', 'People'], ['hr', 'HR'], ['patients', 'Patients'], ['intake', 'Front desk'], ['requests', 'Online requests'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', L.runsAdmin(u) ? 'Security & settings' : 'Security & privacy']];
     if (u.role === 'supervisor') return [['dept', 'My department'], ['registers', 'Registers'], ['billing', 'Budget'], ['schedule', 'Schedule'], ['patients', 'Patients'], ['team', 'Team calendar'], ['leave', 'Leave & cover'], ['people', 'People'], ['materials', 'Materials'], ['reports', 'Family reports'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
-    if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['registers', 'Registers'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
-    return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['registers', 'Registers'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Family reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Settings']];
+    if (u.role === 'student') return [['schedule', 'My day'], ['dept', 'My cases'], ['cases', 'Coursework'], ['registers', 'Registers'], ['materials', 'Materials'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'My account']];
+    return [['schedule', 'My day'], ['patients', 'My patients'], ['dept', 'Department'], ['registers', 'Registers'], ['goals', 'Goals'], ['materials', 'Materials'], ['reports', 'Family reports'], ['team', 'Team calendar'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'My account']];
   }
   function epBadge(e) {
     const cls = { referred: 'badge-warn', desk: 'badge-warn', waiting: 'badge-warn', active: 'badge-info', discharged: 'badge-muted', declined: 'badge-muted' }[e.status] || '';
@@ -4364,10 +4538,11 @@
     form.querySelector('[type=submit]').textContent = 'Book';
   }
 
-  /* Director: departments and the people in them. */
+  /* Administrator (and the director, read only): departments and the people in them. */
   function viewPeople() {
     const u = me();
-    if (L.isOrgLead(u)) return '<header class="page-head"><div><p class="eyebrow">Organisation</p><h1>People</h1><p class="muted">Departments, their supervisors, clinicians and students, and sign-in</p></div></header>' +
+    if (L.isOrgLead(u) || L.runsAdmin(u)) return '<header class="page-head"><div><p class="eyebrow">Organisation</p><h1>People</h1><p class="muted">Departments, their supervisors, clinicians and students, and sign-in' +
+      (L.oversees(u) ? '. The Administrator looks after these; new accounts and departments come to you for approval.' : '') + '</p></div></header>' +
       departmentsSection() + branchesSection() + peopleSection();
     if (!L.isDeptHead(u)) return noAccess();
     return '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(u.deptId)) + '</p><h1>People</h1><p class="muted">Clinicians and students in your department, and their sign-in</p></div></header>' + peopleSection();
@@ -4412,7 +4587,7 @@
       S.departments(true).map(function (d) {
         const staff = st.users.filter(function (u) { return u.deptId === d.id; });
         const heads = staff.filter(function (u) { return u.role === 'supervisor'; });
-        return '<tr' + (d.active === false ? ' class="muted"' : '') + '><td><strong>' + esc(d.name) + '</strong>' + (d.code ? ' <span class="muted small">' + esc(d.code) + '</span>' : '') + (d.active === false ? ' <span class="badge badge-muted">Inactive</span>' : '') + '</td>' +
+        return '<tr' + (d.active === false ? ' class="muted"' : '') + '><td><strong>' + esc(d.name) + '</strong>' + (d.code ? ' <span class="muted small">' + esc(d.code) + '</span>' : '') + (d.pending ? ' <span class="badge badge-warn">Waiting for approval</span>' : d.active === false ? ' <span class="badge badge-muted">Inactive</span>' : '') + '</td>' +
           '<td>' + esc(deptLabel(d)) + '</td>' + (multiBranch() ? '<td>' + esc(L.deptBranches(S.state, d.id).map(function (b) { return b.name; }).join(', ')) + '</td>' : '') + '<td>' + (heads.length ? heads.map(function (h) { return esc(h.name); }).join(', ') : '<span class="muted">Organisation lead</span>') + '</td>' +
           '<td>' + staff.length + '</td><td>' + st.episodes.filter(function (e) { return e.deptId === d.id && e.status === 'active'; }).length + '</td>' +
           '<td><button class="btn btn-sm btn-ghost" data-action="edit-dept" data-id="' + d.id + '">Edit</button></td></tr>';
@@ -4425,25 +4600,28 @@
       '<label>Code<input name="code" maxlength="6" value="' + esc(d.code) + '" placeholder="AUD"></label></div>' +
       '<div class="grid-2"><label>Discipline<select name="discipline">' + Object.keys(L.DISCIPLINES).map(function (k) { return opt(k, L.DISCIPLINES[k].label, k === d.discipline); }).join('') + '</select></label>' +
       '<label>Specialty (medical departments)<select name="specialty">' + opt('', '—') + Object.keys(L.SPECIALTIES).map(function (k) { return opt(k, L.SPECIALTIES[k].label, k === d.specialty); }).join('') + '</select></label></div>' +
-      '<label class="check"><input type="checkbox" name="active"' + (d.active !== false ? ' checked' : '') + '> Active (can receive referrals)</label>' +
+      (d.pending || (!el.dataset.id && L.needsApproval(me())) ? '<p class="small muted">A new department opens once the director approves it (Approvals).</p><label>Why the clinic needs it<textarea name="why" rows="2"></textarea></label>'
+        : '<label class="check"><input type="checkbox" name="active"' + (d.active !== false ? ' checked' : '') + '> Active (can receive referrals)</label>') +
       (S.branches().length > 1 ? '<fieldset class="pick"><legend>Runs at</legend>' + S.branches().map(function (b) { return '<label class="check"><input type="checkbox" name="branchIds" value="' + b.id + '"' + ((d.branchIds || []).indexOf(b.id) >= 0 ? ' checked' : '') + '> ' + esc(b.name) + '</label>'; }).join('') +
         '<p class="small muted">Leave all unticked if it runs at every branch. Referrals offer only these branches.</p></fieldset>' : ''),
       function (fd) {
         const name = fd.get('name').trim();
         if (S.departments(true).some(function (o) { return o.id !== d.id && o.name.toLowerCase() === name.toLowerCase(); })) { toast('There is already a department called ' + name + '.'); return false; }
+        const ask = !el.dataset.id && L.needsApproval(me());
         const x = S.upsert('departments', Object.assign({}, d, { id: d.id || L.uid('dep'), name: name, code: fd.get('code').trim().toUpperCase(),
-          discipline: fd.get('discipline'), specialty: fd.get('discipline') === 'medical' ? fd.get('specialty') : '', active: !!fd.get('active'),
-          branchIds: S.branches().length > 1 ? fd.getAll('branchIds') : (d.branchIds || []) }));
-        S.audit(el.dataset.id ? 'Edited department' : 'Added department', null, x.name);
-        toast(x.name + ' saved');
+          discipline: fd.get('discipline'), specialty: fd.get('discipline') === 'medical' ? fd.get('specialty') : '', active: d.pending || ask ? false : !!fd.get('active'),
+          branchIds: S.branches().length > 1 ? fd.getAll('branchIds') : (d.branchIds || []) }, ask ? { pending: true } : {}));
+        if (ask) askApproval('department', x.id, x.name + (x.code ? ' (' + x.code + ')' : '') + ' · ' + deptLabel(x), fd.get('why') || '');
+        S.audit(el.dataset.id ? 'Edited department' : ask ? 'Asked for a new department' : 'Added department', null, x.name);
+        toast(ask ? x.name + ' sent to the director for approval' : x.name + ' saved');
       });
   };
   ACTIONS['user-dept'] = function (el) {
     const x = S.user(el.dataset.id);
-    const noDept = x.role === 'admin' || x.role === 'hr';
+    const noDept = x.role === 'admin' || x.role === 'hr' || x.role === 'manager';
     openModal((multiBranch() ? 'Department & branch – ' : 'Department – ') + x.name,
       (noDept ? '' : '<label>Department<select name="dept">' + opt('', x.role === 'supervisor' ? 'Whole organisation (lead)' : 'None') + S.departments(true).map(function (d) { return opt(d.id, d.name, d.id === x.deptId); }).join('') + '</select></label>' +
-      (x.role === 'supervisor' ? '<p class="small muted">A supervisor with a department heads that department. Without one they lead the whole organisation: accounts, departments and settings.</p>' : '')) +
+      (x.role === 'supervisor' ? '<p class="small muted">A supervisor with a department heads that department. Without one they are the director, who oversees the whole organisation.</p>' : '')) +
       (multiBranch() ? '<label>Home branch<select name="branch">' + opt('', 'All branches (not tied to one)') + S.branches().map(function (b) { return opt(b.id, b.name, b.id === x.branchId); }).join('') + '</select></label>' +
         '<fieldset class="pick"><legend>Also works at</legend>' + S.branches().map(function (b) { return '<label class="check"><input type="checkbox" name="branchIds" value="' + b.id + '"' + ((x.branchIds || []).indexOf(b.id) >= 0 ? ' checked' : '') + '> ' + esc(b.name) + '</label>'; }).join('') +
         '<p class="small muted">For visiting consultants and staff who split their week. The front desk at those branches can book them.</p></fieldset>' : ''),
@@ -5059,9 +5237,41 @@
    * (and the server refuses the changes).
    */
   const DESK_WORK = ['new-intake', 'book-appt', 'outside-referral', 'register-ep', 'check-in', 'pay', 'pay-sync', 'undo-checkin'];
-  function withoutDeskWork(html) {
-    return html.replace(/<button[^>]*data-action="([a-z-]+)"[^>]*>[\s\S]*?<\/button>/g, function (m, act) { return DESK_WORK.indexOf(act) >= 0 ? '' : m; });
+  /*
+   * The director oversees: they look, refer patients and approve, and change nothing else. These are the actions open to
+   * them (viewing, copying and printing, their own messages, leave, time and menu, referring, approving). A director who
+   * also runs administration has the Administrator's actions too. Everything else is left off their screens, and the
+   * server refuses the change anyway.
+   */
+  const DIRECTOR_ACTIONS = ['approve', 'decline', 'new-patient', 'request-patient', 'refer-dept', 'compose', 'leave-answer', 'invite-reply', 'new-event', 'clock-in', 'clock-out', 'clock-break', 'clock-fix',
+    'customise-nav', 'customise-tabs', 'sign-out', 'lock-now', 'reconnect', 'choose-workspace', 'demo-login', 'toggle-names', 'sched-view', 'team-day', 'team-mode', 'team-set', 'team-toggle',
+    'viewer-close', 'file-view', 'print', 'ics', 'ics-mine', 'consent-read', 'copy-audit', 'copy-consent-receipt', 'copy-doc', 'copy-log-report', 'copy-payroll', 'copy-picklist', 'copy-receipts',
+    'copy-record', 'copy-record-one', 'copy-reminders', 'copy-report', 'letter-copy', 'make-backup', 'copy-backup', 'export', 'also-admin', 'review-register'];
+  const ADMIN_ACTIONS = ['edit-branch', 'edit-dept', 'edit-service', 'user-dept', 'reset-pw', 'remove-user', 'copy-keys', 'erase', 'erase-selected', 'run-retention', 'deletion-test', 'mail-test',
+    'mail-reminders-now', 'pay-disconnect', 'clean-start', 'clear-all', 'reset-demo', 'fake-patients', 'hr-reg', 'remove-pass', 'kiosk-staff'];
+  function directorMay(act) {
+    const u = me();
+    if (!L.isOrgLead(u)) return true;
+    return DIRECTOR_ACTIONS.indexOf(act) >= 0 || (L.runsAdmin(u) && ADMIN_ACTIONS.indexOf(act) >= 0);
   }
+  function withoutDeskWork(html) {
+    return html.replace(/<button[^>]*data-action="([a-z-]+)"[^>]*>[\s\S]*?<\/button>/g, function (m, act) { return directorMay(act) ? m : ''; });
+  }
+  // Forms on the director's own pages that they may still use: their leave, reviewing a register, and (running administration) the clinic's settings.
+  const DIRECTOR_FORMS = ['leave-form', 'register-review', 'newpw-form'];
+  const ADMIN_FORMS = ['settings-form', 'modules-form', 'messaging-form', 'mail-form', 'tjs-pay-form', 'pass-form', 'user-form', 'autocover-form'];
+  function readOnlyForDirector(root) {
+    const admin = L.runsAdmin(me());
+    root.querySelectorAll('form').forEach(function (f) {
+      if (DIRECTOR_FORMS.indexOf(f.id) >= 0 || (admin && ADMIN_FORMS.indexOf(f.id) >= 0)) return;
+      f.dataset.readonly = '1';
+      f.querySelectorAll('input, select, textarea, button').forEach(function (x) { x.disabled = true; });
+    });
+    root.querySelectorAll('input[data-action], select[data-action], .cover-select, .file-pick, #currency-pick').forEach(function (x) { if (!directorMay(x.dataset.action || 'edit')) x.disabled = true; });
+  }
+  document.addEventListener('submit', function (ev) {
+    if (ev.target.dataset && ev.target.dataset.readonly) { ev.preventDefault(); ev.stopImmediatePropagation(); toast('As director you oversee this.'); }
+  }, true);
 
   /* ---------- TJS Pay: sessions marked "Due" are invoiced there; their billing status comes back ---------- */
 
@@ -5130,7 +5340,7 @@
    * signed-in person's part of it. Returns the address, '' when it can only open in its own tab, null when not for them.
    */
   function payFrameSrc(extra) {
-    const role = L.payRole(me(), S.state.settings);
+    const role = L.payRole(me());
     if (!role || !payConnected()) return null;
     const q = '?as=' + encodeURIComponent(role) + (extra || '');
     if (S.isServer()) return 'pay/' + q;
@@ -5142,17 +5352,19 @@
     const src = payFrameSrc(extra);
     if (src === null) return '<p class="muted">Billing is not part of your work in TJS.</p>';
     if (!src) {
-      const c = payConfig(), href = String(c.url || '').replace(/\/+$/, '') + '/?as=' + encodeURIComponent(L.payRole(me(), S.state.settings)) + (extra || '');
+      const c = payConfig(), href = String(c.url || '').replace(/\/+$/, '') + '/?as=' + encodeURIComponent(L.payRole(me())) + (extra || '');
       return '<section class="card"><p>TJS Pay opens in its own tab from here.</p><a class="btn btn-primary" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">Open TJS Pay ↗</a></section>';
     }
     return '<iframe class="pay-frame" title="' + esc(label || 'TJS Pay') + '" src="' + esc(src) + '"></iframe>';
   }
   function viewBilling(params) {
-    const u = me(), role = L.payRole(u, S.state.settings);
-    const what = { 'billing+finance': 'Invoices, payments, insurance and check-in links, plus department budgets and money requests.', billing: 'Invoices, payments, insurance and check-in links. Finance (budgets and department requests) is done by the director.',
-      'finance+view': 'Department budgets and money requests are yours; billing is done by the front desk and you see it.', oversee: 'You oversee billing and finance: you see everything; the front desk does the work.' }[role] ||
-      'Your department’s budget for the year, what it has spent, and money you ask for.';
-    return '<header class="page-head"><div><p class="eyebrow">TJS Pay</p><h1>' + esc(role === 'billing' ? 'Billing' : /^dep_/.test(role) ? 'Budget · ' + deptName(role) : 'Billing & finance') + '</h1><p class="muted">' + esc(what) + '</p></div></header>' +
+    const u = me(), role = L.payRole(u);
+    const what = { billing: 'Invoices, payments, insurance and check-in links. Finance (budgets and department requests) is done by the Administrator.',
+      finance: 'Department budgets, departments\u2019 money requests and payouts, outside providers and expenses. The director approves budgets and money requests; billing is done by the front desk and you see it.',
+      'finance+approve': 'Department budgets, money requests and payouts are yours, and so is approving them. Billing is done by the front desk and you see it.',
+      approve: 'You oversee billing and finance and approve department budgets and money requests. The front desk bills; the Administrator does finance.' }[role] ||
+      'Your department\u2019s budget for the year, what it has spent, and money you ask for.';
+    return '<header class="page-head"><div><p class="eyebrow">TJS Pay</p><h1>' + esc(role === 'billing' ? 'Billing' : /^dep_/.test(role) ? 'Budget · ' + deptName(role) : role === 'finance' ? 'Finance' : 'Billing & finance') + '</h1><p class="muted">' + esc(what) + '</p></div></header>' +
       payFrame('', 'TJS Pay');
   }
 
@@ -5170,10 +5382,8 @@
         (S.isDemo() ? '<p class="small muted">The demo is connected to the TJS Pay demo: the same clinic, departments and patients, in rupees, with PayPal simulated.</p>' : '<p class="small muted">The key is kept on this device only. Anyone who has it can send sessions to TJS Pay and read their billing status.</p>') +
         '<div class="actions"><button class="btn btn-primary" type="submit">Save</button>' + (c.url ? '<button class="btn" type="button" data-action="pay-disconnect">Disconnect</button>' : '') + '</div></form>';
     }
-    const fb = S.state.settings.financeBy === 'director' ? 'director' : 'desk';
-    h += '<form id="finance-form" class="small"><label>Who does finance in TJS Pay (department budgets and departments\u2019 money requests)<select name="financeBy">' +
-      opt('desk', 'The front desk, with billing (the director oversees)', fb === 'desk') + opt('director', 'The director (the front desk does billing)', fb === 'director') + '</select></label>' +
-      '<p class="muted">Department heads see their own budget and ask for money there. The director never does the front desk\u2019s billing.</p><div class="actions"><button class="btn" type="submit">Save</button></div></form>';
+    h += '<p class="small muted">Who does what in TJS Pay: the front desk bills families; the Administrator does finance (department budgets, money requests and payouts); the director sees it all and approves budgets and money requests' +
+      ' (a director who runs administration does both). Department heads see their own budget and ask for money there.</p>';
     if (payConnected()) h += '<div class="actions wrap"><button class="btn" data-action="pay-sync">Send due sessions and check now</button> ' + payLastLine() + (c.url && !srv ? ' <a class="small" href="' + esc(String(c.url).replace(/\/+$/, '')) + '" target="_blank" rel="noopener noreferrer">Open TJS Pay ↗</a>' : '') + '</div>';
     return h + '</section>';
   }
@@ -5201,11 +5411,6 @@
     }
   });
   Object.assign(SUBMITS, {
-    'finance-form': function (form) {
-      const v = form.querySelector('[name=financeBy]').value === 'director' ? 'director' : 'desk';
-      if ((S.state.settings.financeBy || 'desk') !== v) { S.state.settings.financeBy = v; S.save(); S.audit('Changed who does finance', null, v === 'director' ? 'Director' : 'Front desk'); }
-      toast('Saved'); render();
-    },
     'tjs-pay-form': function (form) {
       const url = form.querySelector('[name=url]').value.trim(), key = form.querySelector('[name=key]').value.trim();
       if (url && !/^https:\/\/[^\s/]+/.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(url)) { toast('Use the https:// address of your TJS Pay.'); return; }
@@ -5266,7 +5471,8 @@
 
   /* Settings → Services & fees: each department sets its own; the director sees and can set them all. */
   function servicesSection() {
-    const u = me(), lead = L.isOrgLead(u);
+    // The Administrator sets every department's fees and the currency (the director sees them); a head their own department's.
+    const u = me(), lead = L.runsAdmin(u) || L.isOrgLead(u);
     if (!lead && !L.isDeptHead(u)) return '';
     const depts = lead ? S.departments() : [S.dept(u.deptId)].filter(Boolean);
     return '<section class="card" id="fees"><div class="card-head"><h2>Services &amp; fees</h2>' +
@@ -5621,7 +5827,7 @@
       (multiBranch() ? row('Branch', esc(L.userBranchIds(u).map(branchName).join(' + ') || 'All branches')) : '') +
       '<p class="small muted">Sign-in times are kept on this device.</p><div class="actions wrap">' +
       (!clockOn() ? '' : st === 'none' ? '<button class="btn btn-sm btn-primary" data-action="clock-in">Time in</button>' : st === 'in' || st === 'break' ? '<button class="btn btn-sm btn-primary" data-action="clock-out">Time out</button>' : '') +
-      '<a class="btn btn-sm btn-ghost" href="#/privacy">' + (u.role === 'admin' ? 'My account' : 'Settings') + '</a>' +
+      '<a class="btn btn-sm btn-ghost" href="#/privacy">' + (L.seesSecurity(u) ? 'Settings' : L.isDeptHead(u) ? 'Settings' : 'My account') + '</a>' +
       (S.hasPassphrase() ? '<button class="btn btn-sm btn-ghost" data-action="lock-now">Lock</button>' : '') +
       '<button class="btn btn-sm" data-action="sign-out">Sign out</button></div></div></details>';
   }
@@ -5702,7 +5908,7 @@
   function viewHome(params) {
     const u = me(), t = L.todayISO(), now = new Date();
     const first = (u.name || '').replace(/^(Dr\.?|Mr\.?|Mrs\.?|Ms\.?)\s+/i, '').split(' ')[0];
-    const todays = u.role === 'admin' || isDirector() ? [] : myApptsOn(t);
+    const todays = u.role === 'admin' || u.role === 'manager' || isDirector() ? [] : myApptsOn(t);
     const todo = homeTodo(u, todays);
     const all = visibleAppts(S.appointmentsOn(t)).filter(function (a) { return a.status !== 'cancelled' && !a.busy; });
     let html = '<header class="page-head home-head"><div><h1>' + esc(L.greeting(now.getHours())) + ', ' + esc(first) + '</h1><p class="muted">' + esc(L.formatDate(t, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })) + '</p></div></header>';
@@ -5711,8 +5917,13 @@
         const inner = '<span class="todo-box" aria-hidden="true"></span><span>' + esc(x.label) + '</span>';
         return '<li' + (x.alert ? ' class="alert"' : '') + '>' + (x.action ? '<button class="link todo-link" data-action="' + x.action + '" data-date="' + esc(x.date || '') + '" data-field="out">' + inner + '</button>' : '<a class="todo-link" href="' + x.href + '">' + inner + '</a>') + '</li>';
       }).join('') + '</ul>' : '<p class="muted small">Nothing waiting for you. Enjoy the day.</p>') + '</section>';
+    html += approvalsCard();
     if (u.role === 'hr') html += hrHomeCard();
-    else if (u.role === 'admin' || isDirector()) {
+    else if (u.role === 'manager') {
+      const people = S.state.users.filter(function (x) { return !x.pending; }).length;
+      html += '<section class="card"><div class="card-head"><h2>The clinic</h2><a class="btn btn-sm btn-ghost" href="#/people">People \u203a</a></div><p>' + people + ' staff · ' + S.departments().length + ' departments' +
+        (S.branches().length > 1 ? ' · ' + S.branches().length + ' branches' : '') + '</p><p class="small muted">You run the clinic around the patients: accounts, departments, settings, finance, security and privacy. Patients\u2019 records stay with the clinical staff.</p></section>';
+    } else if (u.role === 'admin' || isDirector()) {
       html += '<section class="card"><div class="card-head"><h2>Today in the clinic</h2><a class="btn btn-sm btn-ghost" href="' + (u.role === 'admin' ? '#/intake' : '#/overview') + '">' + (u.role === 'admin' ? 'Front desk' : 'Overview') + ' ›</a></div>' +
         '<p>' + all.length + ' session' + (all.length === 1 ? '' : 's') + ' booked · ' + all.filter(function (a) { return a.checkedInAt; }).length + ' checked in</p></section>';
     } else {
@@ -6365,6 +6576,7 @@
     else if (section === 'cases') html = viewCases(r.params);
     else if (section === 'doc') html = viewDoc(r.parts[1]);
     else if (section === 'privacy') html = viewPrivacy();
+    else if (section === 'approvals') html = viewApprovals();
     else if (section === 'inbox') html = viewInbox(r.parts[1]);
     else if (section === 'leave') html = viewLeave();
     else if (section === 'team') html = viewTeam(r.params);
@@ -6378,8 +6590,9 @@
     else if (section === 'materials') html = viewMaterials(r.params);
     else if (section === 'reports') html = viewReports(r.params);
     else html = viewSchedule(r.params);
-    if (isDirector()) html = withoutDeskWork(html);
+    if (L.isOrgLead(u)) html = withoutDeskWork(html);
     view.innerHTML = html;
+    if (L.isOrgLead(u)) readOnlyForDirector(view);
     const cf = document.getElementById('consent-form');
     if (cf) consentFormState(cf);
 
@@ -6392,7 +6605,7 @@
       if (a.dataset.nav === navKey) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     if (pendingNotice) { pendingNotice = false; showNotices(); }
-    if (S.state.settings.autoErase && S.state.settings.lastRetentionRun !== L.todayISO() && (!S.isServer() || u.role === 'supervisor')) {
+    if (S.state.settings.autoErase && S.state.settings.lastRetentionRun !== L.todayISO() && L.isOrgLead(u)) {
       const erased = S.runRetention();
       if (erased.length) toast(erased.length + ' record' + (erased.length === 1 ? '' : 's') + ' erased by the retention rule – see Privacy → Deletion receipts');
     }
@@ -6841,7 +7054,7 @@
     const el = ev.target.closest('[data-action]');
     if (!el) return;
     const act = el.dataset.action;
-    if (isDirector() && DESK_WORK.indexOf(act) >= 0) { toast('The front desk does this. As director you oversee it.'); return; }
+    if (!directorMay(act)) { toast(DESK_WORK.indexOf(act) >= 0 ? 'The front desk does this. As director you oversee it.' : 'As director you oversee this; ' + (L.runsAdmin(me()) ? 'the department\u2019s own staff make the change.' : 'the Administrator or the department makes the change.')); return; }
     const id = el.dataset.id;
     switch (act) {
       case 'ag-mark': agMark(el.dataset.mark); break;
@@ -6990,6 +7203,13 @@
     if (SUBMITS[form.id]) {
       ev.preventDefault();
       SUBMITS[form.id](form, ev.submitter ? ev.submitter.value : '');
+      return;
+    }
+    if (form.id === 'display-form') {
+      ev.preventDefault();
+      const hn = form.querySelector('[name=hideNames]');
+      if (hn) S.state.settings.hideNames = hn.checked;
+      S.save(); toast('Saved'); render();
       return;
     }
     if (form.id === 'settings-form') {

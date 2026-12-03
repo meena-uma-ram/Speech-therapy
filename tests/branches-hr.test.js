@@ -23,6 +23,7 @@ function clinic() {
       { id: 'u_lead', name: 'Priya', role: 'supervisor', deptId: '' },
       { id: 'u_desk', name: 'Rina', role: 'admin', deptId: '', branchId: 'br_a' },
       { id: 'u_hr', name: 'Pooja', role: 'hr', deptId: '' },
+      { id: 'u_admin', name: 'Geeta', role: 'manager', deptId: '' },
       { id: 'u_audhead', name: 'Anjali', role: 'supervisor', deptId: 'dep_aud', branchId: 'br_v' },
       { id: 'u_aud', name: 'Kiran', role: 'therapist', deptId: 'dep_aud', branchId: 'br_v' },
       { id: 'u_avthead', name: 'Sunita', role: 'supervisor', deptId: 'dep_avt', branchId: 'br_a' },
@@ -156,23 +157,26 @@ test('server: HR sees staff files, leave and time, and never a patient', () => {
   assert.ok(!('notes' in own.hr[0]));
   assert.strictEqual(Sync.viewFor(U(s, 'u_pt'), s).hr.length, 0);
   assert.strictEqual(Sync.viewFor(U(s, 'u_audhead'), s).hr.length, 0, 'a department head is not HR');
-  // Writes: HR and the director keep files; the person cannot edit theirs.
+  // Writes: HR and the Administrator keep files; the director reads them; the person cannot edit theirs.
   const op = { c: 'hr', id: 'hr_u_aud', v: { id: 'hr_u_aud', userId: 'u_aud', notes: '' } };
   assert.strictEqual(Sync.checkWrite(U(s, 'u_hr'), op, s), '');
-  assert.strictEqual(Sync.checkWrite(U(s, 'u_lead'), op, s), '');
-  assert.match(Sync.checkWrite(U(s, 'u_aud'), op, s), /HR or the director/);
+  assert.strictEqual(Sync.checkWrite(U(s, 'u_admin'), op, s), '');
+  assert.match(Sync.checkWrite(U(s, 'u_lead'), op, s), /HR or the Administrator/);
+  assert.strictEqual(Sync.viewFor(U(s, 'u_lead'), s).hr[0].notes, 'Private to HR', 'the director reads staff files');
+  assert.match(Sync.checkWrite(U(s, 'u_aud'), op, s), /HR or the Administrator/);
   // HR can't approve leave: that stays with the department head.
   const approve = { c: 'leave', id: 'l1', v: Object.assign({}, s.leave[0], { status: 'approved' }) };
   assert.ok(Sync.checkWrite(U(s, 'u_hr'), approve, s));
   assert.strictEqual(Sync.checkWrite(U(s, 'u_audhead'), approve, s), '');
 });
 
-test('server: only the director changes branches; everyone reads them', () => {
+test('server: only the Administrator changes branches; everyone reads them', () => {
   const s = clinic();
   const op = { c: 'branches', id: 'br_a', v: Object.assign({}, s.branches[0], { name: 'Anna Nagar West' }) };
-  assert.strictEqual(Sync.checkWrite(U(s, 'u_lead'), op, s), '');
-  assert.match(Sync.checkWrite(U(s, 'u_audhead'), op, s), /director/);
-  assert.match(Sync.checkWrite(U(s, 'u_desk'), op, s), /director/);
+  assert.strictEqual(Sync.checkWrite(U(s, 'u_admin'), op, s), '');
+  assert.match(Sync.checkWrite(U(s, 'u_lead'), op, s), /Administrator/);
+  assert.match(Sync.checkWrite(U(s, 'u_audhead'), op, s), /Administrator/);
+  assert.match(Sync.checkWrite(U(s, 'u_desk'), op, s), /Administrator/);
   assert.strictEqual(Sync.viewFor(U(s, 'u_desk'), s).branches.length, 3);
   assert.ok(Sync.LOCAL_SETTINGS.indexOf('branchView') >= 0, 'the branch switcher is per device');
 });
@@ -194,7 +198,10 @@ test('menus: clinic modules, each person’s order and hidden items, and who may
   const mine = { c: 'prefs', id: 'prf_u_aud', v: { id: 'prf_u_aud', userId: 'u_aud', nav: {} } };
   assert.strictEqual(Sync.checkWrite(U(s, 'u_aud'), mine, s), '');
   assert.match(Sync.checkWrite(U(s, 'u_pt'), mine, s), /your own menu/);
-  // Clinic modules are a clinic setting: the director's.
-  assert.strictEqual(Sync.checkWrite(U(s, 'u_lead'), { c: 'settings', k: 'modules', v: { billing: false } }, s), '');
+  // Clinic modules are a clinic setting: the Administrator's. Department heads change the reminders.
+  assert.strictEqual(Sync.checkWrite(U(s, 'u_admin'), { c: 'settings', k: 'modules', v: { billing: false } }, s), '');
+  assert.ok(Sync.checkWrite(U(s, 'u_lead'), { c: 'settings', k: 'modules', v: {} }, s));
   assert.ok(Sync.checkWrite(U(s, 'u_audhead'), { c: 'settings', k: 'modules', v: {} }, s));
+  assert.strictEqual(Sync.checkWrite(U(s, 'u_audhead'), { c: 'settings', k: 'messaging', v: {} }, s), '');
+  assert.ok(Sync.checkWrite(U(s, 'u_aud'), { c: 'settings', k: 'messaging', v: {} }, s));
 });

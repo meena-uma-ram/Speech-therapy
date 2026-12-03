@@ -72,21 +72,52 @@ test('worker: inside TJS each person does only their own part', async () => {
   // Billing office: invoices yes, budgets no.
   assert.equal((await call(env, '/api/pay/invoices/draft', { patient_id: pid }, as('billing'))).status, 200);
   assert.equal((await call(env, '/api/pay/departments/settings', { departments: [] }, as('billing'))).status, 400);
-  // A director who oversees: sees, changes nothing.
-  assert.equal((await call(env, '/api/pay/state', undefined, as('oversee'))).status, 200);
-  assert.equal((await call(env, '/api/pay/departments', {}, as('oversee'))).status, 200);
-  const o = await call(env, '/api/pay/reminders', {}, as('oversee'));
-  assert.equal(o.status, 400); assert.match((await o.json()).error, /oversee/);
-  // Finance (with billing view): budgets yes, billing no.
-  assert.equal((await call(env, '/api/pay/departments/settings', { departments: [{ id: 'dep_slt', budget: '50000', name: 'Renamed' }] }, as('finance+view'))).status, 200);
-  assert.equal((await call(env, '/api/pay/reminders', {}, as('finance+view'))).status, 400);
+  // The director: sees everything, changes nothing but approvals.
+  assert.equal((await call(env, '/api/pay/state', undefined, as('approve'))).status, 200);
+  assert.equal((await call(env, '/api/pay/departments', {}, as('approve'))).status, 200);
+  const o = await call(env, '/api/pay/reminders', {}, as('approve'));
+  assert.equal(o.status, 400); assert.match((await o.json()).error, /director/);
+  assert.equal((await call(env, '/api/pay/departments/settings', { departments: [{ id: 'dep_slt', budget: '1' }] }, as('approve'))).status, 400);
+  // Older TJS: a director who oversees still sees and changes nothing.
+  assert.equal((await call(env, '/api/pay/reminders', {}, as('oversee'))).status, 400);
+  // The Administrator (finance): sets budgets, which wait for the director; billing no.
+  assert.equal((await call(env, '/api/pay/departments/settings', { departments: [{ id: 'dep_slt', budget: '50000', name: 'Renamed' }] }, as('finance'))).status, 200);
+  assert.equal((await call(env, '/api/pay/reminders', {}, as('finance'))).status, 400);
+  let deps = await (await call(env, '/api/pay/departments', {}, as('finance'))).json();
+  let slt = deps.departments.find((d) => d.id === 'dep_slt');
+  assert.equal(slt.proposed, 5000000); assert.notEqual(slt.budget, 5000000, 'not yet approved');
+  assert.match((await (await call(env, '/api/pay/departments/approve', {}, as('finance'))).json()).error, /director approves/);
+  assert.equal((await call(env, '/api/pay/departments/approve', { ids: ['dep_slt'] }, as('approve'))).status, 200);
   // A department: its own budget and requests, no patients' bills.
   const dst = await (await call(env, '/api/pay/state', undefined, as('dep_slt'))).json();
   assert.equal(dst.patients.length, 0); assert.equal(dst.invoices.length, 0);
-  assert.equal((await call(env, '/api/pay/requests', { dept_id: 'dep_slt', amount: '500', purpose: 'Test forms', pay_to: 'supplier', payee_name: 'Forms Ltd', payee_email: 'sales@forms.example' }, as('dep_slt'))).status, 200);
+  const asked = await (await call(env, '/api/pay/requests', { dept_id: 'dep_slt', amount: '500', purpose: 'Test forms', pay_to: 'supplier', payee_name: 'Forms Ltd', payee_email: 'sales@forms.example' }, as('dep_slt'))).json();
   assert.equal((await call(env, '/api/pay/requests', { dept_id: 'dep_aud', amount: '500', purpose: 'Not ours' }, as('dep_slt'))).status, 400);
+  const rq = asked.budgets.requests.find((r) => r.purpose === 'Test forms');
+  // Money requests: the Administrator cannot approve or pay before the director approves; the director cannot pay.
+  assert.match((await (await call(env, `/api/pay/requests/${rq.id}/approve`, {}, as('finance'))).json()).error, /director approves/);
+  assert.match((await (await call(env, `/api/pay/requests/${rq.id}/pay`, {}, as('finance'))).json()).error, /not approved this request yet/);
+  assert.equal((await call(env, `/api/pay/requests/${rq.id}/approve`, { and_pay: true }, as('approve'))).status, 400);
+  const ok = await (await call(env, `/api/pay/requests/${rq.id}/approve`, {}, as('approve'))).json();
+  assert.equal(ok.budgets.requests.find((r) => r.id === rq.id).status, 'approved');
+  assert.equal((await call(env, `/api/pay/requests/${rq.id}/pay`, {}, as('approve'))).status, 400);
+  const paid = await (await call(env, `/api/pay/requests/${rq.id}/pay`, {}, as('finance'))).json();
+  assert.equal(paid.budgets.requests.find((r) => r.id === rq.id).status, 'sending');
   // Departments are managed in TJS: a budget can be set here, the name cannot.
-  const deps = await (await call(env, '/api/pay/departments', {}, as('finance'))).json();
-  const slt = deps.departments.find((d) => d.id === 'dep_slt');
-  assert.equal(slt.budget, 5000000); assert.notEqual(slt.name, 'Renamed');
+  deps = await (await call(env, '/api/pay/departments', {}, as('finance'))).json();
+  slt = deps.departments.find((d) => d.id === 'dep_slt');
+  assert.equal(slt.budget, 5000000); assert.equal(slt.proposed, null); assert.notEqual(slt.name, 'Renamed');
+});
+
+test('worker: a director who also runs administration approves and pays in one step', async () => {
+  const env = { DB: fakeD1(), CLINIC_MODE: 'clinic', PAYPAL_MODE: 'mock', CURRENCY: 'INR', ADMIN_PASSCODE: 'pc', TJS_KEY: 'k-123' };
+  const as = (who) => ({ 'x-tjs-key': 'k-123', 'x-tjs-as': who });
+  await call(env, '/api/tjs/sync', sync, { 'x-tjs-key': 'k-123' });
+  assert.equal((await call(env, '/api/pay/departments/settings', { departments: [{ id: 'dep_slt', budget: '40000', payout_email: 'slt@clinic.example' }] }, as('finance+approve'))).status, 200);
+  const deps = await (await call(env, '/api/pay/departments', {}, as('finance+approve'))).json();
+  assert.equal(deps.departments.find((d) => d.id === 'dep_slt').budget, 4000000, 'their own budget needs no second approval');
+  const asked = await (await call(env, '/api/pay/requests', { dept_id: 'dep_slt', amount: '300', purpose: 'Flash cards' }, as('dep_slt'))).json();
+  const rq = asked.budgets.requests.find((r) => r.purpose === 'Flash cards');
+  const done = await (await call(env, `/api/pay/requests/${rq.id}/approve`, { and_pay: true }, as('finance+approve'))).json();
+  assert.equal(done.budgets.requests.find((r) => r.id === rq.id).status, 'sending');
 });
