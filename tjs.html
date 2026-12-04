@@ -1429,6 +1429,14 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
 
   function deptOf(departments, id) { return (departments || []).find(function (d) { return d.id === id; }) || null; }
 
+  /*
+   * Audiology and doctors work in visits (a hearing test, a fitting, a consultation), not therapy sessions: no session
+   * goals, trials or cueing, no materials, no session journal.
+   */
+  const VISIT_DISCIPLINES = ['audiology', 'medical'];
+  function countsVisits(dept) { return !!dept && VISIT_DISCIPLINES.indexOf(dept.discipline) >= 0; }
+  function worksInVisits(user, departments) { const id = user && (user.deptId || user.treatsIn); return !!id && countsVisits(deptOf(departments, id)); }
+
   /* "Audiologist", "Head of physiotherapy", "Paediatrician", "Front desk"… */
   function jobTitle(user, departments) {
     if (!user) return '';
@@ -3490,7 +3498,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     clientReport: clientReport, PROGRESS_LABELS: PROGRESS_LABELS,
     toMinutes: toMinutes, fromMinutes: fromMinutes, layoutDay: layoutDay, splitByLunch: splitByLunch,
     CONDITIONS: CONDITIONS, conditionFamily: conditionFamily, ageGroup: ageGroup, caseLabel: caseLabel,
-    ROLES: ROLES, CLINIC_SIZES: CLINIC_SIZES, teamPlan: teamPlan, teamAnswers: teamAnswers, structureSuggestions: structureSuggestions, DIRECTOR_ACCESS: DIRECTOR_ACCESS, directorAccess: directorAccess, practises: practises, businessOnly: businessOnly, registersPatients: registersPatients, anyRegistrar: anyRegistrar, accountClosed: accountClosed, canApprove: canApprove, registerEpisode: registerEpisode, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
+    ROLES: ROLES, VISIT_DISCIPLINES: VISIT_DISCIPLINES, countsVisits: countsVisits, worksInVisits: worksInVisits, CLINIC_SIZES: CLINIC_SIZES, teamPlan: teamPlan, teamAnswers: teamAnswers, structureSuggestions: structureSuggestions, DIRECTOR_ACCESS: DIRECTOR_ACCESS, directorAccess: directorAccess, practises: practises, businessOnly: businessOnly, registersPatients: registersPatients, anyRegistrar: anyRegistrar, accountClosed: accountClosed, canApprove: canApprove, registerEpisode: registerEpisode, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
     EPISODE_SOURCE: EPISODE_SOURCE, ORIGINS: ORIGINS, originOf: originOf, requestNewPatient: requestNewPatient, registerAtDesk: registerAtDesk, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
     admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
@@ -5695,16 +5703,16 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     fit('fit_a3', 'dev_arjun_ci', 'p_arjun', 190, 'mapping', 'Custom Sound Pro – C levels +5 CL; good sound quality.', { electrodes: el(0) }, 'bridge');
 
     // Department sessions today and this week.
-    const appt = function (id, pid, date, time, who, deptId, duration, room) {
-      s.appointments.push({ id: id, patientId: pid, date: date, time: time, duration: duration || 45, room: room || '', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: who, deptId: deptId });
+    const appt = function (id, pid, date, time, who, deptId, duration, room, reason) {
+      s.appointments.push({ id: id, patientId: pid, date: date, time: time, duration: duration || 45, room: room || '', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: who, deptId: deptId, reason: reason || undefined });
     };
     appt('a_kavya_avt', 'p_kavya', t, '10:00', 'u_avt', 'dep_avt', 60, 'AVT room');
-    appt('a_arjun_map', 'p_arjun', t, '11:30', 'u_aud', 'dep_aud', 60, 'Booth 1');
+    appt('a_arjun_map', 'p_arjun', t, '11:30', 'u_aud', 'dep_aud', 60, 'Booth 1', 'Implant mapping');
     appt('a_zara_bt', 'p_zara', t, '15:00', 'u_bt', 'dep_bt', 45, 'Room 4');
     appt('a_zara_ot', 'p_zara', L.addDays(t, 1), '10:00', 'u_otstu', 'dep_ot', 45, 'OT gym');
     appt('a_arjun_avt', 'p_arjun', t, '14:00', 'u_avtstu', 'dep_avt', 60, 'AVT room');
-    appt('a_dev_paed', 'p_dev', t, '12:00', 'u_paed', 'dep_paed', 20, 'Clinic 1');
-    appt('a_ananya_ent', 'p_ananya', t, '16:00', 'u_ent', 'dep_ent', 20, 'Clinic 3');
+    appt('a_dev_paed', 'p_dev', t, '12:00', 'u_paed', 'dep_paed', 20, 'Clinic 1', 'Review');
+    appt('a_ananya_ent', 'p_ananya', t, '16:00', 'u_ent', 'dep_ent', 20, 'Clinic 3', 'Hearing test results; grommets?');
     appt('a_noah_paed', 'p_noah', L.addDays(t, 21), '11:00', 'u_paed', 'dep_paed', 20, 'Clinic 1');
     appt('a_suresh_neuro', 'p_suresh', L.addDays(t, 2), '09:30', 'u_neuro', 'dep_neuro', 20, 'Clinic 2');
 
@@ -5947,7 +5955,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     // Ishaan came through Instagram; he is allotted to the audiologist, who reads his answers before today's first visit.
     const epI = s.episodes.find(function (e) { return e.patientId === 'p_ishaan' && e.deptId === 'dep_aud'; });
     if (epI && epI.status === 'waiting') L.allotEpisode(s, epI.id, U('u_aud'), U('u_audhead'));
-    s.appointments.push({ id: 'a_ishaan_aud', patientId: 'p_ishaan', date: t, time: '14:00', duration: 60, room: 'Audiology booth', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: 'u_aud', deptId: 'dep_aud' });
+    s.appointments.push({ id: 'a_ishaan_aud', patientId: 'p_ishaan', date: t, time: '14:00', duration: 60, room: 'Audiology booth', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: 'u_aud', deptId: 'dep_aud', reason: 'First visit: hearing test' });
 
     // Symptom diaries: what the family noticed between visits.
     const dia = function (id, pid, kind, daysAgo, time, what, severity, lasted, doing, via, by, extra) {
@@ -6761,7 +6769,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     const mode = st.scheduleView || 'timetable';
 
     let html = '<header class="page-head"><div><h1>' + (me().role === 'supervisor' ? 'Schedule' : 'My day') + '</h1><p class="muted">' + esc(L.formatDate(date)) + '</p></div>' +
-      '<button class="btn btn-primary" data-action="new-appt" data-date="' + date + '">+ Add session</button></header>' +
+      '<button class="btn btn-primary" data-action="new-appt" data-date="' + date + '">+ Add ' + unitWord() + '</button></header>' +
       '<div class="toolbar">' + dateNav('schedule', date) +
       '<div class="seg-toggle" role="group" aria-label="Schedule layout">' +
       '<button class="' + (mode === 'timetable' ? 'on' : '') + '" data-action="sched-view" data-view="timetable" aria-pressed="' + (mode === 'timetable') + '">Timetable</button>' +
@@ -6769,9 +6777,11 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
 
     html += '<div class="summary">' +
       '<div><span class="stat">' + halves.morning.length + ' <span class="stat-sep">/</span> ' + halves.afternoon.length + '</span><span class="muted small">Before / after lunch</span></div>' +
+      (inVisits() ? '<div><span class="stat">' + active.filter(function (a) { return a.status === 'attended' || a.status === 'completed'; }).length + '/' + active.length + '</span><span class="muted small">Seen</span></div>' +
+        '<div><span class="stat">' + logged.length + '/' + active.length + '</span><span class="muted small">Notes written</span></div>' :
       '<div><span class="stat">' + logged.length + '/' + active.length + '</span><span class="muted small">Logged</span></div>' +
       '<div><span class="stat">' + sent.length + '/' + logged.length + '</span><span class="muted small">Reports sent</span></div>' +
-      '<a href="#/materials?date=' + date + '"><span class="stat">' + common.length + '</span><span class="muted small">Shared materials →</span></a>' +
+      '<a href="#/materials?date=' + date + '"><span class="stat">' + common.length + '</span><span class="muted small">Shared materials →</span></a>') +
       '</div>';
 
     if (date === L.todayISO()) html += newPatientsCard();
@@ -6791,12 +6801,12 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
       const onHour = t % 60 === 0;
       html += '<div class="tt-row' + (onHour ? ' hour' : '') + '" style="top:' + y(t) + 'px;height:' + 30 * PX_PER_MIN + 'px">' +
         (onHour ? '<span class="tt-label">' + esc(L.formatTime(hhmm).replace(':00', '')) + '</span>' : '') +
-        '<button class="tt-slot" data-action="new-appt" data-date="' + date + '" data-time="' + hhmm + '" aria-label="Add session at ' + esc(L.formatTime(hhmm)) + '"><span>+ ' + esc(L.formatTime(hhmm)) + '</span></button></div>';
+        '<button class="tt-slot" data-action="new-appt" data-date="' + date + '" data-time="' + hhmm + '" aria-label="Add ' + unitWord() + ' at ' + esc(L.formatTime(hhmm)) + '"><span>+ ' + esc(L.formatTime(hhmm)) + '</span></button></div>';
     }
     if (lunchE > lunchS && lunchE > lay.start && lunchS < lay.end) {
       const s0 = Math.max(lunchS, lay.start), e0 = Math.min(lunchE, lay.end);
       const halves = L.splitByLunch(appts.filter(function (a) { return a.status !== 'cancelled'; }), st.lunchStart);
-      const n = function (k) { return halves[k].length + ' session' + (halves[k].length === 1 ? '' : 's'); };
+      const n = function (k) { return units(halves[k].length); };
       html += '<div class="tt-lunch" style="top:' + y(s0) + 'px;height:' + (e0 - s0) * PX_PER_MIN + 'px">' +
         '<span class="tt-half">▲ Morning · ' + n('morning') + '</span>' +
         '<strong>Lunch ' + esc(L.formatTime(st.lunchStart)) + '–' + esc(L.formatTime(st.lunchEnd)) + '</strong>' +
@@ -6817,16 +6827,16 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
         'style="top:' + (y(b.start) + 1) + 'px;height:' + (h - 2) + 'px;left:calc(var(--tt-gutter) + (100% - var(--tt-gutter)) * ' + b.lane + ' / ' + b.lanes + ');width:calc((100% - var(--tt-gutter)) / ' + b.lanes + ' - 4px)">' +
         '<div class="tt-line"><span class="tt-time">' + esc(L.formatTime(a.time)) + '–' + esc(L.formatTime(L.fromMinutes(b.end))) + '</span>' + statusBadge(a) + apptBadges(a, p) + '</div>' +
         '<div class="tt-line"><strong class="tt-name">' + esc(nm(p)) + '</strong>' + caseTag(p) + '</div>' +
-        '<div class="tt-goals">' + (me().role === 'supervisor' && L.clinicianFor(a, p) ? esc(firstName(L.clinicianFor(a, p))) + ' · ' : '') + (a.room ? esc(a.room) + ' · ' : '') + goals.map(function (g) { return esc(g.title); }).join(' · ') + '</div>' +
+        '<div class="tt-goals">' + (me().role === 'supervisor' && L.clinicianFor(a, p) ? esc(firstName(L.clinicianFor(a, p))) + ' · ' : '') + esc([a.room].concat(apptVisit(a) ? [a.reason || ''] : goals.map(function (g) { return g.title; })).filter(Boolean).join(' · ')) + '</div>' +
         '</a>';
     }).join('');
     html += '</div>';
-    if (!appts.length) html += '<p class="muted small tt-hint">No sessions yet. Tap a time slot to add one.</p>';
+    if (!appts.length) html += '<p class="muted small tt-hint">No ' + unitWord() + 's yet. Tap a time slot to add one.</p>';
     return html;
   }
 
   function scheduleList(appts, m, st) {
-    if (!appts.length) return '<div class="empty"><p>No sessions scheduled for this day.</p></div>';
+    if (!appts.length) return '<div class="empty"><p>No ' + unitWord() + 's scheduled for this day.</p></div>';
     const halves = L.splitByLunch(appts, st.lunchStart);
     const item = function (a) {
       const p = m.patients[a.patientId] || { name: 'Unknown patient' };
@@ -6836,13 +6846,14 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
         '<div class="appt-time"><strong>' + esc(L.formatTime(a.time)) + '</strong><span class="muted small">' + esc(a.duration || 30) + ' min' + (a.room ? ' · ' + esc(a.room) : '') + '</span></div>' +
         '<div class="appt-body"><div class="appt-title"><strong>' + esc(nm(p)) + '</strong>' + caseTag(p) + statusBadge(a) + '</div>' +
         '<div class="muted small">' + esc([me().role === 'supervisor' && L.clinicianFor(a, p) ? 'With ' + userName(L.clinicianFor(a, p)) : '', p.diagnosis].filter(Boolean).join(' · ')) + ' ' + apptBadges(a, p) + '</div>' +
+        (apptVisit(a) ? (a.reason ? '<div class="appt-meta"><span class="meta-label">For</span> <span>' + esc(a.reason) + '</span></div>' : '') :
         '<div class="appt-meta"><span class="meta-label">Goals</span> <span>' + goals.map(function (g) { return esc(g.title); }).join(' · ') + '</span></div>' +
-        '<div class="appt-meta muted small"><span class="meta-label">Materials</span> ' + (mats.length ? mats.map(function (x) { return esc(x.name); }).join(', ') : 'No materials listed') + '</div>' +
+        '<div class="appt-meta muted small"><span class="meta-label">Materials</span> ' + (mats.length ? mats.map(function (x) { return esc(x.name); }).join(', ') : 'No materials listed') + '</div>') +
         '</div><span class="chev" aria-hidden="true">›</span></a></li>';
     };
-    let html = '<h2 class="half-head">Morning</h2>' + (halves.morning.length ? '<ol class="schedule">' + halves.morning.map(item).join('') + '</ol>' : '<p class="muted small">No morning sessions.</p>');
+    let html = '<h2 class="half-head">Morning</h2>' + (halves.morning.length ? '<ol class="schedule">' + halves.morning.map(item).join('') + '</ol>' : '<p class="muted small">No morning ' + unitWord() + 's.</p>');
     html += '<div class="lunch-divider"><span>Lunch · ' + esc(L.formatTime(st.lunchStart)) + '–' + esc(L.formatTime(st.lunchEnd)) + '</span></div>';
-    html += '<h2 class="half-head">Afternoon</h2>' + (halves.afternoon.length ? '<ol class="schedule">' + halves.afternoon.map(item).join('') + '</ol>' : '<p class="muted small">No afternoon sessions.</p>');
+    html += '<h2 class="half-head">Afternoon</h2>' + (halves.afternoon.length ? '<ol class="schedule">' + halves.afternoon.map(item).join('') + '</ol>' : '<p class="muted small">No afternoon ' + unitWord() + 's.</p>');
     return html;
   }
 
@@ -6852,6 +6863,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     const m = maps();
     const p = m.patients[a.patientId] || { name: 'Unknown' };
     if (!canSee(p)) return noAccess();
+    if (apptVisit(a)) return viewVisit(a, p);
     const tab = params.tab || 'prep';
     const base = '#/session/' + a.id;
     const log = S.logForAppointment(a.id);
@@ -6909,6 +6921,61 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
         html += reportPanel(log, p, m);
       }
     }
+    return html;
+  }
+
+  /*
+   * An audiology or doctor's visit: what was done (tests and forms, linked to the visit), the hearing aid's next step,
+   * and a short visit note. No goals, trials or materials.
+   */
+  function visitTests(a) {
+    const d = apptDeptId(a);
+    return S.evaluationsFor(a.patientId).filter(function (x) { return x.deptId === d && (x.appointmentId === a.id || (!x.appointmentId && x.date === a.date)); });
+  }
+  const AUD_QUICK = [['aud-history', 'Case history'], ['aud-pta', 'PTA'], ['aud-speech', 'Speech audiometry'], ['aud-tymp', 'Tympanometry'], ['aud-oae', 'OAE'], ['aud-abr', 'ABR'], ['aud-assr', 'ASSR'], ['aud-paeds', 'Child tests'], ['aud-aided', 'Aided']];
+  function viewVisit(a, p) {
+    const d = S.dept(apptDeptId(a)), aud = d && d.discipline === 'audiology';
+    const run = canRunSession(a, p) && me().deptId === (d && d.id);
+    const log = S.logForAppointment(a.id);
+    const done = visitTests(a);
+    const evs = S.evaluationsFor(p.id).filter(function (x) { return d && x.deptId === d.id; });
+    const j = L.haJourney(evs);
+    const start = function (tpl, label, cls) { return '<button class="btn btn-sm ' + (cls || '') + '" data-action="visit-eval" data-appt="' + a.id + '" data-tpl="' + tpl + '">' + esc(label) + '</button>'; };
+    let html = '<a class="back" href="#/schedule?date=' + a.date + '">‹ Schedule</a>' +
+      '<header class="page-head"><div><h1>' + esc(nm(p)) + '</h1><p class="muted">' + esc(d ? d.name : '') + ' visit · ' +
+      esc(L.formatDate(a.date, { weekday: 'short', month: 'short', day: 'numeric' })) + ' · ' + esc(L.formatTime(a.time)) +
+      ' · ' + esc(a.duration || 30) + ' min' + (a.room ? ' · ' + esc(a.room) : '') + ' ' + statusBadge(a) + '</p>' +
+      '<p class="small muted">' + caseTag(p) + ' ' + esc(p.diagnosis || '') + (p.dob ? ' · Age ' + L.age(p.dob) : '') + ' · ' + esc(userName(L.clinicianFor(a, p))) + '</p></div>' +
+      '<div class="head-actions"><a class="btn btn-ghost" href="#/patients/' + p.id + '?tab=evals">Patient file</a>' +
+      (run ? '<button class="btn btn-ghost" data-action="edit-appt" data-id="' + a.id + '">Edit visit</button>' : '') + '</div></header>' +
+      (apptBadges(a, p) ? '<p class="small">' + apptBadges(a, p) + '</p>' : '') +
+      (a.status === 'cancelled' ? '' : onlineBar(a, 'appt')) + sessionTools(a, p);
+    if (a.reason || a.notes) html += '<p class="small"><span class="meta-label">Booked for</span> ' + esc(a.reason || a.notes) + '</p>';
+    html += '<section class="card"><div class="card-head"><h2>Done this visit</h2></div>' +
+      (done.length ? '<ul class="list">' + done.map(function (x) {
+        return '<li><a class="row" href="#/eval/' + x.id + '"><div><strong>' + esc((L.TEMPLATES[x.template] || { label: x.template }).label) + '</strong>' +
+          (L.evaluationSummary(x) ? '<div class="muted small">' + esc(L.evaluationSummary(x)) + '</div>' : '') + '</div>' +
+          (x.status === 'draft' ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</a></li>';
+      }).join('') + '</ul>' : '<p class="muted small">Nothing recorded yet.</p>');
+    if (run) {
+      const tpls = aud ? AUD_QUICK.filter(function (t) { return L.TEMPLATES[t[0]] && (t[0] !== 'aud-history' || !evs.some(function (x) { return x.template === 'aud-history'; })); })
+        : L.templatesFor(d).map(function (k) { return [k, L.TEMPLATES[k].label]; });
+      if (aud && !j.started) tpls.push(['ha-recommend', 'Hearing aid recommendation']);
+      html += '<div class="actions wrap">' + tpls.map(function (t) { return start(t[0], '+ ' + t[1]); }).join('') + '</div>';
+    }
+    html += '</section>';
+    if (aud) {
+      if (j.started) {
+        html += '<section class="card"><div class="card-head"><h2>Hearing aid</h2>' + (run && j.next ? start(j.next.template, (j.started ? 'Next: ' : 'Start: ') + j.next.label, 'btn-primary') : '') + '</div>' +
+          '<p class="small">' + (j.current >= 0 ? 'Done: <strong>' + esc(j.stages[j.current].label) + '</strong>' + (j.stages[j.current].last ? ' (' + esc(fmtDay(j.stages[j.current].last.date)) + ')' : '') : 'Not started.') +
+          (run ? ' · <button class="link" data-action="visit-eval" data-appt="' + a.id + '" data-tpl="ha-repair">Repair or remould</button>' : '') + '</p></section>';
+      }
+    }
+    html += '<section class="card"><h2>Visit note</h2>' + (run ? '<form id="visit-form" data-appt="' + a.id + '">' +
+      '<label>What was done and found<textarea name="notes" rows="3">' + esc(log ? log.notes || '' : '') + '</textarea></label>' +
+      '<label>Advice and next visit<textarea name="advice" rows="2">' + esc(log ? log.homework || '' : '') + '</textarea></label>' +
+      '<div class="actions"><button class="btn btn-primary">Save note</button></div></form>'
+      : log ? '<p>' + esc(log.notes || '—') + '</p>' + (log.homework ? '<p class="small"><span class="meta-label">Advice</span> ' + esc(log.homework) + '</p>' : '') : '<p class="muted small">No note.</p>') + '</section>';
     return html;
   }
 
@@ -6989,11 +7056,16 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
       return '<li><a class="row" href="#/patients/' + p.id + '"><div><strong>' + esc(nm(p)) + '</strong> ' + caseTag(p) + statusPill(p) + patientBranchTags(p) +
         '<div class="muted small">' + (me().role === 'admin' ? '' : esc(p.diagnosis || '')) + (p.dob ? ' · Age ' + L.age(p.dob) : '') + '</div></div>' +
         '<div class="right small"><div>' + goals.length + ' active goal' + (goals.length === 1 ? '' : 's') + '</div>' +
-        '<div class="muted">' + (next ? 'Next: ' + esc(L.formatDate(next.date, { month: 'short', day: 'numeric' })) + ' ' + esc(L.formatTime(next.time)) : 'No upcoming session') + '</div></div></a></li>';
+        '<div class="muted">' + (next ? 'Next: ' + esc(L.formatDate(next.date, { month: 'short', day: 'numeric' })) + ' ' + esc(L.formatTime(next.time)) : 'No upcoming ' + unitWord()) + '</div></div></a></li>';
     }).join('') + '</ul>';
     return html;
   }
 
+  /* Does the viewer's own department keep therapy goals for this patient? (Visit-based departments normally do not.) */
+  function goalsInMyDept(p) {
+    const d = me().deptId;
+    return S.goalsForPatient(p.id).some(function (g) { return L.recordDept(S.state, 'goals', g) === d; });
+  }
   function viewPatient(id, params) {
     const p = S.patient(id);
     if (!p) return '<div class="empty"><p>Patient not found.</p><a href="#/patients">Back</a></div>';
@@ -7002,9 +7074,9 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     const desk = me().role === 'admin';
     const deptCare = S.episodesFor(p.id).some(function (e) { return ['waiting', 'active'].indexOf(e.status) >= 0 && !isSpeechDept(S.dept(e.deptId)); }) || S.evaluationsFor(p.id).length > 0;
     const team = careTeam(p);
-    const tabList = desk ? [] : arrangeTabs('patientTabs', [['team', 'Departments (' + team.length + ')'], ['previsit', 'Pre-visit history' + (intakesFor(p.id).length ? '' : '')], ['diary', 'Diary (' + S.state.diary.filter(function (d) { return d.patientId === p.id; }).length + ')'], ['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal'], ].concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat((me().role === 'admin' || isDirector()) && payFrameSrc() !== null ? [['billing', 'Billing']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']]));
+    const tabList = desk ? [] : arrangeTabs('patientTabs', [['team', 'Departments (' + team.length + ')'], ['previsit', 'Pre-visit history' + (intakesFor(p.id).length ? '' : '')], ['diary', 'Diary (' + S.state.diary.filter(function (d) { return d.patientId === p.id; }).length + ')'], ].concat(inVisits() && !goalsInMyDept(p) ? [] : [['goals', 'SMART goals'], ['progress', 'Progress'], ['history', 'Session journal']]).concat(deptCare ? [['evals', 'Evaluations (' + S.evaluationsFor(p.id).length + ')']] : []).concat(showsDevices(p) ? [['devices', 'Devices (' + devicesOf(p.id).length + ')']] : []).concat((me().role === 'admin' || isDirector()) && payFrameSrc() !== null ? [['billing', 'Billing']] : []).concat([['files', 'Files (' + S.state.attachments.filter(function (a) { return a.patientId === p.id; }).length + ')'], ['record', 'Details & consent']]));
     const tabKeys = tabList.map(function (t) { return t[0]; });
-    const wanted = params.tab || (team.length > 1 ? 'team' : p.status === 'active' ? 'goals' : deptCare ? 'evals' : 'record');
+    const wanted = params.tab || (team.length > 1 ? 'team' : p.status === 'active' && !inVisits() ? 'goals' : deptCare ? 'evals' : 'record');
     const tab = desk ? 'record' : tabKeys.indexOf(wanted) >= 0 || params.tab ? wanted : tabKeys[0] || 'record';
     const base = '#/patients/' + p.id;
     const goals = S.goalsForPatient(p.id);
@@ -7018,7 +7090,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
       '<p class="small muted">' + esc([p.guardian, p.contact].filter(Boolean).join(' · ')) + '</p>' +
       (p.status === 'active' || p.status === 'discharged' ? '<p class="small">' + countsLine(p) + '</p>' : '') + '</div>' +
       '<div class="head-actions">' + (canManage(p) ? '<button class="btn btn-ghost" data-action="edit-patient" data-id="' + p.id + '">Edit</button>' : '') +
-      ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && L.isDeptHead(me())) ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ Session</button>' : '') +
+      ((p.status === 'active' && me().role !== 'diagnostician') || myEpisode(p) || (isInCare(p) && L.isDeptHead(me())) ? '<button class="btn btn-ghost" data-action="new-appt" data-patient="' + p.id + '">+ ' + (inVisits() ? 'Visit' : 'Session') + '</button>' : '') +
       (isStudentCase(p) ? '<a class="btn btn-ghost" href="#/cases/' + p.id + '">Coursework</a>' : '') + '</div></header>' +
       departmentsStrip(p) + patientSummary(p) +
       (desk ? '' : patientTabs(base, tab, tabList));
@@ -7125,7 +7197,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
           return '<li><span class="chip">' + esc(g.area) + '</span> ' + esc(g.title) + (g.timeBound ? ' <span class="muted">· by ' + esc(fmt(g.timeBound)) + '</span>' : '') + (s2.latest != null ? ' <span class="muted">· last ' + s2.latest + '%</span>' : '') + '</li>';
         }).join('') + '</ul>' : '<p class="muted small">No active goals.</p>') +
         (devs.length ? '<p class="small"><span class="muted">Devices:</span> ' + devs.map(function (x) { return esc(deviceTitle(x) + (x.side ? ' (' + x.side + ')' : '')); }).join(', ') + ' · <a href="#/patients/' + p.id + '?tab=devices">Details</a></p>' : '') +
-        '<p class="small"><span class="muted">Next sessions:</span> ' + (next.length ? next.map(function (a) { return '<a href="#/session/' + a.id + '">' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + L.formatTime(a.time)) + '</a>'; }).join(' · ') : 'none booked') + '</p>' +
+        '<p class="small"><span class="muted">Next ' + (L.countsVisits(d) ? 'visits' : 'sessions') + ':</span> ' + (next.length ? next.map(function (a) { return '<a href="#/session/' + a.id + '">' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + L.formatTime(a.time)) + '</a>'; }).join(' · ') : 'none booked') + '</p>' +
         (logs[0] ? '<p class="small"><span class="muted">Last session logged ' + esc(fmt(logs[0].date)) + ':</span> ' + esc(logs[0].notes || ((logs[0].entries || []).map(function (x) { const g = m.goals[x.goalId]; return g ? g.title + (x.accuracy != null ? ' ' + x.accuracy + '%' : '') : ''; }).filter(Boolean).join('; ')) || '—') + '</p>' : '') +
         '</article>';
     }).join('');
@@ -7448,7 +7520,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
   /* Calendar entries carry the case code and time only: no names or health details, as they leave TJS. */
   function apptCalItem(a) {
     const p = S.patient(a.patientId);
-    return { uid: a.id, date: a.date, time: a.time, duration: a.duration, title: 'Session' + (p && p.caseCode ? ' · ' + p.caseCode : ''),
+    return { uid: a.id, date: a.date, time: a.time, duration: a.duration, title: (apptVisit(a) ? 'Visit' : 'Session') + (p && p.caseCode ? ' · ' + p.caseCode : ''),
       location: a.room || '', url: a.meetingUrl || '', description: 'With ' + userName(L.clinicianFor(a, p)) };
   }
   function eventCalItem(e) {
@@ -7514,19 +7586,23 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
         return '<label class="check"><input type="checkbox" name="goalIds" value="' + g.id + '"' + (selected.indexOf(g.id) >= 0 ? ' checked' : '') + '> ' + esc(g.title) + '</label>';
       }).join('');
     };
-    const form = openModal(id ? 'Edit session' : 'New session',
+    const visit = id ? apptVisit(a) : inVisits();
+    const word = visit ? 'visit' : 'session';
+    const form = openModal((id ? 'Edit ' : 'New ') + word,
       '<label>Patient<select name="patientId" required>' + opt('', 'Choose…') + visiblePatients().filter(function (p) { return isInCare(p) || p.id === a.patientId; }).map(function (p) { const c = L.caseLabel(p); return opt(p.id, nm(p) + (c ? ' (' + c + ')' : ''), a.patientId === p.id); }).join('') + '</select></label>' +
-      '<div class="grid-3"><label>Date<input type="date" name="date" required value="' + esc(a.date) + '"' + (id ? ' readonly title="Use Reschedule to move a session"' : '') + '></label>' +
-      '<label>Time<input type="time" name="time" required value="' + esc(a.time) + '"' + (id ? ' readonly title="Use Reschedule to move a session"' : '') + '></label>' +
-      (id ? '<p class="small muted span-3">To move this session, use Reschedule on the session page so the reason is recorded.</p>' : '') +
+      '<div class="grid-3"><label>Date<input type="date" name="date" required value="' + esc(a.date) + '"' + (id ? ' readonly title="Use Reschedule to move it"' : '') + '></label>' +
+      '<label>Time<input type="time" name="time" required value="' + esc(a.time) + '"' + (id ? ' readonly title="Use Reschedule to move it"' : '') + '></label>' +
+      (id ? '<p class="small muted span-3">To move this ' + word + ', use Reschedule on its page so the reason is recorded.</p>' : '') +
       '<label>Minutes<input type="number" min="5" step="5" name="duration" value="' + esc(a.duration) + '"></label></div>' +
       '<div class="grid-2"><label>Room / location<input name="room" value="' + esc(a.room) + '"></label>' +
       '<label>Status<select name="status">' + [['scheduled', 'Scheduled'], ['attended', 'Attended'], ['missed', 'Did not attend'], ['cancelled', 'Cancelled']].map(function (s) { return opt(s[0], s[1], a.status === s[0] || (s[0] === 'attended' && a.status === 'completed')); }).join('') + '</select></label></div>' +
       meetingFields(a) +
+      (visit ? '<label>Visit for<input name="reason" list="visit-reasons" value="' + esc(a.reason || '') + '" placeholder="Hearing test, fitting, follow-up…"></label>' +
+        '<datalist id="visit-reasons">' + ['Hearing test', 'Speech audiometry', 'Tympanometry', 'Hearing aid trial', 'Hearing aid fitting', 'Fitting follow-up', 'Repair', 'Review', 'Consultation'].map(function (x) { return '<option value="' + x + '">'; }).join('') + '</datalist>' :
       '<fieldset class="pick"><legend>Goals to target</legend><div id="goal-checks">' + goalChecks(a.patientId, id ? a.goalIds : S.goalsForPatient(a.patientId).filter(function (g) { return g.status === 'active'; }).map(function (g) { return g.id; })) + '</div></fieldset>' +
       '<fieldset class="pick"><legend>Extra materials (beyond the goals\' own)</legend>' + myMaterials().map(function (x) {
         return '<label class="check"><input type="checkbox" name="extraMaterialIds" value="' + x.id + '"' + ((a.extraMaterialIds || []).indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>';
-      }).join('') + '</fieldset>' +
+      }).join('') + '</fieldset>') +
       (id ? '' : '<label>Repeat weekly for<select name="repeat">' + [1, 2, 4, 6, 8, 12].map(function (n) { return opt(n, n === 1 ? 'Just this once' : n + ' weeks'); }).join('') + '</select></label>'),
       function (fd) {
         const online = readMeeting(fd);
@@ -7535,18 +7611,18 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
         const base = Object.assign({
           patientId: fd.get('patientId'), time: fd.get('time'), duration: Number(fd.get('duration')) || 30,
           room: fd.get('room').trim(), status: fd.get('status'), goalIds: fd.getAll('goalIds'), extraMaterialIds: fd.getAll('extraMaterialIds')
-        }, online, sessionOwner(ap, a));
+        }, visit ? { reason: String(fd.get('reason') || '').trim() } : {}, online, sessionOwner(ap, a));
         if (id) { S.upsert('appointments', Object.assign({}, a, base, { date: fd.get('date') })); return; }
         const n = Number(fd.get('repeat')) || 1;
         for (let i = 0; i < n; i++) S.upsert('appointments', Object.assign({ notes: '' }, base, { id: null, date: L.addDays(fd.get('date'), 7 * i) }));
-        toast(n > 1 ? n + ' sessions added' : 'Session added');
+        toast(n > 1 ? n + ' ' + word + 's added' : (visit ? 'Visit' : 'Session') + ' added');
       },
       id ? function () {
         S.remove('appointments', id);
         go('#/schedule?date=' + a.date);
       } : null);
     wireMeetingFields(form);
-    form.querySelector('[name=patientId]').addEventListener('change', function (ev) {
+    if (!visit) form.querySelector('[name=patientId]').addEventListener('change', function (ev) {
       const pid = ev.target.value;
       form.querySelector('#goal-checks').innerHTML = goalChecks(pid, S.goalsForPatient(pid).filter(function (g) { return g.status === 'active'; }).map(function (g) { return g.id; }));
     });
@@ -9054,13 +9130,21 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
       ' · ' + c.upcoming + ' booked</span>';
   }
 
+  /* Visits to one department: no allotment, just how many came, were missed and are booked. */
+  function visitCounts(a, p) {
+    const d = apptDeptId(a);
+    const c = L.sessionCounts(S.appointmentsFor(p.id).filter(function (x) { return apptDeptId(x) === d; }), 0);
+    return '<span class="counts"><strong>' + c.attended + '</strong> ' + (c.attended === 1 ? 'visit' : 'visits') + ' attended' +
+      (c.missed ? ' · <span class="bad">' + c.missed + ' did not attend</span>' : '') + ' · ' + c.upcoming + ' booked</span>';
+  }
+
   /* ---------- session tools: attendance, reschedule, invite ---------- */
 
   function sessionTools(a, p) {
     const run = canRunSession(a, p);
     const obs = (a.observers || []);
     const st = a.status;
-    let h = '<section class="card session-tools"><div class="st-row"><div>' + countsLine(p) + '</div>' +
+    let h = '<section class="card session-tools"><div class="st-row"><div>' + (apptVisit(a) ? visitCounts(a, p) : countsLine(p)) + '</div>' +
       (run ? '<div class="head-actions"><button class="btn btn-sm" data-action="reschedule" data-id="' + a.id + '">Reschedule</button>' +
         '<button class="btn btn-sm" data-action="invite" data-id="' + a.id + '">Invite to observe</button></div>' : '') + '</div>';
     if (run) {
@@ -9236,8 +9320,8 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     const u = me();
     if (!from || !to || to < from) return '<p class="small muted">Choose the dates you will be away.</p>';
     const list = L.sessionsFor(u.id, S.state.appointments, S.byId(S.state.patients), from, to);
-    if (!list.length) return '<p class="small muted">You have no sessions in these dates.</p>';
-    return '<p class="small"><strong>' + list.length + ' session' + (list.length === 1 ? '' : 's') + ' will need cover:</strong></p><ul class="plain needs-cover">' + list.map(function (a) {
+    if (!list.length) return '<p class="small muted">You have no ' + unitWord() + 's in these dates.</p>';
+    return '<p class="small"><strong>' + units(list.length) + ' will need cover:</strong></p><ul class="plain needs-cover">' + list.map(function (a) {
       const p = S.patient(a.patientId);
       return '<li>' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })) + ' ' + esc(L.formatTime(a.time)) + ' · ' + esc(nm(p)) + ' ' + caseTag(p) + '</li>';
     }).join('') + '</ul>';
@@ -9265,7 +9349,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
       esc(L.formatDate(l.from, { weekday: 'short', day: 'numeric', month: 'short' })) + (l.to !== l.from ? ' – ' + esc(L.formatDate(l.to, { weekday: 'short', day: 'numeric', month: 'short' })) : '') +
       '<div class="muted small">' + esc(l.reason) + (l.note ? ' · ' + esc(l.note) : '') + '</div></div>' +
       leaveStatusBadge(l, open) + '</div>' +
-      (appts.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Session</th><th>Patient</th><th>Cover</th></tr></thead><tbody>' + appts.map(function (a) {
+      (appts.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Booked</th><th>Patient</th><th>Cover</th></tr></thead><tbody>' + appts.map(function (a) {
         const p = S.patient(a.patientId);
         let cover;
         if (manage) {
@@ -9277,7 +9361,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
         } else cover = a.coverBy ? esc(userName(a.coverBy)) : l.status === 'declined' ? '<span class="muted">—</span>' : '<span class="badge badge-warn">' + (approved ? 'Cover being arranged' : 'Waiting for approval') + '</span>';
         return '<tr class="' + (a.coverBy ? '' : 'row-warn') + '"><td class="nowrap"><a href="#/session/' + a.id + '">' + esc(L.formatDate(a.date, { weekday: 'short', day: 'numeric', month: 'short' })) + ' ' + esc(L.formatTime(a.time)) + '</a></td>' +
           '<td>' + esc(manage ? nm(p) : pseud(p)) + ' ' + caseTag(p) + '</td><td>' + cover + '</td></tr>';
-      }).join('') + '</tbody></table></div>' : '<p class="small muted">No sessions in these dates.</p>') +
+      }).join('') + '</tbody></table></div>' : '<p class="small muted">Nothing booked in these dates.</p>') +
       (manage && open && approved ? '<div class="actions"><button class="btn btn-primary btn-sm" data-action="auto-cover" data-id="' + l.id + '">Auto-assign cover</button></div>' : '') +
       '</article>';
   }
@@ -9722,7 +9806,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     }
     const a = it.rec, p = !a.busy && S.patient(a.patientId);
     if (p && canSee(p)) return { title: nm(p), sub: (it.observing ? 'Observing · ' : '') + L.caseLabel(p), cls: 'fam-' + L.conditionFamily(p.condition), href: '#/session/' + a.id };
-    return { title: it.observing ? 'Observing' : 'Session', sub: a.room || '', cls: 'tm-busy' };
+    return { title: it.observing ? 'Observing' : a.busy ? 'Busy' : apptVisit(a) ? 'Visit' : 'Session', sub: a.room || '', cls: 'tm-busy' };
   }
 
   function viewTeam(params) {
@@ -9757,7 +9841,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
         return '<button class="pchip ' + personClass(u.id) + (on ? ' on' : '') + '" data-action="team-toggle" data-id="' + u.id + '" aria-pressed="' + on + '"><span class="dot" aria-hidden="true"></span>' +
           esc(u.id === me().id ? u.name + ' (you)' : u.name) + ' <span class="muted small">' + esc(title(u)) + '</span></button>';
       }).join('') + '</div>' +
-      '<p class="small muted">You see the details of sessions for your own patients. Colleagues\' other sessions show only as <em>Session</em>, and the reason for leave only as <em>Away</em>.</p></section>';
+      '<p class="small muted">Colleagues\' patients show only as <em>Session</em> or <em>Visit</em>; leave shows as <em>Away</em>.</p></section>';
 
     html += pref.mode === 'week' ? teamWeek(picked, from) : teamDay(picked, date);
     return html;
@@ -10790,6 +10874,11 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
   /* Only a department's own supervisor runs it. The director oversees every department but has no supervisor controls. */
   function headOf(deptId) { const u = me(); return L.isDeptHead(u) && u.deptId === deptId; }
   function isDirector() { return L.isOrgLead(me()); }
+  /* Audiology and doctors say visit; therapy says session. */
+  function inVisits(u) { return L.worksInVisits(u || me(), S.state.departments); }
+  function apptVisit(a) { return L.countsVisits(S.dept(apptDeptId(a))); }
+  function unitWord(u) { return inVisits(u) ? 'visit' : 'session'; }
+  function units(n, u) { return n + ' ' + unitWord(u) + (n === 1 ? '' : 's'); }
   /* The Department page: heads, and clinicians outside the two speech departments (who have no Cases/Diagnostics page). */
   function seesDeptView(u) { return u.role === 'supervisor' || (u.role !== 'admin' && !!u.deptId); }
 
@@ -10814,6 +10903,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     if (L.keepsHr(u) || L.seesHr(u)) add('hr', 'HR');
     if (L.canApprove(u, S.state.settings, 'staff')) add('approvals', 'Approvals', 1);
     if (L.businessOnly(u)) return base.filter(function (n) { return ['patients', 'intake', 'requests', 'dept'].indexOf(n[0]) < 0; });
+    if (inVisits(u)) return base.filter(function (n) { return ['goals', 'materials', 'reports'].indexOf(n[0]) < 0; });
     return base;
   }
   function navForRoleBase(u) {
@@ -10979,7 +11069,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     const leaveReq = st.leave.filter(function (l) { return l.status === 'requested' && l.to >= today && (S.user(l.userId) || {}).deptId === d.id && L.handlesLeaveOf(st, me(), l.userId); });
     const cover = st.appointments.filter(function (a) { return a.coverNeeded && a.date >= today && apptDeptId(a) === d.id; });
     const away = st.leave.filter(function (l) { return ['approved', 'covered'].indexOf(l.status) >= 0 && l.from <= today && l.to >= today && (S.user(l.userId) || {}).deptId === d.id; });
-    const bits = ['<a href="#/schedule">Today ' + todays.length + ' session' + (todays.length === 1 ? '' : 's') + '</a>'];
+    const bits = ['<a href="#/schedule">Today ' + todays.length + ' ' + (L.countsVisits(d) ? 'visit' : 'session') + (todays.length === 1 ? '' : 's') + '</a>'];
     if (away.length) bits.push(away.length + ' away');
     if (leaveReq.length) bits.push('<a class="bad" href="#/leave">' + leaveReq.length + ' leave request' + (leaveReq.length === 1 ? '' : 's') + '</a>');
     if (cover.length) bits.push('<a class="bad" href="#/leave">' + cover.length + ' need cover</a>');
@@ -11679,7 +11769,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     const t = L.TEMPLATES[ev.template];
     if (!t) return '<div class="empty"><p>Unknown form.</p></div>';
     const edit = ev.status === 'draft' && canEditEval(ev);
-    let html = '<a class="back" href="#/patients/' + p.id + '?tab=evals">‹ ' + esc(nm(p)) + '</a>' +
+    let html = (ev.appointmentId && S.appointment(ev.appointmentId) ? '<a class="back" href="#/session/' + ev.appointmentId + '">‹ Visit</a>' : '<a class="back" href="#/patients/' + p.id + '?tab=evals">‹ ' + esc(nm(p)) + '</a>') +
       '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(ev.deptId)) + '</p><h1>' + esc(t.label) + '</h1><p class="muted">' + esc(nm(p)) + ' · ' + esc(p.caseCode) + (p.dob ? ' · Age ' + L.age(p.dob) : '') +
       ' · ' + esc(L.formatDate(ev.date)) + ' · ' + esc(userName(ev.assessorId)) + ' · ' + (ev.status === 'draft' ? '<span class="badge">Draft</span>' : '<span class="badge badge-good">Completed</span>') + '</p></div>' +
       '<div class="head-actions">' + (ev.status === 'completed' && canEditEval(ev) ? '<button class="btn btn-ghost" data-action="reopen-eval" data-id="' + ev.id + '">Amend</button>' : '') +
@@ -11791,10 +11881,10 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
         (alerts.length ? '<p class="small">' + alerts.map(function (a) { return '<span class="badge badge-warn nocap">' + esc(a.replace(/(\d{4}-\d{2}-\d{2})/, function (d) { return L.formatDate(d, { day: 'numeric', month: 'short', year: 'numeric' }); })) + '</span>'; }).join(' ') + '</p>' : '') +
         ((d.programs || []).length ? '<p class="small"><span class="muted">Programs:</span> ' + d.programs.map(function (x) { return '<span class="chip">' + esc(x) + '</span>'; }).join(' ') + '</p>' : '') +
         (lastMap ? '<h3 class="small-head">Latest map · ' + esc(L.formatDate(lastMap.at, { day: 'numeric', month: 'short' })) + '</h3>' + electrodeTable(lastMap, d) : '') +
-        (fits.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Session</th><th>By</th><th>Notes</th></tr></thead><tbody>' + fits.map(function (f) {
+        (fits.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Fitting</th><th>By</th><th>Notes</th></tr></thead><tbody>' + fits.map(function (f) {
           return '<tr><td class="nowrap">' + esc(L.formatDate(f.at, { day: 'numeric', month: 'short', year: 'numeric' })) + '</td><td>' + esc(L.FITTING_KINDS[f.kind] || f.kind) +
             (f.source === 'bridge' ? ' <span class="badge badge-info" title="Imported from the fitting PC">Fitting PC</span>' : '') + '</td><td>' + esc(userName(f.by)) + '</td><td class="pre small">' + esc(f.notes || '') + '</td></tr>';
-        }).join('') + '</tbody></table></div>' : '<p class="small muted">No fitting sessions recorded.</p>') + '</article>';
+        }).join('') + '</tbody></table></div>' : '<p class="small muted">No fittings recorded.</p>') + '</article>';
     }).join('') : '<p class="muted">No devices recorded.</p>';
     if (edit) html += bridgePanel(p);
     return html;
@@ -11898,7 +11988,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     return sess.devices.map(function (d) { return esc((d.side ? d.side + ': ' : '') + [d.maker, d.model].filter(Boolean).join(' ')) + (d.serial ? ' <span class="muted">#' + esc(d.serial) + '</span>' : ''); }).join(' · ');
   }
   function bridgePanel(p) {
-    let h = '<section class="card bridge"><div class="card-head"><div><h2>Fitting PC</h2><p class="small muted">Sessions saved in Noah or the maker\u2019s fitting software on this PC, through the TJS Device Bridge. Each one is checked here before it is saved.</p></div>';
+    let h = '<section class="card bridge"><div class="card-head"><div><h2>Fitting PC</h2><p class="small muted">Fittings saved in Noah or the maker\u2019s software on this PC reach TJS through the Device Bridge, and are checked before saving.</p></div>';
     if (bridge.state === 'unknown') { setTimeout(refreshBridge, 0); return h + '</div><p class="small muted">Looking for the bridge…</p></section>'; }
     if (bridge.state === 'unpaired' || bridge.state === 'offline' && !bridgeToken()) {
       return h + '</div><form id="bridge-pair" class="inline-form"><label>Pairing code shown by the bridge<input name="code" inputmode="numeric" maxlength="6" pattern="\\d{6}" required></label><button class="btn" type="submit">Pair</button></form>' +
@@ -12300,7 +12390,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     return S.state.registers.find(function (r) { return r.scope === scope && r.period === period && r.start === start && (scope === 'dept' ? r.deptId === who : r.userId === who); });
   }
   function countsTable(c, withMoney) {
-    const cells = [['Sessions booked', c.booked], ['Attended', c.attended], ['Did not attend', c.missed], ['Cancelled', c.cancelled], ['Patients seen', c.patientsSeen], ['New patients', c.newPatients],
+    const cells = [[(inVisits() ? 'Visits' : 'Sessions') + ' booked', c.booked], ['Attended', c.attended], ['Did not attend', c.missed], ['Cancelled', c.cancelled], ['Patients seen', c.patientsSeen], ['New patients', c.newPatients],
       ['Discharged', c.discharged], ['Assessments', c.assessments], ['Hours', c.hours]];
     if (withMoney) cells.push(['Collected', money(c.collected)], ['Insurance', money(c.insurance)], ['Due', money(c.due)]);
     return '<div class="reg-counts">' + cells.map(function (x) { return '<div><span class="kpi-label">' + esc(x[0]) + '</span><strong>' + esc(x[1]) + '</strong></div>'; }).join('') + '</div>';
@@ -12325,7 +12415,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
     const tab = tabsList.some(function (t) { return t[0] === params.tab; }) ? params.tab : tabsList[0][0];
     const reviewers = L.leaveApprovers(S.state, u).map(userName).join(', ') || 'your supervisor';
     let html = '<header class="page-head"><div><p class="eyebrow">' + esc(deptName(u.deptId)) + '</p><h1>Registers</h1><p class="muted">' +
-      (head ? 'Check your team’s registers, then send the department’s monthly register to the director' : 'Daily, weekly and monthly registers, filled in from your sessions. Add remarks and submit them to ' + esc(reviewers) + '.') + '</p></div></header>' +
+      (head ? 'Check your team’s registers, then send the department’s monthly register to the director' : 'Daily, weekly and monthly registers, filled in from your ' + unitWord() + 's. Add remarks and submit them to ' + esc(reviewers) + '.') + '</p></div></header>' +
       tabs('#/registers', tab, tabsList);
     if (tab === 'check') {
       const list = S.state.registers.filter(function (r) { return r.scope === 'person' && r.status === 'submitted' && L.registerReviewers(S.state, r).indexOf(u.id) >= 0; }).sort(function (a, b) { return a.start.localeCompare(b.start); });
@@ -12356,7 +12446,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
       (nextDate <= L.addDays(L.todayISO(), 1) ? '<a class="btn btn-ghost" href="#/registers?tab=' + tab + '&date=' + nextDate + '" aria-label="Next">›</a>' : '') + ' ' + regBadge(reg) + '</div>';
     if (reg && reg.status === 'returned') { const last = (reg.history || []).filter(function (h) { return h.action === 'sent back'; }).slice(-1)[0]; html += '<div class="callout warn"><strong>Sent back by ' + esc(userName(last && last.by)) + '</strong><span>' + esc(last && last.note || '') + '</span></div>'; }
     html += '<section class="card"><h2>' + (scope === 'dept' ? esc(deptName(u.deptId)) + ' – the month' : 'Your ' + esc(PERIODS.find(function (p) { return p[0] === period; })[1].toLowerCase()) + ' register') + '</h2>' +
-      '<p class="small muted">Filled in from sessions, assessments' + (scope === 'dept' ? ' and payments' : '') + ' in TJS' + (locked ? ', as submitted' : '') + '.</p>' + countsTable(shown.counts, scope === 'dept') + '</section>';
+      '<p class="small muted">Filled in from ' + unitWord() + 's, assessments' + (scope === 'dept' ? ' and payments' : '') + ' in TJS' + (locked ? ', as submitted' : '') + '.</p>' + countsTable(shown.counts, scope === 'dept') + '</section>';
     if (scope === 'dept') {
       const team = S.state.users.filter(function (x) { return x.deptId === u.deptId && ['therapist', 'student', 'diagnostician'].indexOf(x.role) >= 0; });
       html += '<section class="card"><h2>Team registers for the month</h2><div class="table-wrap"><table class="tbl"><thead><tr><th>Person</th><th>Monthly register</th></tr></thead><tbody>' + team.map(function (x) {
@@ -12648,7 +12738,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
   }
   function homeTodo(u, todays) {
     const items = [], t = L.todayISO();
-    if (todays.length) items.push({ label: todays.length + ' session' + (todays.length === 1 ? '' : 's') + ' today' + (todays[0] ? ' · next ' + L.formatTime(todays[0].time) + ' ' + pseud(S.patient(todays[0].patientId)) : ''), href: homeHref(t) });
+    if (todays.length) items.push({ label: units(todays.length) + ' today' + (todays[0] ? ' · next ' + L.formatTime(todays[0].time) + ' ' + pseud(S.patient(todays[0].patientId)) : ''), href: homeHref(t) });
     const recent = visibleAppts(S.state.appointments).filter(function (a) { return mineAppt(a) && a.date <= t && a.date >= L.addDays(t, -7) && a.status === 'attended' && !S.logForAppointment(a.id); });
     if (recent.length) items.push({ label: recent.length + ' session note' + (recent.length === 1 ? '' : 's') + ' to write', href: '#/session/' + recent[0].id + '?tab=log', alert: true });
     const seen = {};
@@ -12690,7 +12780,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
           const cls = [d === t ? 'today' : '', away[d] ? 'away' : '', busy[d] ? 'busy' : ''].filter(Boolean).join(' ');
           return '<td class="' + cls + '"><a href="' + homeHref(d) + '" aria-label="' + esc(L.formatDate(d) + (busy[d] ? ', ' + busy[d] + ' booked' : '') + (away[d] ? ', leave' : '')) + '">' + Number(d.slice(8)) + '</a></td>';
         }).join('') + '</tr>';
-      }).join('') + '</tbody></table><p class="mc-key small muted"><span class="mc-dot"></span> ' + (u.role === 'admin' || isDirector() ? 'sessions booked' : 'your sessions or meetings') + ' <span class="mc-away"></span> leave</p></section>';
+      }).join('') + '</tbody></table><p class="mc-key small muted"><span class="mc-dot"></span> ' + (u.role === 'admin' || isDirector() ? 'sessions booked' : 'your ' + unitWord() + 's or meetings') + ' <span class="mc-away"></span> leave</p></section>';
   }
   function teamTodayCard() {
     const u = me();
@@ -12725,7 +12815,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
       html += '<section class="card"><div class="card-head"><h2>Today in the clinic</h2><a class="btn btn-sm btn-ghost" href="' + (u.role === 'admin' ? '#/intake' : '#/overview') + '">' + (u.role === 'admin' ? 'Front desk' : 'Overview') + ' ›</a></div>' +
         '<p>' + all.length + ' session' + (all.length === 1 ? '' : 's') + ' booked · ' + all.filter(function (a) { return a.checkedInAt; }).length + ' checked in</p></section>';
     } else {
-      html += '<section class="card"><div class="card-head"><h2>Today’s sessions</h2><a class="btn btn-sm btn-ghost" href="#/schedule">Timetable ›</a></div>' + (todays.length ? '<ul class="list">' + todays.map(function (a) {
+      html += '<section class="card"><div class="card-head"><h2>Today’s ' + unitWord() + 's</h2><a class="btn btn-sm btn-ghost" href="#/schedule">Timetable ›</a></div>' + (todays.length ? '<ul class="list">' + todays.map(function (a) {
         const p = S.patient(a.patientId);
         return '<li><a class="row" href="#/session/' + a.id + '"><div><strong>' + esc(L.formatTime(a.time)) + '</strong> ' + esc(pseud(p)) + '<div class="muted small">' + esc([deptName(apptDeptId(a)), a.room].filter(Boolean).join(' · ')) + '</div></div>' + statusBadge(a) + '</a></li>';
       }).join('') + '</ul>' : '<p class="muted small">No sessions booked for you today.</p>') + '</section>';
@@ -12897,7 +12987,7 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
       (j.repairs.length ? '<ul class="plain small">' + j.repairs.map(function (r) { const rd = r.data || {}; return '<li><a href="#/eval/' + r.id + '">' + esc([rd.what, rd.ear, rd.sentOn ? 'sent ' + fmtDay(rd.sentOn) : '', rd.backOn ? 'back ' + fmtDay(rd.backOn) : 'not back yet'].filter(Boolean).join(' · ')) + '</a></li>'; }).join('') + '</ul>' : '<p class="muted small">None.</p>') + '</section>';
     return html;
   }
-  function startEval(pid, tpl) {
+  function startEval(pid, tpl, apptId) {
     const p = S.patient(pid), u = me();
     const d = (L.TEMPLATES[tpl] || {}).discipline === 'audiology' ? audDeptFor(p) : S.dept(u.deptId);
     if (!d || u.deptId !== d.id) { toast('Only ' + (d ? d.name : 'the department') + ' can add this.'); return; }
@@ -12909,12 +12999,25 @@ h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spaci
       if (ep && !data.complaint && ep.reason) data.complaint = ep.reason;
       if (hist && !data.referredBy) data.referredBy = 'Online request';
     }
-    const ev = S.upsert('evaluations', { id: L.uid('ev'), patientId: pid, deptId: d.id, template: tpl, date: L.todayISO(), assessorId: u.id, status: 'draft', data: data,
+    const appt = apptId ? S.appointment(apptId) : null;
+    const ev = S.upsert('evaluations', { id: L.uid('ev'), patientId: pid, deptId: d.id, template: tpl, date: appt ? appt.date : L.todayISO(), appointmentId: appt ? appt.id : undefined, assessorId: u.id, status: 'draft', data: data,
       prefilled: Object.keys(data).filter(function (k) { return hist && k in L.prefillFromHistory(tpl, hist.answers); }), prefilledFrom: hist ? hist.id : '', createdAt: new Date().toISOString() });
     S.audit('Started ' + L.TEMPLATES[tpl].label, pid);
     go('#/eval/' + ev.id);
   }
-  Object.assign(ACTIONS, { 'new-eval-tpl': function (el) { startEval(el.dataset.patient, el.dataset.tpl); } });
+  Object.assign(ACTIONS, {
+    'new-eval-tpl': function (el) { startEval(el.dataset.patient, el.dataset.tpl); },
+    'visit-eval': function (el) { const a = S.appointment(el.dataset.appt); if (a) startEval(a.patientId, el.dataset.tpl, a.id); }
+  });
+  SUBMITS['visit-form'] = function (form) {
+    const a = S.appointment(form.dataset.appt);
+    if (!a || !canEditRec('appointments', a)) { toast('Read only.'); return; }
+    const log = Object.assign(S.logForAppointment(a.id) || { appointmentId: a.id, patientId: a.patientId, entries: [] }, {
+      date: a.date, notes: form.querySelector('[name=notes]').value.trim(), homework: form.querySelector('[name=advice]').value.trim() });
+    S.upsert('logs', log);
+    if (a.status === 'scheduled') a.status = 'attended';
+    S.save(); toast('Visit note saved'); render();
+  };
 
   /* Signature pads in forms: drawn on screen, kept as an image in the form. */
   function initSigPads() {
