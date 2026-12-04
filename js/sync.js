@@ -120,6 +120,10 @@
     return g;
   }
 
+  const JOBS = ['hr', 'registers', 'bills'];
+  const DIRECTOR_OWN = ['directorAccess', 'treatsIn', 'hr', 'registers', 'bills'];
+  const DIRECTOR_SETTINGS = ['approvals', 'deputyApproverId', 'clinicSize'];
+
   function visiblePatients(user, s) {
     const g = grantsFor(user, s), out = {};
     const sharing = (s.settings || {}).recordSharing;
@@ -134,13 +138,13 @@
   /* Can this user see the full record? (Some records are shown as "busy" stubs otherwise.) */
   function canRead(user, c, rec, s, vis) {
     // The director oversees everything, clinical notes included (read only).
-    if (L.isOrgLead(user)) return true;
+    if (L.isOrgLead(user) && !L.businessOnly(user)) return true;
     // A person's own menu and tabs: theirs alone.
     if (c === 'prefs') return rec.userId === user.id;
     // Approvals: the director, the Administrator, and whoever asked.
-    if (c === 'approvals') return L.runsAdmin(user) || rec.requestedBy === user.id;
-    // The Administrator runs the clinic around the patients and never opens their records.
-    if (user.role === 'manager') {
+    if (c === 'approvals') return L.runsAdmin(user) || L.canApprove(user, s.settings) || rec.requestedBy === user.id;
+    // The Administrator (and a business director) runs the clinic around the patients and never opens their records.
+    if (user.role === 'manager' || L.businessOnly(user)) {
       switch (c) {
         case 'patients': case 'hr': case 'audit': case 'deletionReceipts': case 'users': case 'departments': case 'services': case 'branches': return true;
         case 'messages': return rec.to === user.id || rec.from === user.id;
@@ -152,9 +156,9 @@
       }
     }
     // Staff files: HR, and the person themselves (HR's private notes are taken out in viewFor).
-    if (c === 'hr') return user.role === 'hr' || rec.userId === user.id;
+    if (c === 'hr') return L.keepsHr(user) || rec.userId === user.id;
     // HR sees everyone's leave and time records (for balances and payroll), and never a patient.
-    if (user.role === 'hr' && (c === 'leave' || c === 'timeclock')) return true;
+    if (L.keepsHr(user) && (c === 'leave' || c === 'timeclock')) return true;
     vis = vis || visiblePatients(user, s);
     if (user.role === 'admin' && LINKED.indexOf(c) >= 0 && FRONT_DESK.indexOf(c) < 0) return false;
     switch (c) {
@@ -174,7 +178,7 @@
       // Time in and out: the person, and whoever answers their leave (their department's supervisor; the director for supervisors).
       case 'timeclock': return rec.userId === user.id || L.handlesLeaveOf(s, user, rec.userId);
       // Online requests and pre-visit answers: the front desk handles them; once registered, everyone caring for the patient reads them.
-      case 'intakes': return user.role === 'admin' || (!!rec.patientId && !!vis[rec.patientId]);
+      case 'intakes': return L.registersPatients(user) || (!!rec.patientId && !!vis[rec.patientId]);
       default: return LINKED.indexOf(c) >= 0 ? !!vis[rec.patientId] : false;
     }
   }
@@ -231,7 +235,7 @@
       else if (Array.isArray(v)) {
         out[c] = [];
         v.forEach(function (rec) {
-          if (canRead(user, c, rec, s, vis)) out[c].push(c === 'patients' && user.role === 'admin' ? frontDeskPatient(rec) : c === 'patients' && user.role === 'manager' ? adminPatient(rec) : c === 'hr' && !L.seesHr(user) ? ownStaffFile(rec) : clone(rec));
+          if (canRead(user, c, rec, s, vis)) out[c].push(c === 'patients' && user.role === 'admin' ? frontDeskPatient(rec) : c === 'patients' && (user.role === 'manager' || L.businessOnly(user)) ? adminPatient(rec) : c === 'hr' && !L.seesHr(user) ? ownStaffFile(rec) : clone(rec));
           else { const st = stub(c, rec, s, pm); if (st) out[c].push(st); }
         });
       } else out[c] = clone(v);
@@ -270,8 +274,8 @@
   function newRecordOk(user, op, s) {
     const v = op.v || {};
     if (op.c === 'patients') return user.role !== 'student' && (user.role !== 'therapist' || !v.assignedTo || v.assignedTo === user.id);
-    if (op.c === 'episodes') return user.role === 'admin' || (!!user.deptId && v.deptId === user.deptId && user.role !== 'student');
-    if (op.c === 'intakes') return user.role === 'admin';
+    if (op.c === 'episodes') return L.registersPatients(user) || (!!user.deptId && v.deptId === user.deptId && user.role !== 'student');
+    if (op.c === 'intakes') return L.registersPatients(user);
     return false;
   }
 
@@ -280,7 +284,7 @@
     const p = find(s, 'patients', pid);
     if (!p) return true;   // already erased: its linked records go with it
     if (p.deletionTest) return L.runsAdmin(user) || L.isOrgLead(user);
-    if (!L.isOrgLead(user)) return false;
+    if (!L.isOrgLead(user) && !(L.runsAdmin(user) && !L.needsApproval(user, s.settings))) return false;
     if ((s.approvals || []).some(function (a) { return a.kind === 'erasure' && a.refId === pid && a.status === 'approved'; })) return true;
     // Without an approval, only the whole record goes at once (never single notes): by a director who runs administration, or by the retention rule.
     if (!wholeRecord) return false;
@@ -291,7 +295,7 @@
   function patientOfRecord(c, rec) { return !rec ? '' : c === 'patients' ? rec.id : rec.patientId || ''; }
 
   /* Approvals: asked for by the Administrator or a department head, answered by the director alone. Never deleted. */
-  function approvalWrite(user, op, old) {
+  function approvalWrite(user, op, old, s) {
     if (op.del) return 'Approvals are kept, not deleted';
     const v = op.v;
     if (!old) {
@@ -301,10 +305,11 @@
       return '';
     }
     const keys = changedKeys(old, v);
-    if (old.status === 'pending' && v.status !== 'pending' && L.isOrgLead(user)) {
+    if (old.status === 'pending' && v.status !== 'pending' && L.canApprove(user, s.settings, old.kind)) {
+      if (old.requestedBy === user.id && !L.isOrgLead(user)) return 'You cannot approve your own request';
       return v.decidedBy === user.id && ['approved', 'declined'].indexOf(v.status) >= 0 && keys.every(function (k) { return ['status', 'decidedBy', 'decidedAt', 'note'].indexOf(k) >= 0; }) ? '' : 'Malformed approval';
     }
-    return 'Only the director approves';
+    return 'Only the director (or their deputy) approves';
   }
 
   /*
@@ -324,16 +329,18 @@
     if (c === 'deletionReceipts') return !old && !op.del && (lead || v.test) ? '' : 'Deletion receipts are kept as they are';
     if (c === 'departments') {
       if (!admin) return old && !op.del && old.pending && !v.pending && changedKeys(old, v).every(function (k) { return k === 'pending' || k === 'active'; }) ? '' : 'The Administrator looks after departments; you approve new ones';
-      if (!old && !op.del && L.needsApproval(user) && !v.pending) return 'A new department waits for the director’s approval';
+      if (!old && !op.del && L.needsApproval(user, s.settings) && !v.pending) return 'A new department waits for the director’s approval';
       if (old && old.pending && !op.del && !v.pending && !lead) return 'The director approves new departments';
       return '';
     }
     if (c === 'branches' || c === 'services') return admin ? '' : 'The Administrator looks after branches and fees';
-    if (c === 'hr') return admin ? '' : 'HR or the Administrator keeps staff files';
+    if (c === 'hr') return L.keepsHr(user) ? '' : 'HR or the Administrator keeps staff files';
     // The deletion test's made-up patient.
     if (c === 'patients' && !old && !op.del && v.deletionTest) return admin ? '' : 'The Administrator runs the deletion test';
+    // A practising director treats patients: the rules everyone in a department follows apply, across every department.
+    if (lead && L.practises(user)) return null;
     // The director refers: a new patient asked for, and referrals with their episodes. Nothing already there is changed.
-    if (lead && !old && !op.del) {
+    if (lead && !L.businessOnly(user) && !old && !op.del) {
       if (c === 'patients') return v.status === 'requested' ? '' : 'The front desk registers patients. As director you can ask for one.';
       if (c === 'referrals' || c === 'episodes') return '';
     }
@@ -341,6 +348,7 @@
     if (c === 'attachments' && (v.patientId || (old && old.patientId))) return lead ? 'As director you oversee this: the clinicians file patients\u2019 documents' : 'The Administrator does not handle patients\u2019 records';
     if (['messages', 'leave', 'timeclock', 'events', 'registers', 'audit', 'prefs', 'attachments'].indexOf(c) >= 0) return null;
     if (!lead) return 'The Administrator does not handle patients\u2019 records';
+    if (L.businessOnly(user)) return 'As business director you do not handle patients\u2019 records';
     if (c === 'appointments') return 'As director you oversee this: the front desk books sessions and checks patients in, and clinicians run them';
     if (c === 'consents') return 'Consent is recorded with the family, by the front desk or the clinician';
     return 'As director you oversee this: the department\u2019s supervisor and staff make changes';
@@ -356,9 +364,12 @@
       if (!op.del && (!op.v || op.v.id !== op.id)) return 'Malformed change';
       // The consent ledger is append-only: entries are added, never changed. Only erasure removes them.
       if (op.c === 'consents' && old && !op.del) return 'Consent records cannot be changed; record a new decision instead';
-      if (op.c === 'approvals') return approvalWrite(user, op, old);
+      if (op.c === 'approvals') return approvalWrite(user, op, old, s);
       if (op.c === 'users') {
         if (op.del && op.id === user.id) return 'You cannot delete your own account';
+        // The deputy approves a new account (only its pending mark changes).
+        if (old && !op.del && !lead && old.pending && !op.v.pending && L.canApprove(user, s.settings, 'staff') &&
+          changedKeys(old, op.v).filter(function (k) { return SECRET.indexOf(k) < 0 && k !== 'hasPassword'; }).every(function (k) { return k === 'pending'; })) return '';
         if (old && !op.del && lead) {
           // Password hashes never reach a browser, so they are not part of the comparison.
           const keys = changedKeys(old, op.v).filter(function (k) { return SECRET.indexOf(k) < 0 && k !== 'hasPassword'; });
@@ -368,12 +379,19 @@
           if (op.id === user.id && keys.every(function (k) { return k === 'alsoAdmin'; })) {
             return op.v.alsoAdmin || (s.users || []).some(function (u) { return u.role === 'manager' && !u.pending; }) ? '' : 'Add an Administrator before you hand over administration';
           }
+          // Their own clinical access and the jobs they do themselves.
+          if (op.id === user.id && keys.every(function (k) { return DIRECTOR_OWN.indexOf(k) >= 0; })) return '';
+        }
+        if (!op.del) {
+          const k2 = changedKeys(old || {}, op.v);
+          if (k2.some(function (k) { return k === 'directorAccess' || k === 'treatsIn'; }) && !(lead && op.id === user.id)) return 'Only the director sets their own clinical access';
+          if (k2.some(function (k) { return JOBS.indexOf(k) >= 0; }) && !admin && !(lead && op.id === user.id)) return 'The Administrator gives extra jobs (HR, registering, billing)';
         }
         // The Administrator (and a director who runs administration) manages everyone; department heads their own clinicians.
         if (lead && !admin) return 'The Administrator looks after accounts; you approve new ones';
         if (old && !L.canManageAccount(user, old)) return 'Only the Administrator or this department’s supervisor can change this account';
         if (!op.del && !L.canManageAccount(user, op.v)) return 'You can add clinicians and students to your own department only';
-        if (!old && !op.del && L.needsApproval(user) && !op.v.pending) return 'A new account waits for the director’s approval';
+        if (!old && !op.del && L.needsApproval(user, s.settings) && !op.v.pending) return 'A new account waits for the director’s approval';
         if (old && old.pending && !op.del && !op.v.pending && !lead) return 'The director approves new accounts';
         if (!op.del && op.v.alsoAdmin && !(old && old.alsoAdmin) && op.id !== user.id) return 'Only the director chooses to run administration';
         return '';
@@ -382,9 +400,13 @@
         const why = officeWrite(user, op, old, s);
         if (why !== null) return why;
       }
-      if (op.c === 'departments') return 'Only the Administrator can change departments';
+      if (op.c === 'departments') {
+        // The deputy approves a new department (it becomes active).
+        if (old && !op.del && old.pending && !op.v.pending && L.canApprove(user, s.settings, 'department') && changedKeys(old, op.v).every(function (k) { return k === 'pending' || k === 'active'; })) return '';
+        return 'Only the Administrator can change departments';
+      }
       if (op.c === 'branches') return 'Only the Administrator can change branches';
-      if (op.c === 'hr') return user.role === 'hr' ? '' : 'Only HR or the Administrator keeps staff files';
+      if (op.c === 'hr') return L.keepsHr(user) ? '' : 'Only HR or the Administrator keeps staff files';
       if (op.c === 'prefs') return (old && old.userId !== user.id) || (!op.del && op.v.userId !== user.id) ? 'Only you change your own menu' : '';
       if (op.c === 'services') {
         const sv = op.v || old || {};
@@ -433,6 +455,8 @@
     }
     if (op.c === 'settings') {
       if (LOCAL_SETTINGS.indexOf(op.k) >= 0) return 'Per-device setting';
+      // Who decides approvals is the director's choice alone.
+      if (DIRECTOR_SETTINGS.indexOf(op.k) >= 0) return lead ? '' : 'Only the director chooses approvals and their deputy';
       if (admin || SHARED_SETTINGS.indexOf(op.k) >= 0) return '';
       // An erasure moves the key set on (the director erases on the Administrator's request).
       if (lead && op.k === 'keysetVersion') return '';

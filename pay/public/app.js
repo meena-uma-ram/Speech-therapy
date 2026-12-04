@@ -12,11 +12,12 @@
   const TABS = { billing: ['week', 'appts', 'patients', 'ins', 'settings'], finance: ['depts', 'money'], dept: ['dept'] };
   // Opened inside TJS: TJS says who is using it (?as=…) and the demo switch is hidden. See canDo in src/practice.js.
   const Q = new URLSearchParams(location.search);
-  const AS = /^(billing|finance|approve|finance\+approve|billing\+finance|finance\+view|oversee|dep_[a-z0-9_]+)$/.test(Q.get('as') || '') ? Q.get('as') : '';
-  const BOTH = ['billing+finance', 'finance+view', 'oversee', 'approve', 'finance+approve'].includes(AS);
+  const AS = /^((billing|finance|approve|finance\+view|oversee)(\+(billing|finance|approve))*|dep_[a-z0-9_]+)$/.test(Q.get('as') || '') ? Q.get('as') : '';
+  const HAS = (x) => AS.split('+').includes(x);
+  const BOTH = AS === 'oversee' || AS === 'finance+view' || (AS.includes('+') || AS === 'approve');
   // Inside TJS the director approves budgets and money requests, and finance (the Administrator) pays what was approved.
-  const APPROVES = !AS || AS === 'approve' || AS === 'finance+approve';
-  const PAYS = !AS || ['finance', 'billing+finance', 'finance+view', 'finance+approve'].includes(AS);
+  const APPROVES = !AS || HAS('approve');
+  const PAYS = !AS || HAS('finance');
   const TWO = () => !!(S && S.tjs);
   if (AS) role = BOTH ? 'billing' : AS;
   const FIN_TABS = TABS.finance;

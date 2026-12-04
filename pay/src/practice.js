@@ -15,6 +15,7 @@
  *   billing+finance  both (a front desk that also does finance; older TJS)
  *   finance+view     finance, and sees billing without changing it (older TJS)
  *   oversee          sees everything, changes nothing (older TJS)
+ *   …+billing        any of the above who also does the billing office's work (a small clinic with no front desk)
  *   dep_…            one department: its budget, its spending and its money requests
  * '' (TJS Pay on its own, with its passcode) may do everything, and approving a request pays it.
  */
@@ -22,14 +23,15 @@ const BILLING = ['settings', 'patients', 'sessions', 'invoices', 'insurance', 'a
 const FINANCE = ['money', 'departments', 'requests', 'payouts', 'expenses', 'partners'];
 const READ = ['state', 'money', 'departments'];
 /** Who may approve budgets and money requests: the director (or TJS Pay on its own). */
-export const canApprove = (as) => !as || as === 'approve' || as === 'finance+approve';
+const parts = (as) => String(as || '').split('+');
+export const canApprove = (as) => !as || parts(as).includes('approve');
 export function canDo(as, route, b = {}, D = {}) {
   if (!as) return '';
   const head = String(route).split('/')[0], sub = String(route).split('/').slice(1);
-  const billing = as === 'billing' || as === 'billing+finance';
-  const finance = as === 'finance' || as === 'billing+finance' || as === 'finance+view' || as === 'finance+approve';
-  const sees = billing || finance || as === 'oversee' || as === 'approve';
-  const viewOnly = () => as === 'approve' ? 'As director you approve budgets and money requests; the front desk and the Administrator do the rest.' : as === 'oversee' ? 'You oversee billing and finance: the front desk does this.' : 'The billing office does this; you see it.';
+  const billing = parts(as).includes('billing');
+  const finance = parts(as).includes('finance');
+  const sees = billing || finance || as === 'oversee' || parts(as).includes('approve');
+  const viewOnly = () => parts(as).includes('approve') ? 'As director you approve budgets and money requests; the front desk and the Administrator do the rest.' : as === 'oversee' ? 'You oversee billing and finance: the front desk does this.' : 'The billing office does this; you see it.';
   if (head === 'state') return '';
   // Approving: the director decides budgets and money requests; finance pays what was approved.
   const decides = (head === 'requests' && ['approve', 'reject'].includes(sub[1])) || (head === 'departments' && ['approve', 'decline'].includes(sub[0]));

@@ -314,6 +314,7 @@
     // Every account needs a password: a supervisor sets a temporary one, and the person chooses their own at first sign-in.
     if (!u.pwHash) { audit('Refused sign-in: no password set', null, u.name); return Promise.reject(new Error('This account has no password yet. Ask a supervisor to set a temporary one.')); }
     if (u.pending) { audit('Refused sign-in: waiting for approval', null, u.name); return Promise.reject(new Error('Your account is waiting for the director\u2019s approval.')); }
+    if (L.accountClosed(state, u)) { audit('Refused sign-in: left the clinic', null, u.name); return Promise.reject(new Error('This account closed on your leaving date.')); }
     return hashPassword(pass, u.pwSalt).then(function (h) {
       if (h.pwHash !== u.pwHash) fail();
       setSession(u.id);
@@ -1049,6 +1050,7 @@
     };
     ev('ev_kavya_pta', 'p_kavya', 'dep_aud', 'aud-pta', 'u_aud', 38, { reliability: 'Fair', method: 'Visual reinforcement (VRA)', transducer: 'Insert earphones', masking: false,
       audiogram: ag([40, 45, 50, 55, 60, 60, 65, 65], [35, 40, 50, 55, 55, 60, 65, 70], [45, 50, 55, 60], [40, 50, 55, 60]),
+      srt: { R: 50, L: 45 }, wrs: { R: 84, L: 88 }, wrsLevel: { R: 85, L: 80 }, mcl: { R: 80, L: 75 }, ucl: { R: 105, L: 100 },
       lossType: { R: 'Sensorineural', L: 'Sensorineural' }, impression: 'Bilateral moderate sensorineural hearing loss, sloping. Candidate for bilateral hearing aids.', plan: 'Earmould impressions today; fit in two weeks; refer to AVT.' });
     ev('ev_kavya_tymp', 'p_kavya', 'dep_aud', 'aud-tymp', 'u_aud', 38, { probe: '1000 Hz', type: { R: 'A', L: 'A' }, ecv: { R: 0.6, L: 0.65 }, pressure: { R: -10, L: 0 }, compliance: { R: 0.5, L: 0.55 }, reflexes: { R: 'Absent', L: 'Absent' }, notes: 'Normal middle ear function.' });
     ev('ev_arjun_pta', 'p_arjun', 'dep_aud', 'aud-pta', 'u_aud', 10, { reliability: 'Good', method: 'Play audiometry', transducer: 'Sound field', masking: false,

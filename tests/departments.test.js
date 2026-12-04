@@ -620,3 +620,23 @@ test('audiogram: masked and no-response points keep their level and do not count
   assert.strictEqual(L.audiogramSummary(ag).R.pta, 67.5);
   assert.deepStrictEqual(L.airBoneGaps(ag).R, [20, null, null, null]);
 });
+
+test('speech audiometry: ratings, PTA agreement, dynamic range and WRS level', () => {
+  assert.strictEqual(L.wrsRating(92), 'Excellent');
+  assert.strictEqual(L.wrsRating(80), 'Good');
+  assert.strictEqual(L.wrsRating(40), 'Very poor');
+  const ag = { R: { air: { 500: 40, 1000: 45, 2000: 50 } }, L: { air: { 500: 20, 1000: 20, 2000: 20 } } };
+  const c = L.speechChecks({ srt: { R: 45, L: 40 }, wrs: { R: 84 }, wrsLevel: { R: 65 }, ucl: { R: 60 }, mcl: { R: 70 } }, ag);
+  assert.strictEqual(c.R.pta3, 45);
+  assert.strictEqual(c.R.dr, 15);
+  assert.strictEqual(c.R.rating, 'Good');
+  assert.ok(c.flags.some((f) => /Left: SRT 40 vs PTA 20/.test(f)));
+  assert.ok(!c.flags.some((f) => /Right: SRT/.test(f)));
+  assert.ok(c.flags.some((f) => /Right: WRS presented 20 dB above SRT/.test(f)));
+  assert.ok(c.flags.some((f) => /Right: MCL is not below UCL/.test(f)));
+  assert.ok(c.flags.some((f) => /Right: dynamic range 15 dB/.test(f)));
+  const m = L.speechChecks({ srt: { R: 90, L: 30 }, srtMask: { R: '', L: '' } });
+  assert.ok(m.flags.some((f) => /Right: .*Masking needed/.test(f)));
+  assert.strictEqual(L.evaluationSummary({ template: 'aud-speech', data: { srt: { R: 45, L: '' }, wrs: { R: 84, L: 96 } } }), 'R: SRT 45, WRS 84% · L: WRS 96%');
+  assert.ok(L.TEMPLATES['aud-pta'].sections.some((s) => s.fields.some((f) => f.k === 'srt')));
+});
