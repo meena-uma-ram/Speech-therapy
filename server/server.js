@@ -260,7 +260,7 @@ function createServer(opts) {
     const m = /(?:^|;\s*)tp_session=([A-Za-z0-9_-]+)/.exec(req.headers.cookie || '');
     if (!m) return null;
     const s = sessions.get(m[1]), now = Date.now();
-    if (!s || now - s.seen > SESSION_IDLE_MS || now - s.created > SESSION_MAX_MS || !userById(s.userId)) { sessions.delete(m[1]); return null; }
+    if (!s || now - s.seen > SESSION_IDLE_MS || now - s.created > SESSION_MAX_MS || !userById(s.userId) || L.accountClosed(db.state, userById(s.userId))) { sessions.delete(m[1]); return null; }
     s.seen = now;
     return { token: m[1], user: userById(s.userId) };
   }
@@ -375,6 +375,7 @@ function createServer(opts) {
       failures.delete(login);
       // A new account signs in once the director has approved it.
       if (u.pending) { log(req, u, 'Sign-in refused: account waiting for approval'); return json(res, 403, { error: 'Your account is waiting for the director\u2019s approval.' }); }
+      if (L.accountClosed(db.state, u)) { log(req, u, 'Sign-in refused: left the clinic'); return json(res, 403, { error: 'This account closed on your leaving date.' }); }
       const token = crypto.randomBytes(32).toString('base64url');
       sessions.set(token, { userId: u.id, created: Date.now(), seen: Date.now() });
       log(req, u, 'Signed in');

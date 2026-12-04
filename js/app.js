@@ -992,14 +992,20 @@
   const PRIORITY = ['Routine', 'Soon', 'Urgent'];
 
   function navAllowed(key, u) {
-    if (!NAV_ROLES[key] || NAV_ROLES[key].indexOf(u.role) < 0) return false;
+    if (!NAV_ROLES[key]) return false;
+    // Extra jobs open their pages: registering (Front desk), HR, approving as deputy; a practising director's clinical pages.
+    const extra = (key === 'intake' && L.registersPatients(u)) || (key === 'hr' && L.seesHr(u)) || (key === 'approvals' && L.canApprove(u, S.state.settings, 'staff')) ||
+      (L.practises(u) && ['schedule', 'goals', 'materials', 'reports'].indexOf(key) >= 0);
+    if (L.businessOnly(u) && ['patients', 'intake', 'requests', 'dept', 'schedule', 'goals', 'materials', 'reports', 'cases', 'diagnostics', 'team', 'registers', 'appointments'].indexOf(key) >= 0) return false;
+    if (extra) return L.modulesOff(S.state.settings, 'nav').indexOf(key) < 0;
+    if (NAV_ROLES[key].indexOf(u.role) < 0) return false;
     // Features the clinic has switched off (Settings → Modules) are off for everyone.
     if (L.modulesOff(S.state.settings, 'nav').indexOf(key) >= 0) return false;
     if (key === 'hr') return L.seesHr(u);
     if (key === 'dept') return seesDeptView(u) || u.role === 'student' || !!u.deptId;
     if (key === 'overview' || key === 'figures' || key === 'requests') return L.isOrgLead(u) || (key === 'requests' && u.role === 'admin');
     if (key === 'people') return L.isOrgLead(u) || L.runsAdmin(u) || L.isDeptHead(u);
-    if (key === 'approvals') return L.isOrgLead(u) || L.runsAdmin(u);
+    if (key === 'approvals') return L.isOrgLead(u) || L.runsAdmin(u) || L.canApprove(u, S.state.settings, 'staff');
     if (key === 'billing') return payConnected() && !!L.payRole(u);
     // Clinicians outside the speech departments work from their department page, not the speech queues.
     if (['diagnostics', 'cases'].indexOf(key) >= 0 && u.role !== 'student' && !L.isOrgLead(u) && u.deptId && !isSpeechDept(S.dept(u.deptId))) return false;
@@ -1676,6 +1682,7 @@
       (sec ? 'Privacy by design for patient data ' + (srv ? 'on your clinic\u2019s server' : 'on this device') + ' · ' + esc(region().name) + ': ' + esc(region().law)
         : 'Your account, your department\u2019s backups, reminders and fees') + '</p></div></header>';
 
+    if (dir || isLead) html += '<section class="card"><div class="card-head"><h2>Clinic structure</h2><a class="btn btn-sm" href="#/structure">Open</a></div>' + structureSummary(L.teamPlan(Object.assign({}, L.teamAnswers(st, dir ? u : (st.users.find(L.isOrgLead) || {})), { existing: { reception: true, office: true, hr: true } }), S.departments())) + '</section>';
     html += myMenuSection();
     if (sec) html += modulesSection();
     if (sec) html += storageSection();
@@ -1737,7 +1744,7 @@
     if (due.length && isLead) {
       html += '<section class="card"><h2>Due for erasure</h2><ul class="list flat">' + due.map(function (p) {
         return '<li><div class="row"><div><strong>' + esc(pseud(p)) + '</strong><div class="muted small">Discharged ' + esc(L.formatDate(p.dischargedAt)) + '</div></div>' +
-          (L.pendingApproval(st, 'erasure', p.id) ? '<span class="badge badge-warn">Waiting for the director</span>' : '<button class="btn btn-sm btn-danger" data-action="erase" data-reason="Retention period ended" data-id="' + p.id + '">' + (L.needsApproval(u) ? 'Ask to erase' : 'Erase') + '</button>') + '</div></li>';
+          (L.pendingApproval(st, 'erasure', p.id) ? '<span class="badge badge-warn">Waiting for the director</span>' : '<button class="btn btn-sm btn-danger" data-action="erase" data-reason="Retention period ended" data-id="' + p.id + '">' + (L.needsApproval(u, S.state.settings) ? 'Ask to erase' : 'Erase') + '</button>') + '</div></li>';
       }).join('') + '</ul></section>';
     }
 
@@ -1747,7 +1754,7 @@
       'Right to erasure: delete the record and all linked notes' + (dir && isLead ? '' : ', once the director approves') + '.</p>' +
       '<div class="filters"><select id="sar-patient" aria-label="Patient">' + vis.map(function (p) { return opt(p.id, pseud(p) + ' – ' + nm(p)); }).join('') + '</select>' +
       (u.role === 'manager' ? '' : '<button class="btn" data-action="copy-record">Copy full record</button>') +
-      (isLead ? '<button class="btn btn-danger" data-action="erase-selected">' + (L.needsApproval(u) ? 'Ask to erase record' : 'Erase record') + '</button>' : '') + '</div></section>';
+      (isLead ? '<button class="btn btn-danger" data-action="erase-selected">' + (L.needsApproval(u, S.state.settings) ? 'Ask to erase record' : 'Erase record') + '</button>' : '') + '</div></section>';
 
     html += servicesSection();
     if (sec) html += '<section class="card"><h2>Departments and people</h2><p class="small">Departments, accounts and passwords are on the <a href="#/people">People</a> page.</p></section>';
@@ -1780,7 +1787,7 @@
         (receipts.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Receipt</th><th>Case</th><th>Erased</th><th>By</th><th>Reason</th><th>Backups</th></tr></thead><tbody>' + receipts.map(function (r) {
           return '<tr><td class="nowrap"><code>' + esc(r.id) + '</code>' + (r.test ? ' <span class="badge">Test</span>' : '') + '</td><td class="nowrap">' + esc(r.caseCode) + '</td><td class="nowrap">' + esc(fmtStamp(r.erasedAt)) + '</td><td>' + esc(r.erasedBy) + '</td><td>' + esc(r.reason) + '</td><td class="small">' + esc(r.keyDestroyed) + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<p class="muted small">No erasures yet.</p>') +
-        (isLead ? '<div class="actions wrap"><button class="btn" data-action="deletion-test">Run deletion test</button>' + (set.autoErase ? '' : '<button class="btn" data-action="run-retention">' + (L.needsApproval(u) ? 'Ask to apply the retention rule' : 'Apply retention rule now') + '</button>') + '</div>' : '') +
+        (isLead ? '<div class="actions wrap"><button class="btn" data-action="deletion-test">Run deletion test</button>' + (set.autoErase ? '' : '<button class="btn" data-action="run-retention">' + (L.needsApproval(u, S.state.settings) ? 'Ask to apply the retention rule' : 'Apply retention rule now') + '</button>') + '</div>' : '') +
         '<div id="deletion-test-out"></div></section>';
     }
 
@@ -1888,7 +1895,7 @@
     },
     'run-retention': function () {
       // The Administrator asks the director to approve each erasure; a director running administration applies the rule.
-      if (L.needsApproval(me())) {
+      if (L.needsApproval(me(), S.state.settings)) {
         const due = S.state.patients.filter(function (p) { return L.isPastRetention(p, S.state.settings.retentionYears) && !p.legalHold && !L.pendingApproval(S.state, 'erasure', p.id); });
         due.forEach(function (p) { askApproval('erasure', p.id, pseud(p), 'Retention period ended (' + S.state.settings.retentionYears + ' years after discharge)'); });
         toast(due.length ? due.length + ' erasure' + (due.length === 1 ? '' : 's') + ' sent to the director for approval' : 'No records have passed the retention period');
@@ -1977,7 +1984,7 @@
     const p = S.patient(pid);
     if (!p) return;
     // The Administrator asks; the director approves, and the approval erases the record.
-    if (L.needsApproval(me())) {
+    if (L.needsApproval(me(), S.state.settings)) {
       if (L.pendingApproval(S.state, 'erasure', pid)) { toast('Already waiting for the director\u2019s approval.'); return; }
       openModal('Ask to erase ' + pseud(p),
         '<p class="small">The director is asked to approve. Once approved, the whole record is erased: assessments, sessions, notes, coursework and files, and the patient\u2019s key, so earlier backups can no longer be read for this patient.</p>' +
@@ -2005,7 +2012,7 @@
     const r = L.requestApproval(S.state, { kind: kind, refId: refId, summary: summary, reason: reason }, me());
     if (r.error) { toast(r.error); return null; }
     S.upsert('approvals', r.approval);
-    S.state.users.filter(L.isOrgLead).forEach(function (d) {
+    S.state.users.filter(function (x) { return L.canApprove(x, S.state.settings, kind) && x.id !== me().id; }).forEach(function (d) {
       S.send(d.id, { kind: 'note', link: '#/approvals', subject: 'For your approval: ' + L.APPROVAL_KINDS[kind].toLowerCase(), body: summary + (reason ? '\n' + reason : '') + '\nAsked by ' + me().name + '.' });
     });
     return r.approval;
@@ -2018,7 +2025,7 @@
   }
   /* The director's answer, and what it does: an account can sign in, a department opens, a record is erased. */
   function decide(a, approve, note) {
-    const r = L.decideApproval(a, approve, note, me());
+    const r = L.decideApproval(a, approve, note, me(), S.state.settings);
     if (r.error) { toast(r.error); return; }
     const x = approvalTarget(a);
     S.upsert('approvals', r.approval);
@@ -2069,36 +2076,179 @@
   });
 
   function viewApprovals() {
-    const u = me(), lead = L.isOrgLead(u);
+    const u = me(), set = S.state.settings, lead = L.isOrgLead(u);
+    const decides = function (a) { return L.canApprove(u, set, a.kind) && (lead || a.requestedBy !== u.id); };
     const all = (S.state.approvals || []).slice().sort(function (a, b) { return (b.requestedAt || '').localeCompare(a.requestedAt || ''); });
     const open = all.filter(function (a) { return a.status === 'pending'; }), done = all.filter(function (a) { return a.status !== 'pending'; }).slice(0, 30);
     const item = function (a) {
       return '<li><div class="row"><div><span class="chip">' + esc(L.APPROVAL_KINDS[a.kind] || a.kind) + '</span> <strong>' + esc(a.summary) + '</strong>' +
         (a.reason ? '<div class="small">' + esc(a.reason) + '</div>' : '') +
-        '<div class="muted small">Asked by ' + esc(userName(a.requestedBy)) + ' · ' + esc(fmtStamp(a.requestedAt)) +
-        (a.status !== 'pending' ? ' · ' + (a.status === 'approved' ? 'Approved' : 'Declined') + ' by ' + esc(userName(a.decidedBy)) + ' · ' + esc(fmtStamp(a.decidedAt)) + (a.note ? ' · ' + esc(a.note) : '') : '') + '</div></div>' +
-        '<div class="head-actions">' + (a.status === 'pending' ? (lead ? '<button class="btn btn-sm btn-primary" data-action="approve" data-id="' + a.id + '">' + (a.kind === 'erasure' ? 'Approve and erase' : 'Approve') + '</button><button class="btn btn-sm btn-ghost" data-action="decline" data-id="' + a.id + '">Decline</button>'
-          : '<span class="badge badge-warn">Waiting for the director</span>') : '<span class="badge ' + (a.status === 'approved' ? 'badge-good' : 'badge-muted') + '">' + (a.status === 'approved' ? 'Approved' : 'Declined') + '</span>') + '</div></div></li>';
+        '<div class="muted small">' + esc(userName(a.requestedBy)) + ' · ' + esc(fmtStamp(a.requestedAt)) +
+        (a.status !== 'pending' ? ' · ' + (a.status === 'approved' ? 'Approved' : 'Declined') + ' by ' + esc(userName(a.decidedBy)) + (a.note ? ' · ' + esc(a.note) : '') : '') + '</div></div>' +
+        '<div class="head-actions">' + (a.status === 'pending' ? (decides(a) ? '<button class="btn btn-sm btn-primary" data-action="approve" data-id="' + a.id + '">' + (a.kind === 'erasure' ? 'Approve and erase' : 'Approve') + '</button><button class="btn btn-sm btn-ghost" data-action="decline" data-id="' + a.id + '">Decline</button>'
+          : '<span class="badge badge-warn">Waiting</span>') : '<span class="badge ' + (a.status === 'approved' ? 'badge-good' : 'badge-muted') + '">' + (a.status === 'approved' ? 'Approved' : 'Declined') + '</span>') + '</div></div></li>';
     };
-    let html = '<header class="page-head"><div><p class="eyebrow">Organisation</p><h1>Approvals</h1><p class="muted">' +
-      (lead ? 'What the Administrator and department heads have asked you to approve: new staff accounts, new departments and erasing a patient\u2019s record.'
-        : 'What you have asked the director to approve. An account signs in, a department opens and a record is erased only once approved.') + '</p></div></header>';
-    html += '<section class="card"><h2>Waiting (' + open.length + ')</h2>' + (open.length ? '<ul class="list flat">' + open.map(item).join('') + '</ul>' : '<p class="muted small">Nothing waiting.</p>') + '</section>';
-    if (payConnected()) html += '<section class="card"><h2>Budgets and money requests</h2><p class="small">' + (lead ? 'Department budgets set by the Administrator, and departments\u2019 money requests, wait for you in <a href="#/billing">Billing &amp; finance</a> (TJS Pay).'
-      : 'Budgets you set and money requests from departments go to the director in TJS Pay; once approved, you send the payment from <a href="#/billing">Finance</a>.') + '</p></section>';
-    html += '<section class="card"><h2>Decided</h2>' + (done.length ? '<ul class="list flat">' + done.map(item).join('') + '</ul>' : '<p class="muted small">Nothing decided yet.</p>') + '</section>';
-    if (lead) html += '<section class="card"><h2>Who runs administration</h2><p class="small">' + (L.runsAdmin(u)
-      ? 'You run administration yourself as well: accounts, departments, settings, finance, security and privacy. Your own changes need no approval.'
-      : 'The Administrator runs administration. You oversee everything and approve; you change nothing yourself.') + '</p>' +
-      '<div class="actions"><button class="btn" data-action="also-admin">' + (L.runsAdmin(u) ? 'Hand administration to the Administrator' : 'Run administration myself as well') + '</button></div></section>';
+    const dep = set.deputyApproverId ? S.user(set.deputyApproverId) : null;
+    let html = '<header class="page-head"><div><h1>Approvals</h1><p class="muted">' + (set.approvals === false ? 'Approvals are off: changes take effect directly.' : 'New staff, new departments, erasures.' + (dep ? ' Deputy: ' + esc(dep.name) + ' (not erasures).' : '')) + '</p></div>' +
+      (lead ? '<div class="head-actions"><a class="btn btn-ghost" href="#/structure">Clinic structure</a></div>' : '') + '</header>';
+    html += '<section class="card"><h2>Waiting (' + open.length + ')</h2>' + (open.length ? '<ul class="list flat">' + open.map(item).join('') + '</ul>' : '<p class="muted small">None.</p>') + '</section>';
+    if (payConnected() && (lead || L.runsAdmin(u))) html += '<section class="card"><p class="small">Budgets and money requests: <a href="#/billing">' + (lead ? 'Billing &amp; finance' : 'Finance') + '</a>.</p></section>';
+    html += '<section class="card"><h2>Decided</h2>' + (done.length ? '<ul class="list flat">' + done.map(item).join('') + '</ul>' : '<p class="muted small">None.</p>') + '</section>';
     return html;
+  }
+  /* ---------- clinic structure: setup's "Your team" step, and Settings → Clinic structure ---------- */
+  const DEPT_CODES = { audiology: 'AUD', ot: 'OT', pt: 'PT', avt: 'AVT', bt: 'BT', sped: 'SPED' };
+  function radios(name, val, options) {
+    return '<div class="choice-row">' + options.map(function (o) {
+      return '<label class="choice"><input type="radio" name="' + name + '" value="' + o[0] + '"' + (val === o[0] ? ' checked' : '') + '><span>' + esc(o[1]) + '</span></label>';
+    }).join('') + '</div>';
+  }
+  function personInputs(key, when) {
+    return '<div class="grid-2 when" data-when="' + when + '"><label>Name<input name="' + key + 'Name" autocomplete="off"></label><label>Email<input type="email" name="' + key + 'Email" autocomplete="off"></label></div>';
+  }
+  function viewStructure() {
+    const u = me(), setup = parseHash().params.setup === '1', st = S.state;
+    const lead = L.isOrgLead(u), admin = L.runsAdmin(u);
+    const a = L.teamAnswers(st, lead ? u : (st.users.find(L.isOrgLead) || {}));
+    const has = function (role) { return st.users.some(function (x) { return x.role === role && !x.pending; }); };
+    const depts = S.departments();
+    const job = function (title, name, val, opts, extra) { return '<fieldset class="q"><legend>' + title + '</legend>' + radios(name, val, opts) + (extra || '') + '</fieldset>'; };
+    const existing = function (role, label) { return has(role) ? '<p class="small muted when" data-when="' + label + '">Already: ' + esc(st.users.filter(function (x) { return x.role === role; }).map(function (x) { return x.name; }).join(', ')) + '</p>' : ''; };
+    if (!lead) {
+      // The Administrator sees the structure, and changes people under People.
+      return '<header class="page-head"><div><h1>Clinic structure</h1></div></header><section class="card">' + structureSummary(L.teamPlan(Object.assign({}, a, { existing: { reception: true, office: true, hr: true } }), depts)) + '</section>';
+    }
+    let h = '<header class="page-head"><div><h1>' + (setup ? 'Your team' : 'Clinic structure') + '</h1><p class="muted">Who does each job. Change it any time as the clinic grows.</p></div>' +
+      (setup ? '' : '<div class="head-actions"><a class="btn btn-ghost" href="#/privacy">Settings</a></div>') + '</header>';
+    h += '<form id="structure-form" class="card structure">';
+    h += '<fieldset class="q"><legend>Do you see patients yourself?</legend>' + radios('sees', a.sees, [['most', 'Yes, most days'], ['some', 'Sometimes'], ['no', 'No, I run the clinic'], ['business', 'No, I am not a clinician']]) +
+      '<label class="when" data-when="sees=most,some">Your department<select name="treatsIn">' + opt('', '—') + depts.map(function (d) { return opt(d.id, d.name, d.id === a.treatsIn); }).join('') + '</select></label>' +
+      '<p class="small muted when" data-when="sees=business">You see reports and approvals, not clinical records.</p></fieldset>';
+    if (setup) {
+      h += '<fieldset class="q"><legend>Departments</legend><div class="choice-row">' + Object.keys(L.DISCIPLINES).filter(function (k) { return k !== 'medical'; }).map(function (k) {
+        const on = depts.some(function (d) { return d.discipline === k; });
+        return '<label class="choice"><input type="checkbox" name="disc" value="' + k + '"' + (on ? ' checked' : '') + '><span>' + esc(L.DISCIPLINES[k].label) + '</span></label>';
+      }).join('') + '</div><p class="small muted">Doctors’ departments: add later under People.</p></fieldset>';
+    }
+    h += '<fieldset class="q"><legend>How many people work here, including you?</legend>' + radios('size', a.size || (setup ? '1-5' : ''), Object.keys(L.CLINIC_SIZES).map(function (k) { return [k, L.CLINIC_SIZES[k]]; })) + '</fieldset>';
+    h += '<h2>Who does these jobs?</h2>';
+    h += job('Reception: registering, booking, check-in', 'reception', a.reception, [['me', 'Me'], ['other', 'Someone else'], ['none', 'Nobody: clinicians do']], has('admin') ? existing('admin', 'reception=other') : personInputs('reception', 'reception=other'));
+    h += job('Billing and payments', 'billing', a.billing, [['me', 'Me'], ['desk', 'Front desk'], ['none', 'Not in TJS']]);
+    h += job('Running the office: accounts, settings, finance', 'office', a.office, [['me', 'Me'], ['other', 'An Administrator']], has('manager') ? existing('manager', 'office=other') : personInputs('office', 'office=other'));
+    h += job('HR: staff files, leave, attendance', 'hr', a.hr, [['me', 'Me'], ['office', 'The Administrator'], ['other', 'An HR person'], ['none', 'Not in TJS']], has('hr') ? existing('hr', 'hr=other') : personInputs('hr', 'hr=other'));
+    h += job('Heading departments', 'heads', a.heads, [['me', 'Me'], ['other', 'A head per department']],
+      '<div class="when" data-when="heads=other">' + depts.map(function (d) {
+        const hd = st.users.filter(function (x) { return x.role === 'supervisor' && x.deptId === d.id; });
+        return hd.length ? '<p class="small">' + esc(d.name) + ': ' + esc(hd.map(function (x) { return x.name; }).join(', ')) + '</p>'
+          : '<div class="grid-3"><span class="small">' + esc(d.name) + '</span><label>Name<input name="head:' + d.id + ':name" autocomplete="off"></label><label>Email<input type="email" name="head:' + d.id + ':email" autocomplete="off"></label></div>';
+      }).join('') + '</div>');
+    h += '<fieldset class="q when" data-when="office=other|heads=other"><legend>Should their changes need your approval?</legend><p class="small muted">New staff, new departments, erasing a record.</p>' +
+      radios('approvals', a.approvals === false ? 'no' : st.settings.approvals === undefined && !setup ? 'yes' : a.approvals ? 'yes' : 'no', [['yes', 'Yes'], ['no', 'No']]) +
+      (setup ? '' : '<label>Deputy approver (not erasures)<select name="deputy">' + opt('', 'None') + st.users.filter(function (x) { return !L.isOrgLead(x) && !x.pending && ['supervisor', 'manager'].indexOf(x.role) >= 0; }).map(function (x) { return opt(x.id, x.name + ' · ' + title(x), x.id === st.settings.deputyApproverId); }).join('') + '</select></label>') + '</fieldset>';
+    if (setup) h += '<fieldset class="q"><legend>Branches</legend>' + radios('branches', 'one', [['one', 'One place'], ['more', 'More than one']]) +
+      '<label class="when" data-when="branches=more">Names, one per line<textarea name="branchNames" rows="3" placeholder="Anna Nagar&#10;Velachery"></textarea></label></fieldset>';
+    if (!admin) h += '<p class="small muted">The Administrator adds people and switches modules. Here you change your own jobs and approvals.</p>';
+    h += '<p class="form-error" id="structure-error" hidden></p><div class="actions">' + (setup ? '<a class="btn btn-ghost" href="#/">Skip</a>' : '') + '<button class="btn btn-primary" type="submit">' + (setup ? 'Finish' : 'Save') + '</button></div></form>';
+    if (structureResult) { h = '<section class="card"><h2>Saved</h2>' + structureSummary(structureResult.plan) + invitesList(structureResult.invites) + '</section>' + h; structureResult = null; }
+    return h;
+  }
+  let structureResult = null;
+  function structureSummary(plan) {
+    if (!plan || plan.error) return '';
+    return '<dl class="summary-dl">' + plan.summary.map(function (x) { return '<div><dt>' + esc(x.who) + '</dt><dd>' + esc(x.what) + '</dd></div>'; }).join('') + '</dl>';
+  }
+  function invitesList(inv) {
+    if (!inv || !inv.length) return '';
+    return '<div class="callout"><strong>Sign-in details (shown once)</strong><ul class="plain small">' + inv.map(function (x) { return '<li>' + esc(x.name) + ': <code>' + esc(x.email) + '</code> · temporary password <code>' + esc(x.pass) + '</code></li>'; }).join('') + '</ul></div>';
+  }
+  /* Show only the follow-up fields that apply to the answers given. */
+  function syncWhen(form) {
+    if (!form) return;
+    const val = function (n) { const c = form.querySelector('[name="' + n + '"]:checked'); return c ? c.value : ''; };
+    form.querySelectorAll('.when').forEach(function (el) {
+      el.hidden = !el.dataset.when.split('|').some(function (cond) { const kv = cond.split('='); return kv[1].split(',').indexOf(val(kv[0])) >= 0; });
+    });
+  }
+  document.addEventListener('change', function (ev) { if (ev.target.form && ev.target.form.id === 'structure-form') syncWhen(ev.target.form); });
+  function readStructure(form) {
+    const val = function (n) { const c = form.querySelector('[name="' + n + '"]:checked'); return c ? c.value : ''; };
+    const txt = function (n) { const el = form.querySelector('[name="' + n + '"]'); return el ? el.value.trim() : ''; };
+    const heads = {};
+    form.querySelectorAll('input[name^="head:"][name$=":name"]').forEach(function (el) { const id = el.name.split(':')[1]; heads[id] = { name: el.value.trim(), email: txt('head:' + id + ':email') }; });
+    const has = function (role) { return S.state.users.some(function (x) { return x.role === role && !x.pending; }); };
+    return { sees: val('sees'), treatsIn: txt('treatsIn'), size: val('size'), reception: val('reception'), billing: val('billing'), office: val('office'), hr: val('hr'), heads: val('heads'),
+      approvals: val('approvals') ? val('approvals') === 'yes' : null, existing: { reception: has('admin'), office: has('manager'), hr: has('hr') },
+      people: { reception: { name: txt('receptionName'), email: txt('receptionEmail') }, office: { name: txt('officeName'), email: txt('officeEmail') }, hr: { name: txt('hrName'), email: txt('hrEmail') }, heads: heads } };
+  }
+  const submitStructure = function (form) {
+    const err = document.getElementById('structure-error');
+    const fail = function (m) { err.textContent = m; err.hidden = false; };
+    const setup = parseHash().params.setup === '1', u = S.user(me().id), admin = L.runsAdmin(u), set = S.state.settings;
+    const ans = readStructure(form);
+    if (!ans.sees || !ans.reception || !ans.billing || !ans.office || !ans.hr || !ans.heads) return fail('Answer each question.');
+    // Departments first (setup), so heads and "your department" can point at them.
+    if (setup) {
+      const want = Array.prototype.map.call(form.querySelectorAll('[name=disc]:checked'), function (x) { return x.value; });
+      S.departments(true).forEach(function (d) { if (d.discipline !== 'medical' && want.indexOf(d.discipline) < 0 && d.active !== false) S.upsert('departments', Object.assign({}, d, { active: false })); });
+      want.forEach(function (k) {
+        const d = S.departments(true).find(function (x) { return x.discipline === k; });
+        if (d) { if (d.active === false) S.upsert('departments', Object.assign({}, d, { active: true })); }
+        else S.upsert('departments', { id: L.uid('dep'), name: L.DISCIPLINES[k].label, code: DEPT_CODES[k] || k.toUpperCase(), discipline: k, specialty: '', active: true });
+      });
+    }
+    const plan = L.teamPlan(ans, S.departments());
+    if (plan.error) return fail(plan.error);
+    if (!admin && plan.accounts.length) return fail('The Administrator adds people. Choose existing people, or ask them.');
+    if (ans.office === 'other' && !ans.existing.office && !plan.accounts.some(function (x) { return x.role === 'manager'; })) return fail('Give a name and email for the Administrator.');
+    // Their own account.
+    const mine = { directorAccess: plan.director.directorAccess, treatsIn: plan.director.treatsIn, registers: plan.director.registers, bills: plan.director.bills, hr: plan.director.hr };
+    if (plan.director.alsoAdmin || ans.existing.office || plan.accounts.some(function (x) { return x.role === 'manager'; })) mine.alsoAdmin = plan.director.alsoAdmin;
+    const invites = [];
+    const after = [];
+    plan.accounts.forEach(function (x) {
+      if (S.state.users.some(function (y) { return (y.email || '').toLowerCase() === x.email.toLowerCase(); })) return;
+      const nu = S.upsert('users', { name: x.name, email: x.email, role: x.role, deptId: x.deptId || '', hr: !!x.hr });
+      const pass = tempPassword();
+      invites.push({ name: nu.name, email: nu.email, pass: pass });
+      after.push(S.setPassword(nu.id, pass, true));
+      S.audit('Created account', null, nu.name);
+    });
+    // An Administrator already there takes on HR.
+    if (plan.director.officeHr && admin) S.state.users.filter(function (y) { return y.role === 'manager'; }).forEach(function (y) { if (!y.hr) S.upsert('users', Object.assign({}, y, { hr: true })); });
+    S.upsert('users', Object.assign({}, u, mine.alsoAdmin === false && !S.state.users.some(function (y) { return y.role === 'manager'; }) ? Object.assign(mine, { alsoAdmin: true }) : mine));
+    set.approvals = plan.settings.approvals;
+    set.clinicSize = plan.settings.clinicSize;
+    const dep = form.querySelector('[name=deputy]');
+    if (dep) set.deputyApproverId = plan.settings.approvals ? dep.value : '';
+    if (admin) {
+      set.modules = Object.assign({}, set.modules || {}, { billing: plan.modules.billing !== false, hr: plan.modules.hr !== false });
+      if (setup && form.querySelector('[name=branches]:checked') && form.querySelector('[name=branches]:checked').value === 'more') {
+        form.querySelector('[name=branchNames]').value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (name) {
+          if (!S.branches().some(function (b) { return b.name.toLowerCase() === name.toLowerCase(); })) S.upsert('branches', { id: L.uid('br'), name: name, code: name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase(), address: '', phone: '', active: true });
+        });
+      }
+    }
+    S.audit('Changed the clinic structure', null, plan.summary.map(function (x) { return x.who + ': ' + x.what; }).join(' · '));
+    S.save();
+    Promise.all(after).then(function () {
+      structureResult = { plan: plan, invites: invites };
+      if (setup) go('#/structure'); else render();
+      toast('Saved');
+    });
+  };
+
+  function structureCard() {
+    const tips = L.structureSuggestions(S.state, me());
+    if (!tips.length) return '';
+    return '<section class="card"><div class="card-head"><h2>Clinic structure</h2><a class="btn btn-sm btn-ghost" href="#/structure">Review \u203a</a></div><ul class="plain small">' + tips.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></section>';
   }
   function approvalsCard() {
     const u = me();
-    if (!(L.isOrgLead(u) || L.runsAdmin(u))) return '';
-    const open = (S.state.approvals || []).filter(function (a) { return a.status === 'pending' && (L.isOrgLead(u) || a.requestedBy === u.id); });
+    const dec = function (a) { return L.canApprove(u, S.state.settings, a.kind) && (L.isOrgLead(u) || a.requestedBy !== u.id); };
+    if (!(L.isOrgLead(u) || L.runsAdmin(u) || L.canApprove(u, S.state.settings, 'staff'))) return '';
+    const open = (S.state.approvals || []).filter(function (a) { return a.status === 'pending' && (dec(a) || a.requestedBy === u.id); });
     if (!open.length) return '';
-    return '<section class="card"><div class="card-head"><h2>' + (L.isOrgLead(u) ? 'Waiting for your approval' : 'Waiting for the director') + ' (' + open.length + ')</h2><a class="btn btn-sm btn-ghost" href="#/approvals">Approvals \u203a</a></div><ul class="list flat">' +
+    return '<section class="card"><div class="card-head"><h2>' + (open.some(dec) ? 'For your approval' : 'Waiting for approval') + ' (' + open.length + ')</h2><a class="btn btn-sm btn-ghost" href="#/approvals">Approvals \u203a</a></div><ul class="list flat">' +
       open.slice(0, 5).map(function (a) { return '<li><span class="chip">' + esc(L.APPROVAL_KINDS[a.kind]) + '</span> ' + esc(a.summary) + '</li>'; }).join('') + '</ul></section>';
   }
 
@@ -2579,6 +2729,21 @@
     return Array.prototype.map.call(r, function (x) { return chars[x % chars.length]; }).join('');
   }
 
+  const JOB_LABELS = { registers: 'Registers patients', bills: 'Bills', hr: 'HR' };
+  function jobChips(x) {
+    return Object.keys(JOB_LABELS).filter(function (k) { return x[k]; }).map(function (k) { return ' <span class="chip">' + JOB_LABELS[k] + '</span>'; }).join('') + (x.id === S.state.settings.deputyApproverId ? ' <span class="chip">Deputy approver</span>' : '');
+  }
+  ACTIONS['user-jobs'] = function (el) {
+    const x = S.user(el.dataset.id);
+    const offer = Object.keys(JOB_LABELS).filter(function (k) { return !(k === 'registers' && (x.role === 'admin' || x.role === 'manager' || x.role === 'hr')) && !(k === 'hr' && x.role === 'hr') && !(k === 'bills' && x.role === 'admin'); });
+    openModal('Jobs – ' + x.name, '<p class="small muted">' + esc(title(x)) + '. Extra jobs on the same account.</p>' + offer.map(function (k) { return '<label class="check"><input type="checkbox" name="' + k + '"' + (x[k] ? ' checked' : '') + '> ' + JOB_LABELS[k] + '</label>'; }).join(''),
+      function (fd) {
+        const v = {};
+        offer.forEach(function (k) { v[k] = !!fd.get(k); });
+        S.upsert('users', Object.assign({}, x, v));
+        S.audit('Changed jobs', null, x.name + ': ' + offer.filter(function (k) { return v[k]; }).map(function (k) { return JOB_LABELS[k]; }).join(', '));
+      });
+  };
   function peopleSection() {
     const st = S.state, u = me();
     let html = '<section class="card"><h2>People &amp; sign-in</h2>';
@@ -2593,9 +2758,10 @@
     html += '<ul class="list flat">' + people.map(function (x) {
       const n = st.patients.filter(function (p) { return p.assignedTo === x.id; }).length + st.episodes.filter(function (e) { return e.assignedTo === x.id && e.status === 'active'; }).length;
       const may = x.id !== u.id && L.canManageAccount(u, x);
-      return '<li><div class="row"><div><strong>' + esc(x.name) + '</strong><div class="muted small">' + esc(title(x)) + ' · ' + esc(x.deptId ? deptName(x.deptId) : x.role === 'supervisor' ? 'Whole organisation' : 'No department') + (multiBranch() ? ' · ' + esc(L.userBranchIds(x).map(branchName).join(' + ') || 'All branches') : '') + (x.year ? ' · ' + esc(x.year) : '') + (x.email ? ' · ' + esc(x.email) : '') + ' · ' + n + ' cases' +
+      return '<li><div class="row"><div><strong>' + esc(x.name) + '</strong><div class="muted small">' + esc(title(x)) + ' · ' + esc(x.deptId ? deptName(x.deptId) : x.role === 'supervisor' ? 'Whole organisation' : 'No department') + (multiBranch() ? ' · ' + esc(L.userBranchIds(x).map(branchName).join(' + ') || 'All branches') : '') + (x.year ? ' · ' + esc(x.year) : '') + (x.email ? ' · ' + esc(x.email) : '') + ' · ' + n + ' cases' + jobChips(x) +
         (x.pending ? ' · <span class="badge badge-warn">Waiting for the director\u2019s approval</span>' : x.mustChange ? ' · <span class="badge badge-warn">Invited</span>' : '') + '</div></div><div class="head-actions">' +
         (lead && (['admin', 'manager', 'hr'].indexOf(x.role) < 0 || multiBranch()) && L.canManageAccount(u, x) ? '<button class="btn btn-sm btn-ghost" data-action="user-dept" data-id="' + x.id + '">' + (multiBranch() ? 'Department & branch' : 'Department') + '</button>' : '') +
+        (lead && x.id !== u.id && !L.isOrgLead(x) && ['student'].indexOf(x.role) < 0 && L.canManageAccount(u, x) ? '<button class="btn btn-sm btn-ghost" data-action="user-jobs" data-id="' + x.id + '">Jobs</button>' : '') +
         (L.seesHr(u) ? '<a class="btn btn-sm btn-ghost" href="#/staff/' + x.id + '">Staff file</a>' : '') +
         (may ? '<button class="btn btn-sm btn-ghost" data-action="reset-pw" data-id="' + x.id + '">Reset password</button>' : '') +
         (may && !n ? '<button class="btn btn-sm btn-ghost" data-action="remove-user" data-id="' + x.id + '">Remove</button>' : '') + '</div></div></li>';
@@ -2608,8 +2774,8 @@
       '<label>Year / group<input name="year" placeholder="Students, e.g. Year 3"></label></div>' +
       (lead ? '<label>Department<select name="dept">' + opt('', 'None / whole organisation') + S.departments().map(function (x) { return opt(x.id, x.name); }).join('') + '</select></label>' : '<input type="hidden" name="dept" value="' + esc(u.deptId) + '">') +
       (multiBranch() ? '<label>Home branch<select name="branch">' + opt('', 'All branches') + S.branches().map(function (b) { return opt(b.id, b.name, b.id === (u.branchId || '')); }).join('') + '</select></label>' : '') +
-      '<div class="actions"><button class="btn" type="submit">' + (L.needsApproval(u) ? 'Create account and ask the director' : 'Create account') + '</button></div>' +
-      (L.needsApproval(u) ? '<p class="small muted">The account can sign in once the director approves it (Approvals).</p>' : '') + '</form></section>';
+      '<div class="actions"><button class="btn" type="submit">' + (L.needsApproval(u, S.state.settings) ? 'Create account and ask the director' : 'Create account') + '</button></div>' +
+      (L.needsApproval(u, S.state.settings) ? '<p class="small muted">The account can sign in once the director approves it (Approvals).</p>' : '') + '</form></section>';
     if (!lead && !L.isDeptHead(u)) html = html.replace(/<form id="user-form"[\s\S]*<\/form>/, '');
     return html;
   }
@@ -2696,7 +2862,7 @@
       const dsel = form.querySelector('[name=dept]');
       const bsel = form.querySelector('[name=branch]');
       const noDept = ['admin', 'hr', 'manager'].indexOf(v('role')) >= 0;
-      const ask = L.needsApproval(me());
+      const ask = L.needsApproval(me(), S.state.settings);
       const x = S.upsert('users', Object.assign({ name: v('name'), email: v('email'), role: v('role'), year: v('year'), deptId: noDept || !dsel ? '' : dsel.value, branchId: bsel ? bsel.value : '' }, ask ? { pending: true } : {}));
       if (ask) askApproval('staff', x.id, x.name + ' · ' + title(x) + (x.deptId ? ' · ' + deptName(x.deptId) : ''), '');
       const pass = tempPassword();
@@ -3573,6 +3739,7 @@
     }
   });
   Object.assign(SUBMITS, {
+    'structure-form': function (form) { submitStructure(form); },
     'setup-form': function (form) {
       const v = function (n) { return form.querySelector('[name=' + n + ']').value; };
       const err = document.getElementById('setup-error');
@@ -3584,7 +3751,7 @@
       S.createFirstSupervisor(v('name').trim(), v('email').trim(), v('p1'), v('clinic').trim())
         .then(function () { S.state.settings.region = v('region'); S.save(); })
         .then(function () { return S.setPassphrase(v('k1')); })
-        .then(function () { S.audit('Turned on encryption'); lastActivity = Date.now(); route = '#/'; render(); toast('Your clinic is ready. Add people under Privacy → People & sign-in.'); }, function (e) { fail(e.message); });
+        .then(function () { S.audit('Turned on encryption'); lastActivity = Date.now(); go('#/structure?setup=1'); }, function (e) { fail(e.message); });
     }
   });
 
@@ -4046,7 +4213,18 @@
     const off = L.modulesOff(S.state.settings, 'nav');
     return [['home', 'Home']].concat(navForRole(u)).filter(function (n) { return off.indexOf(n[0]) < 0 && (n[0] !== 'hr' || L.seesHr(u)); });
   }
+  /* The role's menu plus what the person's extra jobs and the director's clinical access add. */
   function navForRole(u) {
+    const base = navForRoleBase(u), keys = base.map(function (n) { return n[0]; });
+    const add = function (k, label, at) { if (keys.indexOf(k) >= 0) return; keys.push(k); base.splice(at == null ? Math.max(base.length - 2, 0) : at, 0, [k, label]); };
+    if (L.practises(u)) { add('schedule', 'My day', 0); add('goals', 'Goals'); add('materials', 'Materials'); add('reports', 'Family reports'); }
+    if (L.registersPatients(u)) add('intake', 'Front desk', 1);
+    if (L.keepsHr(u) || L.seesHr(u)) add('hr', 'HR');
+    if (L.canApprove(u, S.state.settings, 'staff')) add('approvals', 'Approvals', 1);
+    if (L.businessOnly(u)) return base.filter(function (n) { return ['patients', 'intake', 'requests', 'dept'].indexOf(n[0]) < 0; });
+    return base;
+  }
+  function navForRoleBase(u) {
     if (u.role === 'hr') return [['hr', 'HR'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'My account']];
     if (u.role === 'manager') return [['approvals', 'Approvals'], ['people', 'People'], ['hr', 'HR'], ['billing', 'Finance'], ['leave', 'Leave'], ['inbox', 'Inbox'], ['privacy', 'Security & settings']];
     if (u.role === 'admin') return [['intake', 'Today'], ['requests', 'Online requests'], ['appointments', 'Appointments'], ['billing', 'Billing'], ['patients', 'Patients'], ['inbox', 'Inbox'], ['privacy', 'My account']];
@@ -4600,14 +4778,14 @@
       '<label>Code<input name="code" maxlength="6" value="' + esc(d.code) + '" placeholder="AUD"></label></div>' +
       '<div class="grid-2"><label>Discipline<select name="discipline">' + Object.keys(L.DISCIPLINES).map(function (k) { return opt(k, L.DISCIPLINES[k].label, k === d.discipline); }).join('') + '</select></label>' +
       '<label>Specialty (medical departments)<select name="specialty">' + opt('', '—') + Object.keys(L.SPECIALTIES).map(function (k) { return opt(k, L.SPECIALTIES[k].label, k === d.specialty); }).join('') + '</select></label></div>' +
-      (d.pending || (!el.dataset.id && L.needsApproval(me())) ? '<p class="small muted">A new department opens once the director approves it (Approvals).</p><label>Why the clinic needs it<textarea name="why" rows="2"></textarea></label>'
+      (d.pending || (!el.dataset.id && L.needsApproval(me(), S.state.settings)) ? '<p class="small muted">A new department opens once the director approves it (Approvals).</p><label>Why the clinic needs it<textarea name="why" rows="2"></textarea></label>'
         : '<label class="check"><input type="checkbox" name="active"' + (d.active !== false ? ' checked' : '') + '> Active (can receive referrals)</label>') +
       (S.branches().length > 1 ? '<fieldset class="pick"><legend>Runs at</legend>' + S.branches().map(function (b) { return '<label class="check"><input type="checkbox" name="branchIds" value="' + b.id + '"' + ((d.branchIds || []).indexOf(b.id) >= 0 ? ' checked' : '') + '> ' + esc(b.name) + '</label>'; }).join('') +
         '<p class="small muted">Leave all unticked if it runs at every branch. Referrals offer only these branches.</p></fieldset>' : ''),
       function (fd) {
         const name = fd.get('name').trim();
         if (S.departments(true).some(function (o) { return o.id !== d.id && o.name.toLowerCase() === name.toLowerCase(); })) { toast('There is already a department called ' + name + '.'); return false; }
-        const ask = !el.dataset.id && L.needsApproval(me());
+        const ask = !el.dataset.id && L.needsApproval(me(), S.state.settings);
         const x = S.upsert('departments', Object.assign({}, d, { id: d.id || L.uid('dep'), name: name, code: fd.get('code').trim().toUpperCase(),
           discipline: fd.get('discipline'), specialty: fd.get('discipline') === 'medical' ? fd.get('specialty') : '', active: d.pending || ask ? false : !!fd.get('active'),
           branchIds: S.branches().length > 1 ? fd.getAll('branchIds') : (d.branchIds || []) }, ask ? { pending: true } : {}));
@@ -4918,6 +5096,7 @@
       t.sections.forEach(function (sec) { sec.fields.forEach(function (f) { labels[f.k] = f.label; }); });
       html += '<div class="callout"><strong>Filled in from the pre-visit history</strong><span class="small">' + esc(ev.prefilled.map(function (k) { return labels[k] || k; }).join(', ')) + '. Check each answer with the family. <a href="#/patients/' + p.id + '?tab=previsit">See the answers</a></span></div>';
     }
+    if (ev.template === 'aud-speech' || ev.template === 'aud-pta') html += speechChecksCard(ev, p);
     html += '<form id="eval-form" data-id="' + ev.id + '">' + t.sections.map(function (sec) {
       return '<section class="card tpl-section"><h2>' + esc(sec.title) + '</h2><div class="tpl-grid">' + sec.fields.map(function (fd) {
         const wide = ['textarea', 'table', 'audiogram', 'ears', 'checks', 'signature'].indexOf(fd.type) >= 0;
@@ -4926,6 +5105,24 @@
     }).join('') +
       (edit ? '<div class="actions wrap end"><button class="btn" name="intent" value="draft">Save draft</button><button class="btn btn-primary" name="intent" value="complete">Complete</button></div>' : '') + '</form>';
     return html;
+  }
+  /* Speech audiometry, per ear, checked against the latest PTA. Shown only when there are results. */
+  function speechChecksCard(ev, p) {
+    const d = ev.data || {};
+    let ag = d.audiogram, from = '';
+    if (!ag) {
+      const pta = S.evaluationsFor(p.id).filter(function (x) { return x.template === 'aud-pta' && x.id !== ev.id; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); })[0];
+      if (pta) { ag = (pta.data || {}).audiogram; from = pta.date; }
+    }
+    const c = L.speechChecks(d, ag);
+    const has = L.EARS.some(function (e) { const r = c[e]; return r.srt != null || r.wrs != null || r.mcl != null || r.ucl != null; });
+    if (!has) return '';
+    const v = function (x, unit) { return x == null ? '<span class="muted">—</span>' : esc(x + (unit || '')); };
+    const rows = [['PTA (0.5–2 kHz)', 'pta3', ' dB'], ['SRT', 'srt', ' dB'], ['WRS', 'wrs', '%'], ['WRS rating', 'rating', ''], ['MCL', 'mcl', ' dB'], ['UCL', 'ucl', ' dB'], ['Dynamic range', 'dr', ' dB']];
+    return '<section class="card"><div class="card-head"><h2>Speech results</h2>' + (from ? '<span class="muted small">PTA from ' + esc(fmtDay(from)) + '</span>' : '') + '</div>' +
+      '<div class="table-wrap"><table class="tbl"><thead><tr><th></th><th>Right</th><th>Left</th></tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr><th scope="row">' + r[0] + '</th><td>' + v(c.R[r[1]] === '' ? null : c.R[r[1]], r[2]) + '</td><td>' + v(c.L[r[1]] === '' ? null : c.L[r[1]], r[2]) + '</td></tr>'; }).join('') +
+      '</tbody></table></div>' + (c.flags.length ? '<ul class="flags small">' + c.flags.map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul>' : '') + '</section>';
   }
   function submitEval(form, intent) {
     const ev = S.evaluation(form.dataset.id), t = L.TEMPLATES[ev.template];
@@ -5258,7 +5455,7 @@
     return html.replace(/<button[^>]*data-action="([a-z-]+)"[^>]*>[\s\S]*?<\/button>/g, function (m, act) { return directorMay(act) ? m : ''; });
   }
   // Forms on the director's own pages that they may still use: their leave, reviewing a register, and (running administration) the clinic's settings.
-  const DIRECTOR_FORMS = ['leave-form', 'register-review', 'newpw-form'];
+  const DIRECTOR_FORMS = ['leave-form', 'register-review', 'newpw-form', 'structure-form'];
   const ADMIN_FORMS = ['settings-form', 'modules-form', 'messaging-form', 'mail-form', 'tjs-pay-form', 'pass-form', 'user-form', 'autocover-form'];
   function readOnlyForDirector(root) {
     const admin = L.runsAdmin(me());
@@ -5908,7 +6105,7 @@
   function viewHome(params) {
     const u = me(), t = L.todayISO(), now = new Date();
     const first = (u.name || '').replace(/^(Dr\.?|Mr\.?|Mrs\.?|Ms\.?)\s+/i, '').split(' ')[0];
-    const todays = u.role === 'admin' || u.role === 'manager' || isDirector() ? [] : myApptsOn(t);
+    const todays = u.role === 'admin' || u.role === 'manager' || (isDirector() && !L.practises(u)) ? [] : myApptsOn(t);
     const todo = homeTodo(u, todays);
     const all = visibleAppts(S.appointmentsOn(t)).filter(function (a) { return a.status !== 'cancelled' && !a.busy; });
     let html = '<header class="page-head home-head"><div><h1>' + esc(L.greeting(now.getHours())) + ', ' + esc(first) + '</h1><p class="muted">' + esc(L.formatDate(t, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })) + '</p></div></header>';
@@ -5917,7 +6114,7 @@
         const inner = '<span class="todo-box" aria-hidden="true"></span><span>' + esc(x.label) + '</span>';
         return '<li' + (x.alert ? ' class="alert"' : '') + '>' + (x.action ? '<button class="link todo-link" data-action="' + x.action + '" data-date="' + esc(x.date || '') + '" data-field="out">' + inner + '</button>' : '<a class="todo-link" href="' + x.href + '">' + inner + '</a>') + '</li>';
       }).join('') + '</ul>' : '<p class="muted small">Nothing waiting for you. Enjoy the day.</p>') + '</section>';
-    html += approvalsCard();
+    html += approvalsCard() + structureCard();
     if (u.role === 'hr') html += hrHomeCard();
     else if (u.role === 'manager') {
       const people = S.state.users.filter(function (x) { return !x.pending; }).length;
@@ -6577,6 +6774,7 @@
     else if (section === 'doc') html = viewDoc(r.parts[1]);
     else if (section === 'privacy') html = viewPrivacy();
     else if (section === 'approvals') html = viewApprovals();
+    else if (section === 'structure') html = L.isOrgLead(u) || L.runsAdmin(u) ? viewStructure() : noAccess();
     else if (section === 'inbox') html = viewInbox(r.parts[1]);
     else if (section === 'leave') html = viewLeave();
     else if (section === 'team') html = viewTeam(r.params);
@@ -6590,11 +6788,14 @@
     else if (section === 'materials') html = viewMaterials(r.params);
     else if (section === 'reports') html = viewReports(r.params);
     else html = viewSchedule(r.params);
-    if (L.isOrgLead(u)) html = withoutDeskWork(html);
+    // An overseeing or business director reads; a practising director works like any clinician.
+    const ro = L.isOrgLead(u) && !L.practises(u);
+    if (ro) html = withoutDeskWork(html);
     view.innerHTML = html;
-    if (L.isOrgLead(u)) readOnlyForDirector(view);
+    if (ro) readOnlyForDirector(view);
     const cf = document.getElementById('consent-form');
     if (cf) consentFormState(cf);
+    syncWhen(document.getElementById('structure-form'));
 
     initSigPads();
     const navKey = { staff: L.seesHr(u) ? 'hr' : 'privacy', request: u.role === 'admin' || isDirector() ? 'requests' : 'patients', attendance: 'home', 'family-form': 'requests', register: L.isOrgLead(u) ? 'figures' : 'registers', eval: u.role === 'admin' ? 'patients' : 'patients', session: u.role === 'admin' ? 'appointments' : 'schedule', assessment: 'diagnostics', doc: 'cases', consent: 'patients', 'consent-receipt': 'patients', 'files-to-file': 'inbox' }[section] || section;

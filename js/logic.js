@@ -302,6 +302,18 @@
   function runsAdmin(user) { return !!user && (user.role === 'manager' || (isOrgLead(user) && !!user.alsoAdmin)); }
   /* A director who oversees: sees everything, refers patients and approves, but changes nothing. */
   function oversees(user) { return isOrgLead(user) && !user.alsoAdmin; }
+  /*
+   * The director's clinical access, on their own account: practising (treats patients: reads and writes like a head of
+   * every department), overseeing (reads everything, changes nothing: the default) or business (reports and approvals, no
+   * clinical records).
+   */
+  const DIRECTOR_ACCESS = { practising: 'Practising: sees patients, reads and writes records', overseeing: 'Overseeing: reads every record, changes none', business: 'Business: reports and approvals, no clinical records' };
+  function directorAccess(user) { return isOrgLead(user) ? (DIRECTOR_ACCESS[user.directorAccess] ? user.directorAccess : 'overseeing') : ''; }
+  function practises(user) { return directorAccess(user) === 'practising'; }
+  function businessOnly(user) { return directorAccess(user) === 'business'; }
+  /* Extra jobs on one account. registers: does the front desk's registration; bills: billing in TJS Pay; hr: keeps staff files. */
+  function registersPatients(user) { return !!user && !user.pending && (user.role === 'admin' || (!!user.registers && ['student', 'manager', 'hr'].indexOf(user.role) < 0 && !businessOnly(user))); }
+  function anyRegistrar(state) { return (state.users || []).some(function (u) { return !u.busy && registersPatients(u); }); }
   /* Security and privacy settings (access log, keys, erasure, retention, clinic settings): the Administrator's. */
   function seesSecurity(user) { return runsAdmin(user) || isOrgLead(user); }
 
@@ -344,7 +356,7 @@
    */
   function canSeePatient(user, p, grants, episodes, sharing) {
     if (!user || !p) return false;
-    if (user.role === 'manager') return false;
+    if (user.role === 'manager' || businessOnly(user)) return false;
     if (grants && grants[p.id]) return true;
     if (user.role === 'admin') return true;
     if (isOrgLead(user)) return true;
@@ -400,7 +412,7 @@
 
   /* People a department head can allot an episode to. */
   function deptClinicians(state, deptId) {
-    return (state.users || []).filter(function (u) { return u.deptId === deptId && ['therapist', 'student', 'diagnostician'].indexOf(u.role) >= 0; });
+    return (state.users || []).filter(function (u) { return (u.deptId === deptId && ['therapist', 'student', 'diagnostician'].indexOf(u.role) >= 0) || (practises(u) && u.treatsIn === deptId); });
   }
 
   /*
@@ -472,7 +484,7 @@
   }
 
   /* Only the receiving department's own staff run it; the director oversees but does not answer or allot. */
-  function directorBlocked(by) { return by && isOrgLead(by) ? { error: 'The department\u2019s supervisor does this, not the director.' } : null; }
+  function directorBlocked(by) { return by && isOrgLead(by) && !practises(by) ? { error: 'The department\u2019s supervisor does this, not the director.' } : null; }
 
   function respondToReferral(state, refId, accept, note, by) {
     const ref = (state.referrals || []).find(function (r) { return r.id === refId; });
@@ -489,7 +501,13 @@
     if (accept) {
       // Accepted: the front desk registers the patient for this department, then they join its waiting list.
       if (ep) { ep.status = 'desk'; ep.acceptedBy = by ? by.id : ''; ep.acceptedAt = todayISO(); }
-      out.notes.push({ to: (state.users || []).filter(function (u) { return u.role === 'admin'; }).map(function (u) { return u.id; }), kind: 'referral', patientId: ref.patientId,
+      if (ep && !anyRegistrar(state) && p.status !== 'requested') {
+        // Nobody does the front desk's registration (a small clinic): the patient goes straight onto the waiting list.
+        const r2 = registerEpisode(state, ep, by);
+        if (r2.error) return r2;
+        out.episode = r2.episode || ep;
+        out.notes = out.notes.concat(r2.notes || []);
+      } else out.notes.push({ to: (state.users || []).filter(registersPatients).map(function (u) { return u.id; }), kind: 'referral', patientId: ref.patientId,
         link: '#/intake', subject: 'To register for ' + d.name + ' – ' + (p.caseCode || p.name || ''), body: (ref.origin ? 'From ' + ref.origin.label + '. ' : '') + ref.reason });
     } else if (ep) { ep.status = 'declined'; ep.closedAt = todayISO(); }
     if (ref.fromId) out.notes.push({ to: [ref.fromId], kind: 'referral', patientId: ref.patientId, link: '#/patients/' + ref.patientId,
@@ -520,7 +538,11 @@
   function registerAtDesk(state, epId, by) {
     const ep = (state.episodes || []).find(function (e) { return e.id === epId; });
     if (!ep || ep.status !== 'desk') return { error: 'Nothing to register.' };
-    if (!by || by.role !== 'admin') return { error: 'The front desk registers patients.' };
+    // With nobody doing the front desk's work, the department's own staff register.
+    if (!registersPatients(by) && !(by && !anyRegistrar(state) && ['student', 'manager', 'hr'].indexOf(by.role) < 0 && !businessOnly(by))) return { error: 'The front desk registers patients.' };
+    return registerEpisode(state, ep, by);
+  }
+  function registerEpisode(state, ep, by) {
     const p = (state.patients || []).find(function (x) { return x.id === ep.patientId; });
     if (p && p.status === 'requested') { p.status = 'registered'; p.registeredAt = new Date().toISOString(); p.registeredBy = by.id; }
     const r = admitToDept(state, { patientId: ep.patientId, deptId: ep.deptId, source: ep.source, referralId: ep.referralId, priority: ep.priority, reason: ep.reason, origin: ep.origin, branchId: ep.branchId }, by);
@@ -537,7 +559,7 @@
     if (!ep) return { error: 'Not found.' };
     if (directorBlocked(by)) return directorBlocked(by);
     if (!assignee) return { error: 'Choose who will take the patient.' };
-    if (assignee.deptId !== ep.deptId) return { error: assignee.name + ' is not in this department.' };
+    if (assignee.deptId !== ep.deptId && !(practises(assignee) && assignee.treatsIn === ep.deptId)) return { error: assignee.name + ' is not in this department.' };
     const p = (state.patients || []).find(function (x) { return x.id === ep.patientId; }) || {};
     const c = p.consent || {};
     if (assignee.role === 'student' && !c.students) return { error: 'No consent for student clinicians.' };
@@ -599,10 +621,30 @@
   const ADL = ['Independent', 'Supervision', 'Some help', 'Full help', 'Not assessed'];
   const T = function (k, label, type, more) { return Object.assign({ k: k, label: label, type: type || 'text' }, more || {}); };
 
+  /*
+   * Speech audiometry. The same keys (srt, wrs, wrsLevel, mcl, ucl…) are used on the PTA form's speech section and on the
+   * full speech audiometry form, so speechChecks reads either.
+   */
+  const SPEECH_BASIC = { title: 'Speech audiometry (dB HL)', fields: [T('srt', 'SRT', 'ears', { input: 'number' }), T('wrs', 'WRS (%)', 'ears', { input: 'number' }),
+    T('wrsLevel', 'WRS at (dB HL)', 'ears', { input: 'number' }), T('mcl', 'MCL', 'ears', { input: 'number' }), T('ucl', 'UCL', 'ears', { input: 'number' })] };
+  const SPEECH_SECTIONS = [
+    { title: 'Conditions', fields: [T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Supra-aural headphones', 'Sound field'] }),
+      T('presentation', 'Presentation', 'select', { options: ['Recorded', 'Monitored live voice'] }), T('material', 'Language & material', 'text', { placeholder: 'e.g. Tamil bisyllables; PB word list 2' }),
+      T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] })] },
+    { title: 'Thresholds (dB HL)', fields: [T('sdt', 'SDT / SAT', 'ears', { input: 'number' }), T('srt', 'SRT', 'ears', { input: 'number' }), T('srtMask', 'SRT masking, other ear (dB EM)', 'ears', { input: 'number' })] },
+    { title: 'Word recognition', fields: [T('wrs', 'WRS (%)', 'ears', { input: 'number' }), T('wrsLevel', 'Presented at (dB HL)', 'ears', { input: 'number' }),
+      T('wrsMask', 'WRS masking, other ear (dB EM)', 'ears', { input: 'number' }), T('wrsList', 'List', 'ears')] },
+    { title: 'Comfort & tolerance (dB HL)', fields: [T('mcl', 'MCL', 'ears', { input: 'number' }), T('ucl', 'UCL', 'ears', { input: 'number' })] },
+    { title: 'Speech in noise', fields: [T('sinTest', 'Test', 'select', { options: ['QuickSIN', 'HINT', 'BKB-SIN', 'SPIN', 'Other'] }), T('sin', 'SNR loss (dB) or score (%)', 'ears')] },
+    { title: 'Aided, sound field', fields: [T('aided', 'Aided WRS in quiet (%)', 'ears', { input: 'number' }), T('aidedNoise', 'Aided WRS in noise (%)', 'ears', { input: 'number' })] },
+    { title: 'Result', fields: [T('notes', 'Interpretation', 'textarea', { rows: 3 })] }
+  ];
+
   const TEMPLATES = {
     'aud-pta': { discipline: 'audiology', label: 'Pure-tone audiometry', sections: [
       { title: 'Test conditions', fields: [T('reliability', 'Reliability', 'select', { options: ['Good', 'Fair', 'Poor'] }), T('method', 'Method', 'select', { options: ['Conventional', 'Play audiometry', 'Visual reinforcement (VRA)', 'Sound field'] }), T('transducer', 'Transducer', 'select', { options: ['Insert earphones', 'Supra-aural headphones', 'Sound field'] }), T('masking', 'Masking used', 'check')] },
       { title: 'Audiogram (dB HL)', fields: [T('audiogram', 'Thresholds', 'audiogram')] },
+      SPEECH_BASIC,
       { title: 'Result', fields: [T('lossType', 'Type of loss', 'ears', { options: ['Normal', 'Conductive', 'Sensorineural', 'Mixed', 'Auditory neuropathy', 'Not tested'] }), T('impression', 'Impression', 'textarea', { rows: 3 }), T('plan', 'Plan', 'textarea', { rows: 2 })] }] },
     'aud-tymp': { discipline: 'audiology', label: 'Tympanometry & reflexes', sections: [
       { title: 'Tympanometry (226 Hz unless stated)', fields: [T('probe', 'Probe tone', 'select', { options: ['226 Hz', '1000 Hz'] }), T('type', 'Type', 'ears', { options: ['A', 'As', 'Ad', 'B', 'C'] }), T('ecv', 'Ear canal volume (ml)', 'ears', { input: 'number', step: 0.01 }),
@@ -614,9 +656,7 @@
       { title: 'ABR', fields: [T('stimulus', 'Stimulus', 'select', { options: ['Click', 'Tone burst 500 Hz', 'Tone burst 1 kHz', 'Tone burst 2 kHz', 'Tone burst 4 kHz', 'CE-Chirp'] }), T('state', 'State', 'select', { options: ['Natural sleep', 'Sedated', 'Awake'] }),
         T('threshold', 'Threshold (dB nHL)', 'ears', { input: 'number' }), T('waveV', 'Wave V latency at 80 dB (ms)', 'ears', { input: 'number', step: 0.01 }), T('cm', 'Cochlear microphonic', 'ears', { options: ['Absent', 'Present', 'Not assessed'] }),
         T('interpretation', 'Interpretation', 'textarea', { rows: 3 })] }] },
-    'aud-speech': { discipline: 'audiology', label: 'Speech audiometry', sections: [
-      { title: 'Speech audiometry', fields: [T('material', 'Test material / language', 'text'), T('srt', 'Speech reception threshold (dB HL)', 'ears', { input: 'number' }), T('wrs', 'Word recognition (%)', 'ears', { input: 'number' }),
-        T('wrsLevel', 'Presented at (dB HL)', 'ears', { input: 'number' }), T('aided', 'Aided speech in quiet (%)', 'ears', { input: 'number' }), T('notes', 'Notes', 'textarea', { rows: 2 })] }] },
+    'aud-speech': { discipline: 'audiology', label: 'Speech audiometry', sections: SPEECH_SECTIONS },
     'aud-hae': { discipline: 'audiology', label: 'Hearing aid evaluation', sections: [
       { title: 'Candidacy', fields: [T('candidate', 'Candidate for amplification', 'ears', { options: ['Yes', 'No', 'Trial'] }), T('style', 'Recommended style', 'select', { options: ['BTE', 'RIC / RITE', 'ITE', 'ITC / CIC', 'Bone conduction / BAHA', 'CROS / BiCROS'] }),
         T('coupling', 'Coupling', 'select', { options: ['Custom earmould', 'Open dome', 'Closed dome', 'Power dome', 'Headband / softband'] }), T('features', 'Features needed', 'text', { placeholder: 'e.g. Bluetooth, telecoil, remote microphone' }),
@@ -811,6 +851,51 @@
     return out;
   }
 
+  /* Word recognition rating (Goetzinger): 90–100 excellent, 78–88 good, 66–76 fair, 54–64 poor, below that very poor. */
+  function wrsRating(pct) {
+    if (pct == null) return '';
+    return pct >= 90 ? 'Excellent' : pct >= 78 ? 'Good' : pct >= 66 ? 'Fair' : pct >= 54 ? 'Poor' : 'Very poor';
+  }
+  /* Three-frequency PTA (500, 1k, 2k) for SRT agreement. */
+  function pta3(ag, e) {
+    const x = (ag || {})[e] || {};
+    const v = [500, 1000, 2000].map(function (f) { return (x.nr || {})[f] ? null : num((x.air || {})[f]); });
+    return v.some(function (y) { return y == null; }) ? null : Math.round(v.reduce(function (a, b) { return a + b; }, 0) / 3 * 10) / 10;
+  }
+  /*
+   * Speech audiometry per ear, cross-checked: SRT against the three-frequency PTA (agree within 10 dB), dynamic range
+   * (UCL − SRT), WRS rating, WRS level at least 30 dB above SRT, and masking when the ears differ by 40 dB or more.
+   * ag: the patient's audiogram, if any. Returns { R, L, flags }.
+   */
+  function speechChecks(d, ag) {
+    d = d || {};
+    const g = function (k, e) { return num((d[k] || {})[e]); };
+    const out = { flags: [] };
+    EARS.forEach(function (e) {
+      const side = e === 'R' ? 'Right' : 'Left', o = e === 'R' ? 'L' : 'R';
+      const r = { srt: g('srt', e), wrs: g('wrs', e), wrsLevel: g('wrsLevel', e), mcl: g('mcl', e), ucl: g('ucl', e), pta3: pta3(ag, e) };
+      r.dr = r.srt != null && r.ucl != null ? r.ucl - r.srt : null;
+      r.rating = wrsRating(r.wrs);
+      if (r.srt != null && r.pta3 != null && Math.abs(r.srt - r.pta3) > 10) out.flags.push(side + ': SRT ' + r.srt + ' vs PTA ' + r.pta3 + ' dB HL, differ by more than 10 dB. Recheck reliability.');
+      if (r.srt != null && r.wrsLevel != null && r.wrsLevel - r.srt < 30) out.flags.push(side + ': WRS presented ' + (r.wrsLevel - r.srt) + ' dB above SRT. Under 30 dB may underestimate the score.');
+      if (r.mcl != null && r.ucl != null && r.mcl >= r.ucl) out.flags.push(side + ': MCL is not below UCL.');
+      if (r.dr != null && r.dr < 20) out.flags.push(side + ': dynamic range ' + r.dr + ' dB. Narrow: limit output when fitting.');
+      const oSrt = g('srt', o);
+      if (r.srt != null && oSrt != null && r.srt - oSrt >= 40 && g('srtMask', e) == null && d.srtMask) out.flags.push(side + ': SRT is 40 dB or more worse than the other ear. Masking needed; none recorded.');
+      out[e] = r;
+    });
+    return out;
+  }
+  function speechLine(d) {
+    const c = speechChecks(d);
+    return EARS.map(function (e) {
+      const r = c[e], bits = [];
+      if (r.srt != null) bits.push('SRT ' + r.srt);
+      if (r.wrs != null) bits.push('WRS ' + r.wrs + '%');
+      return bits.length ? e + ': ' + bits.join(', ') : '';
+    }).filter(Boolean).join(' · ');
+  }
+
   /* One line for lists and letters, e.g. "R: Moderate (42 dB HL) · L: Mild (28 dB HL)". */
   function evaluationSummary(ev) {
     const d = ev.data || {};
@@ -818,6 +903,7 @@
       const s = audiogramSummary(d.audiogram);
       return EARS.map(function (e) { return s[e].pta == null ? '' : e + ': ' + s[e].grade + ' (' + s[e].pta + ' dB HL)'; }).filter(Boolean).join(' · ');
     }
+    if (ev.template === 'aud-speech') return speechLine(d);
     if (ev.template === 'ha-handover') { const h = handoverLine(ev); return h ? 'Collected by ' + h : ''; }
     if (ev.template === 'ha-order') return [d.model, d.ears, d.expected ? 'expected ' + d.expected : ''].filter(Boolean).join(' · ');
     if (ev.template === 'aud-history' && d.complaint) return String(d.complaint).split('\n')[0].slice(0, 140);
@@ -1521,7 +1607,8 @@
   function canEditRecord(user, state, c, rec) {
     if (!user) return false;
     const owner = recordDept(state, c, rec);
-    if (isOrgLead(user) || user.role === 'manager') return false;
+    if (user.role === 'manager' || (isOrgLead(user) && !practises(user))) return false;
+    if (practises(user)) return true;
     if (owner === null || owner === '') return true;
     if (user.role === 'admin') return c === 'appointments';
     // Someone not yet put in a department (older single-department clinics) keeps working as before.
@@ -1572,8 +1659,8 @@
   function payRole(user) {
     if (!user) return '';
     if (user.role === 'admin') return 'billing';
-    if (user.role === 'manager') return 'finance';
-    if (isOrgLead(user)) return user.alsoAdmin ? 'finance+approve' : 'approve';
+    if (user.role === 'manager') return user.bills ? 'billing+finance' : 'finance';
+    if (isOrgLead(user)) return (user.alsoAdmin ? 'finance+approve' : 'approve') + (user.bills ? '+billing' : '');
     if (isDeptHead(user)) return user.deptId;
     return '';
   }
@@ -2033,9 +2120,112 @@
     }
     return out;
   }
-  function seesHr(user) { return !!user && (user.role === 'hr' || user.role === 'manager' || isOrgLead(user)); }
-  /* Who keeps staff files: HR and the Administrator (the director reads them). */
-  function keepsHr(user) { return !!user && (user.role === 'hr' || runsAdmin(user)); }
+  function seesHr(user) { return !!user && (user.role === 'hr' || !!user.hr || user.role === 'manager' || isOrgLead(user)); }
+  /* Who keeps staff files: HR (the role, or the HR job on another account) and the Administrator (the director reads them). */
+  function keepsHr(user) { return !!user && (user.role === 'hr' || (!!user.hr && user.role !== 'student' && !user.pending) || runsAdmin(user)); }
+  /*
+   * Leavers: an account closes at the end of the leaving date in the person's staff file. Returns true when closed.
+   */
+  function accountClosed(state, user, today) {
+    const h = user && hrRecordOf(state, user.id);
+    return !!(h && h.endDate && h.endDate < (today || todayISO()));
+  }
+
+  /* ---------- clinic structure: who does which job, from a few questions (setup, and Settings → Clinic structure) ----------
+   * answers: { sees: most|some|no|business, treatsIn, size: '1-5'|'6-15'|'16-40'|'40+',
+   *   reception: me|other|none, billing: me|desk|none, office: me|other, hr: me|office|other|none, heads: me|other,
+   *   approvals: true|false (asked only when someone else runs the office or heads a department),
+   *   people: { reception, office, hr: {name, email}, heads: { deptId: {name, email} } } }
+   * Returns { director, accounts, settings, modules, summary, error }: what to set on the director's own account,
+   * accounts to create, clinic settings and modules switched off, and one plain line per person.
+   */
+  const CLINIC_SIZES = { '1-5': '1–5 people', '6-15': '6–15 people', '16-40': '16–40 people', '40+': 'More than 40' };
+  function teamPlan(a, depts) {
+    a = a || {};
+    const ppl = a.people || {}, accounts = [], modules = {}, summary = [];
+    const who = function (k) { const x = ppl[k] || {}; return { name: String(x.name || '').trim(), email: String(x.email || '').trim() }; };
+    const need = function (k, label) { const x = who(k); return x.name && x.email ? x : { error: 'Give a name and email for ' + label + '.' }; };
+    // Heading the departments yourself means answering referrals and allotting: a director who does that works in the records.
+    if (a.sees === 'business' && a.heads !== 'other') return { error: 'Without clinical records you cannot head the departments. Choose a head per department.' };
+    const access = a.sees === 'business' ? 'business' : a.sees === 'no' && a.heads === 'other' ? 'overseeing' : 'practising';
+    const dir = { directorAccess: access, treatsIn: access === 'practising' ? a.treatsIn || '' : '', alsoAdmin: a.office !== 'other', registers: a.reception === 'me' && access !== 'business',
+      bills: a.billing === 'me', hr: a.hr === 'me' };
+    const jobs = [access === 'practising' && a.sees === 'no' ? 'works in the records, no caseload' : access === 'practising' ? 'sees patients' + (dir.treatsIn ? ' in ' + ((deptOf(depts, dir.treatsIn) || {}).name || '') : '') : access === 'business' ? 'reports and approvals, no clinical records' : 'oversees, reads every record'];
+    if (dir.alsoAdmin) jobs.push('runs the office');
+    if (dir.registers) jobs.push('registers patients');
+    if (dir.bills) jobs.push('bills');
+    if (dir.hr) jobs.push('keeps HR');
+    if (a.heads !== 'other') jobs.push('heads every department');
+    summary.push({ who: 'You', what: 'Director: ' + jobs.join(', ') });
+    const ex = a.existing || {};
+    if (a.reception === 'other' && !ex.reception) {
+      const x = need('reception', 'the front desk'); if (x.error) return x;
+      accounts.push({ key: 'reception', name: x.name, email: x.email, role: 'admin', deptId: '' });
+    }
+    if (a.office === 'other' && !ex.office) {
+      const x = need('office', 'the Administrator'); if (x.error) return x;
+      accounts.push({ key: 'office', name: x.name, email: x.email, role: 'manager', deptId: '', hr: a.hr === 'office' });
+    }
+    if (a.hr === 'other' && !ex.hr) {
+      const x = need('hr', 'HR'); if (x.error) return x;
+      if (accounts.some(function (y) { return y.email.toLowerCase() === x.email.toLowerCase(); })) return { error: 'HR has the same email as someone else here. Choose "Same person as the office" instead.' };
+      accounts.push({ key: 'hr', name: x.name, email: x.email, role: 'hr', deptId: '' });
+    }
+    if (a.hr === 'office' && a.office !== 'other') dir.hr = true;
+    if (a.office === 'other' && ex.office && a.hr === 'office') dir.officeHr = true;
+    if (a.billing === 'desk' && a.reception !== 'other') return { error: 'Billing by the front desk needs a front desk person.' };
+    if (a.billing === 'none') modules.billing = false;
+    if (a.hr === 'none') modules.hr = false;
+    if (a.heads === 'other') {
+      const hs = ppl.heads || {};
+      Object.keys(hs).forEach(function (deptId) {
+        const x = hs[deptId] || {};
+        if (String(x.name || '').trim() && String(x.email || '').trim()) accounts.push({ key: 'head:' + deptId, name: String(x.name).trim(), email: String(x.email).trim(), role: 'supervisor', deptId: deptId });
+      });
+    }
+    const emails = {};
+    for (let i = 0; i < accounts.length; i++) {
+      const e = accounts[i].email.toLowerCase();
+      if (emails[e]) return { error: accounts[i].email + ' is given twice.' };
+      emails[e] = true;
+    }
+    const others = a.office === 'other' || a.heads === 'other';
+    const big = a.size === '16-40' || a.size === '40+';
+    const approvals = others ? (a.approvals == null ? big : !!a.approvals) : false;
+    accounts.forEach(function (x) {
+      const label = x.role === 'admin' ? 'Front desk' + (a.billing === 'desk' ? ' and billing' : '') : x.role === 'manager' ? 'Administrator' + (x.hr ? ' and HR' : '') : x.role === 'hr' ? 'HR' : 'Head of ' + ((deptOf(depts, x.deptId) || {}).name || 'department');
+      summary.push({ who: x.name, what: label });
+    });
+    if (a.reception === 'none') summary.push({ who: 'Clinicians', what: 'register their own patients' });
+    if (modules.billing === false) summary.push({ who: 'Billing', what: 'off' });
+    if (modules.hr === false) summary.push({ who: 'HR', what: 'off' });
+    summary.push({ who: 'Approvals', what: approvals ? 'on: new staff, departments and erasures wait for you' : 'off: changes take effect directly' });
+    return { director: dir, accounts: accounts, settings: { approvals: approvals, clinicSize: CLINIC_SIZES[a.size] ? a.size : '' }, modules: modules, summary: summary };
+  }
+  /* The answers that describe a clinic as it stands, to start Settings → Clinic structure from. */
+  function teamAnswers(state, director) {
+    const users = (state.users || []).filter(function (u) { return !u.busy && !u.pending; }), set = state.settings || {}, mods = set.modules || {};
+    const has = function (f) { return users.some(f); };
+    const acc = directorAccess(director);
+    return { sees: acc === 'business' ? 'business' : acc === 'overseeing' ? 'no' : 'most', treatsIn: director.treatsIn || '', size: set.clinicSize || '',
+      reception: has(function (u) { return u.role === 'admin'; }) ? 'other' : director.registers ? 'me' : 'none',
+      billing: mods.billing === false ? 'none' : director.bills || !has(function (u) { return u.role === 'admin'; }) ? 'me' : 'desk',
+      office: has(function (u) { return u.role === 'manager'; }) && !director.alsoAdmin ? 'other' : 'me',
+      hr: mods.hr === false ? 'none' : has(function (u) { return u.role === 'hr'; }) ? 'other' : has(function (u) { return u.role === 'manager' && u.hr; }) ? 'office' : 'me',
+      heads: has(isDeptHead) ? 'other' : 'me', approvals: set.approvals !== false };
+  }
+
+  /* Changes worth making as the clinic grows: shown to the director, never made without them. */
+  function structureSuggestions(state, director) {
+    const users = (state.users || []).filter(function (u) { return !u.busy && !u.pending; }), set = state.settings || {}, out = [];
+    if (!isOrgLead(director)) return out;
+    if (director.alsoAdmin && users.some(function (u) { return u.role === 'manager'; })) out.push('There is an Administrator now. Hand over running the office?');
+    if (users.length > 15 && set.approvals === false) out.push(users.length + ' people work here. Turn on approvals for new staff and departments?');
+    const branches = (state.branches || []).filter(function (b) { return b.active !== false; });
+    if (branches.length > 1 && !users.some(function (u) { return u.role === 'admin' && u.branchId; })) out.push('Several branches: give each front desk its home branch.');
+    if (users.some(function (u) { return u.role === 'admin'; }) && users.some(function (u) { return u.registers && u.role !== 'admin'; })) out.push('There is a front desk now. Stop others registering patients?');
+    return out;
+  }
 
   /* ---------- approvals: the director signs off what the Administrator (or a department head) asks for ----------
    * staff: a new account (it cannot sign in until approved) · department: a new department (inactive until approved)
@@ -2043,7 +2233,10 @@
    * Budgets and money requests are approved in TJS Pay. A director who also runs administration needs no approval.
    */
   const APPROVAL_KINDS = { staff: 'New staff account', department: 'New department', erasure: 'Erase a patient record' };
-  function needsApproval(by) { return !isOrgLead(by); }
+  /* Approvals can be switched off (small clinics): changes then take effect directly. */
+  function needsApproval(by, settings) { return !(settings && settings.approvals === false) && !isOrgLead(by); }
+  /* The director decides; so does the deputy they name (while they are away, or any time they choose). */
+  function canApprove(user, settings, kind) { return isOrgLead(user) || (kind !== 'erasure' && !!user && !user.pending && !!settings && !!settings.deputyApproverId && settings.deputyApproverId === user.id); }
   function approvalsOf(state, filter) {
     return (state.approvals || []).filter(function (a) {
       return (!filter || !filter.status || a.status === filter.status) && (!filter || !filter.kind || a.kind === filter.kind) && (!filter || !filter.refId || a.refId === filter.refId);
@@ -2059,9 +2252,10 @@
       reason: String(a.reason || '').slice(0, 500), requestedBy: by ? by.id : '', requestedAt: new Date().toISOString(), status: 'pending' } };
   }
   /* The director's answer. Returns { approval } (a changed copy) or { error }. */
-  function decideApproval(appr, approve, note, by) {
+  function decideApproval(appr, approve, note, by, settings) {
     if (!appr) return { error: 'Approval not found.' };
-    if (!isOrgLead(by)) return { error: 'Only the director approves.' };
+    if (!canApprove(by, settings, appr.kind)) return { error: appr.kind === 'erasure' ? 'Only the director approves erasing a record.' : 'Only the director (or their deputy) approves.' };
+    if (appr.requestedBy === by.id && !isOrgLead(by)) return { error: 'You cannot approve your own request.' };
     if (appr.status !== 'pending') return { error: 'This has already been decided.' };
     if (!approve && !String(note || '').trim()) return { error: 'Give a reason for declining.' };
     return { approval: Object.assign({}, appr, { status: approve ? 'approved' : 'declined', decidedBy: by.id, decidedAt: new Date().toISOString(), note: String(note || '').trim().slice(0, 500) }) };
@@ -2143,14 +2337,14 @@
     clientReport: clientReport, PROGRESS_LABELS: PROGRESS_LABELS,
     toMinutes: toMinutes, fromMinutes: fromMinutes, layoutDay: layoutDay, splitByLunch: splitByLunch,
     CONDITIONS: CONDITIONS, conditionFamily: conditionFamily, ageGroup: ageGroup, caseLabel: caseLabel,
-    ROLES: ROLES, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
+    ROLES: ROLES, CLINIC_SIZES: CLINIC_SIZES, teamPlan: teamPlan, teamAnswers: teamAnswers, structureSuggestions: structureSuggestions, DIRECTOR_ACCESS: DIRECTOR_ACCESS, directorAccess: directorAccess, practises: practises, businessOnly: businessOnly, registersPatients: registersPatients, anyRegistrar: anyRegistrar, accountClosed: accountClosed, canApprove: canApprove, registerEpisode: registerEpisode, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
     EPISODE_SOURCE: EPISODE_SOURCE, ORIGINS: ORIGINS, originOf: originOf, requestNewPatient: requestNewPatient, registerAtDesk: registerAtDesk, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
     admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
     canSeeMaterial: canSeeMaterial, canManageAccount: canManageAccount, sameDepartment: sameDepartment,
     TEMPLATES: TEMPLATES, templatesFor: templatesFor, DISCIPLINE_AREAS: DISCIPLINE_AREAS, EARS: EARS, AG_FREQS: AG_FREQS, AG_BONE: AG_BONE,
     hearingGrade: hearingGrade, DEVICE_TYPES: DEVICE_TYPES, MAKERS: MAKERS, FITTING_KINDS: FITTING_KINDS, electrodeCount: electrodeCount,
-    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, deptCodeOf: deptCodeOf, firstDeptOf: firstDeptOf, canSeePatient: canSeePatient, canAllot: canAllot,
+    deviceAlerts: deviceAlerts, matchBridgeSession: matchBridgeSession, audiogramSummary: audiogramSummary, speechChecks: speechChecks, wrsRating: wrsRating, airBoneGaps: airBoneGaps, evaluationSummary: evaluationSummary, initials: initials, caseCode: caseCode, deptCodeOf: deptCodeOf, firstDeptOf: firstDeptOf, canSeePatient: canSeePatient, canAllot: canAllot,
     addYears: addYears, isPastRetention: isPastRetention, DOC_TYPES: DOC_TYPES, DOC_FIELDS: DOC_FIELDS, DOC_STATUS: DOC_STATUS,
     prefillDoc: prefillDoc, caseProgress: caseProgress,
     RESCHEDULED_BY: RESCHEDULED_BY, sessionCounts: sessionCounts, overlaps: overlaps, onLeave: onLeave,

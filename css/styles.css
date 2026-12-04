@@ -1063,3 +1063,12 @@ body.kiosk main { max-width: 760px; margin: 0 auto; }
 .doc-check li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
 td .bad, strong.bad { color: var(--bad, #b3261e); }
 @media (max-width: 760px) { .nav-customise { display: none; } .rb-branch select { max-width: 150px; } }
+.flags { margin: 10px 0 0; padding: 8px 12px 8px 28px; background: var(--warn-soft); color: var(--warn); border-radius: 8px; }
+.flags li + li { margin-top: 4px; }
+.structure .q { border: 0; padding: 0; margin: 0 0 18px; }
+.structure .q legend { font-weight: 600; margin-bottom: 6px; }
+.structure .q > label, .structure .q > .grid-2, .structure .q > .grid-3, .structure .q > div.when { margin-top: 8px; }
+.structure h2 { margin: 8px 0 12px; }
+.structure .grid-3 { align-items: end; }
+/* Pills: one shape, not a pill inside a box. */
+.choice-row .choice, .choice-row .choice:has(input:checked) { border: 0; padding: 0; min-height: 0; background: none; }
