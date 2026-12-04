@@ -135,7 +135,7 @@ main { min-width: 0; padding-block: 28px 40px; padding-left: max(32px, env(safe-
 /* badges & chips */
 .badge {
   display: inline-block; font-size: .72rem; font-weight: 600; padding: 2px 8px; border-radius: 99px;
-  background: var(--bg); color: var(--muted); border: 1px solid var(--border); text-transform: capitalize; vertical-align: middle;
+  background: var(--bg); color: var(--muted); border: 1px solid var(--border); vertical-align: middle;
 }
 .badge-good { background: var(--good-soft); color: var(--good); border-color: transparent; }
 .badge-info { background: var(--info-soft); color: var(--info); border-color: transparent; }
@@ -1072,3 +1072,15 @@ td .bad, strong.bad { color: var(--bad, #b3261e); }
 .structure .grid-3 { align-items: end; }
 /* Pills: one shape, not a pill inside a box. */
 .choice-row .choice, .choice-row .choice:has(input:checked) { border: 0; padding: 0; min-height: 0; background: none; }
+
+.badge::first-letter { text-transform: uppercase; }
+.dept-facts { margin: 4px 0 0; font-size: .92rem; color: var(--muted); }
+.dept-facts a { font-weight: 600; }
+.ears-table { width: 100%; max-width: 640px; border-collapse: collapse; }
+.ears-table th, .ears-table td { padding: 4px 6px; text-align: left; vertical-align: middle; }
+.ears-table thead th { font-size: .78rem; font-weight: 700; }
+.ears-table th.ear-R { color: #c0392b; } .ears-table th.ear-L { color: #1f5fbf; }
+.ears-table tbody th { font-weight: 500; width: 40%; }
+.ears-table td { width: 30%; }
+.ears-table input, .ears-table select { width: 100%; }
+h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spacing: .04em; }

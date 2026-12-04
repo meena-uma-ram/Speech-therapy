@@ -1,6 +1,16 @@
 # Plan: roles that fit small and mid-sized clinics
 
-Status: **proposed**, not built.
+Status: **built (version 2026.12.05)**, except:
+
+- *Later:* renaming the internal role keys (`admin` → `front_desk`, `manager` → `administrator`…). The labels people see are already right; the rename touches every stored record and the server, so it gets its own release with a migration.
+- *Later:* approving the hire in the staff file instead of the account. Today a new account still waits for approval (when approvals are on).
+- *Later:* the *Branch in charge* switch.
+- *Later:* the Supabase migrations.
+
+Built: the Director's clinical access, extra jobs (HR, Registers patients, Bills) under People → Jobs, approvals on or off,
+a deputy approver (staff and departments, never erasures), accounts closing after the leaving date, accepted referrals
+going straight to the waiting list when nobody does the front desk's work, the setup step *Your team*, Settings →
+*Clinic structure*, and suggestions on the director's Home as the clinic grows. The clinic server enforces all of it.
 
 TJS is for small, small-to-mid and mid-sized clinics. The role plan built so far (`ROLES-ADMIN-DIRECTOR-PLAN.md`) is shaped like a hospital: a Director who only oversees, a separate Administrator, a separate HR person, approvals for every account. Most of our clinics are not like that. This plan reshapes the roles around how these clinics really run: **few people, each wearing several hats**.
 
