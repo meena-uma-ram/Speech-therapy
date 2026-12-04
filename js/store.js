@@ -1094,16 +1094,16 @@
     fit('fit_a3', 'dev_arjun_ci', 'p_arjun', 190, 'mapping', 'Custom Sound Pro – C levels +5 CL; good sound quality.', { electrodes: el(0) }, 'bridge');
 
     // Department sessions today and this week.
-    const appt = function (id, pid, date, time, who, deptId, duration, room) {
-      s.appointments.push({ id: id, patientId: pid, date: date, time: time, duration: duration || 45, room: room || '', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: who, deptId: deptId });
+    const appt = function (id, pid, date, time, who, deptId, duration, room, reason) {
+      s.appointments.push({ id: id, patientId: pid, date: date, time: time, duration: duration || 45, room: room || '', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: who, deptId: deptId, reason: reason || undefined });
     };
     appt('a_kavya_avt', 'p_kavya', t, '10:00', 'u_avt', 'dep_avt', 60, 'AVT room');
-    appt('a_arjun_map', 'p_arjun', t, '11:30', 'u_aud', 'dep_aud', 60, 'Booth 1');
+    appt('a_arjun_map', 'p_arjun', t, '11:30', 'u_aud', 'dep_aud', 60, 'Booth 1', 'Implant mapping');
     appt('a_zara_bt', 'p_zara', t, '15:00', 'u_bt', 'dep_bt', 45, 'Room 4');
     appt('a_zara_ot', 'p_zara', L.addDays(t, 1), '10:00', 'u_otstu', 'dep_ot', 45, 'OT gym');
     appt('a_arjun_avt', 'p_arjun', t, '14:00', 'u_avtstu', 'dep_avt', 60, 'AVT room');
-    appt('a_dev_paed', 'p_dev', t, '12:00', 'u_paed', 'dep_paed', 20, 'Clinic 1');
-    appt('a_ananya_ent', 'p_ananya', t, '16:00', 'u_ent', 'dep_ent', 20, 'Clinic 3');
+    appt('a_dev_paed', 'p_dev', t, '12:00', 'u_paed', 'dep_paed', 20, 'Clinic 1', 'Review');
+    appt('a_ananya_ent', 'p_ananya', t, '16:00', 'u_ent', 'dep_ent', 20, 'Clinic 3', 'Hearing test results; grommets?');
     appt('a_noah_paed', 'p_noah', L.addDays(t, 21), '11:00', 'u_paed', 'dep_paed', 20, 'Clinic 1');
     appt('a_suresh_neuro', 'p_suresh', L.addDays(t, 2), '09:30', 'u_neuro', 'dep_neuro', 20, 'Clinic 2');
 
@@ -1346,7 +1346,7 @@
     // Ishaan came through Instagram; he is allotted to the audiologist, who reads his answers before today's first visit.
     const epI = s.episodes.find(function (e) { return e.patientId === 'p_ishaan' && e.deptId === 'dep_aud'; });
     if (epI && epI.status === 'waiting') L.allotEpisode(s, epI.id, U('u_aud'), U('u_audhead'));
-    s.appointments.push({ id: 'a_ishaan_aud', patientId: 'p_ishaan', date: t, time: '14:00', duration: 60, room: 'Audiology booth', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: 'u_aud', deptId: 'dep_aud' });
+    s.appointments.push({ id: 'a_ishaan_aud', patientId: 'p_ishaan', date: t, time: '14:00', duration: 60, room: 'Audiology booth', goalIds: [], extraMaterialIds: [], status: 'scheduled', notes: '', reschedules: [], observers: [], clinicianId: 'u_aud', deptId: 'dep_aud', reason: 'First visit: hearing test' });
 
     // Symptom diaries: what the family noticed between visits.
     const dia = function (id, pid, kind, daysAgo, time, what, severity, lasted, doing, via, by, extra) {

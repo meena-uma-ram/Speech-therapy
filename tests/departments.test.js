@@ -640,3 +640,15 @@ test('speech audiometry: ratings, PTA agreement, dynamic range and WRS level', (
   assert.strictEqual(L.evaluationSummary({ template: 'aud-speech', data: { srt: { R: 45, L: '' }, wrs: { R: 84, L: 96 } } }), 'R: SRT 45, WRS 84% · L: WRS 96%');
   assert.ok(L.TEMPLATES['aud-pta'].sections.some((s) => s.fields.some((f) => f.k === 'srt')));
 });
+
+test('audiology and doctors work in visits; therapy in sessions', function () {
+  const depts = [{ id: 'a', discipline: 'audiology' }, { id: 'm', discipline: 'medical' }, { id: 's', discipline: 'slp' }, { id: 'o', discipline: 'ot' }];
+  assert.equal(L.countsVisits(depts[0]), true);
+  assert.equal(L.countsVisits(depts[1]), true);
+  assert.equal(L.countsVisits(depts[2]), false);
+  assert.equal(L.countsVisits(null), false);
+  assert.equal(L.worksInVisits({ deptId: 'a' }, depts), true);
+  assert.equal(L.worksInVisits({ deptId: 'o' }, depts), false);
+  assert.equal(L.worksInVisits({ treatsIn: 'm' }, depts), true, 'a practising director treating in a medical department');
+  assert.equal(L.worksInVisits({}, depts), false);
+});

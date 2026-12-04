@@ -276,6 +276,14 @@
 
   function deptOf(departments, id) { return (departments || []).find(function (d) { return d.id === id; }) || null; }
 
+  /*
+   * Audiology and doctors work in visits (a hearing test, a fitting, a consultation), not therapy sessions: no session
+   * goals, trials or cueing, no materials, no session journal.
+   */
+  const VISIT_DISCIPLINES = ['audiology', 'medical'];
+  function countsVisits(dept) { return !!dept && VISIT_DISCIPLINES.indexOf(dept.discipline) >= 0; }
+  function worksInVisits(user, departments) { const id = user && (user.deptId || user.treatsIn); return !!id && countsVisits(deptOf(departments, id)); }
+
   /* "Audiologist", "Head of physiotherapy", "Paediatrician", "Front desk"… */
   function jobTitle(user, departments) {
     if (!user) return '';
@@ -2337,7 +2345,7 @@
     clientReport: clientReport, PROGRESS_LABELS: PROGRESS_LABELS,
     toMinutes: toMinutes, fromMinutes: fromMinutes, layoutDay: layoutDay, splitByLunch: splitByLunch,
     CONDITIONS: CONDITIONS, conditionFamily: conditionFamily, ageGroup: ageGroup, caseLabel: caseLabel,
-    ROLES: ROLES, CLINIC_SIZES: CLINIC_SIZES, teamPlan: teamPlan, teamAnswers: teamAnswers, structureSuggestions: structureSuggestions, DIRECTOR_ACCESS: DIRECTOR_ACCESS, directorAccess: directorAccess, practises: practises, businessOnly: businessOnly, registersPatients: registersPatients, anyRegistrar: anyRegistrar, accountClosed: accountClosed, canApprove: canApprove, registerEpisode: registerEpisode, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
+    ROLES: ROLES, VISIT_DISCIPLINES: VISIT_DISCIPLINES, countsVisits: countsVisits, worksInVisits: worksInVisits, CLINIC_SIZES: CLINIC_SIZES, teamPlan: teamPlan, teamAnswers: teamAnswers, structureSuggestions: structureSuggestions, DIRECTOR_ACCESS: DIRECTOR_ACCESS, directorAccess: directorAccess, practises: practises, businessOnly: businessOnly, registersPatients: registersPatients, anyRegistrar: anyRegistrar, accountClosed: accountClosed, canApprove: canApprove, registerEpisode: registerEpisode, DISCIPLINES: DISCIPLINES, SPECIALTIES: SPECIALTIES, DEFAULT_DEPARTMENTS: DEFAULT_DEPARTMENTS, EPISODE_STATUS: EPISODE_STATUS,
     EPISODE_SOURCE: EPISODE_SOURCE, ORIGINS: ORIGINS, originOf: originOf, requestNewPatient: requestNewPatient, registerAtDesk: registerAtDesk, CLINICAL_PATIENT_FIELDS: CLINICAL_PATIENT_FIELDS, deptOf: deptOf, jobTitle: jobTitle, isOrgLead: isOrgLead,
     isDeptHead: isDeptHead, legacyEpisodes: legacyEpisodes, openEpisodeIn: openEpisodeIn, headsOf: headsOf, deptClinicians: deptClinicians,
     admitToDept: admitToDept, referToDept: referToDept, respondToReferral: respondToReferral, allotEpisode: allotEpisode, closeEpisode: closeEpisode, mirrorSpeech: mirrorSpeech, leaveApprovers: leaveApprovers, handlesLeaveOf: handlesLeaveOf,
