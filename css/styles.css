@@ -1084,3 +1084,9 @@ td .bad, strong.bad { color: var(--bad, #b3261e); }
 .ears-table td { width: 30%; }
 .ears-table input, .ears-table select { width: 100%; }
 h1 .code { font-size: .5em; font-family: inherit; font-weight: 600; letter-spacing: .04em; }
+/* Phones: every tab in view. Tabs wrap into rows of pills instead of a strip that hides most of them sideways. */
+@media (max-width: 700px) {
+  .tabs { flex-wrap: wrap; overflow: visible; gap: 6px; border-bottom: 0; padding-bottom: 4px; }
+  .tab { padding: 7px 12px; border: 1px solid var(--border); border-radius: 99px; background: var(--surface); font-size: .88rem; }
+  .tab.active { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+}
