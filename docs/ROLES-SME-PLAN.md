@@ -68,9 +68,60 @@ A clinic setting, chosen when the clinic is set up:
 - **Overseeing director** (default for mid): reads everything, changes nothing (today's behaviour).
 - **Business director**: reports and approvals only, **no clinical records**. For an owner who is not a clinician.
 
-## 3. Clinic size presets
+## 3. How a clinic chooses: setup questions
 
-At setup the first person chooses the clinic's size. This sets defaults. Everything can be changed later in Settings.
+The person setting up is never asked "small or mid". People don't think in those labels, and staff numbers alone mislead: a 12-person clinic may or may not have a receptionist. They are asked **who does each job**, and TJS works out the rest.
+
+Today's setup screen (clinic, country, your name, email, password, passphrase) stays as step 1. Step 2, **Your team**, is new. It is one screen and can be skipped: *Set up later* keeps the small-clinic defaults.
+
+### Step 2: Your team
+
+**1. Do you see patients yourself?**
+- Yes, most days → *Practising director*, and they also get a Clinician role in the department chosen next
+- Sometimes → *Practising director*
+- No, I run the clinic → *Overseeing director*
+- No, and I'm not a clinician → *Business director* (no clinical records)
+
+**2. Which departments do you have?** Tick from the list (speech therapy, audiology, OT…). If they see patients: *which one is yours?*
+
+**3. How many people work here, including you?** 1–5 · 6–15 · 16–40 · more than 40. This only sets the default for approvals and which modules are on.
+
+**4. Who does these jobs?** For each job, one of three answers:
+
+| Job | Me | Someone else | Nobody / not needed |
+|---|---|---|---|
+| Reception: registering, booking, check-in | Director gets *Registers patients* | A Front desk account (name, email) | Clinicians get *Registers patients* |
+| Billing and payments | Director gets *Bills* | That person gets *Bills*, or Front desk does it | Billing module off |
+| Running the office: accounts, settings, finance | Director + Administrator | An Administrator account | (not offered: someone must) |
+| HR: staff files, leave, attendance | Director keeps HR | An HR account, or *the same person as the office* (Administrator + HR) | HR module off |
+| Heading departments | Director heads them | A head per department (name, email) | Director heads them |
+
+Typing a name and email creates the account straight away, with a one-time sign-in link or temporary password. People can also be added later.
+
+**5. Branches:** One place · More than one (names). With one, branches stay hidden.
+
+**6. Approvals.** Asked only when *someone else* runs the office or heads a department: *Should their changes (new staff, departments, budgets, money requests) need your approval?* The default is **yes** for 16 or more people and **no** below that.
+
+### The summary
+
+Before finishing, TJS shows the result in plain words, for example:
+
+> **Priya Nair**: Director, speech therapist, heads Speech therapy, runs the office.
+> **Rina Desai**: Front desk and billing.
+> No HR module. One branch. No approvals.
+
+### Later, as the clinic grows
+
+- The same questions are available any time under **Settings → Clinic structure**. Changing an answer changes the roles and switches, and the summary shows what will change before it is saved.
+- TJS suggests a change at natural moments, and never makes one without asking:
+  - **The first Administrator account is added:** *Hand over running the office?*
+  - **More than 15 active staff:** *Turn on approvals?*
+  - **A second branch is added:** *Put someone in charge of it?*
+  - **A Front desk account is added:** *Stop clinicians registering patients?*
+
+## 4. Defaults by clinic size
+
+The setup answers above decide the defaults. This table shows what they typically come to. Everything can be changed later in Settings.
 
 | | Small | Small to mid | Mid |
 |---|---|---|---|
@@ -81,14 +132,14 @@ At setup the first person chooses the clinic's size. This sets defaults. Everyth
 | Branches | Hidden | Shown when a second branch is added | Shown |
 | Registers patients | Director and clinicians too | Front desk (others if no front desk) | Front desk |
 
-## 4. Approvals, reshaped
+## 5. Approvals, reshaped
 
 - **Approve the hire, not the login.** HR (or whoever keeps staff files) records a joiner; in clinics with approvals on, the Director approves that. The account is created from the staff file and can sign in from the start date.
 - **Leavers close themselves.** The account is closed automatically at the end of the leaving date in the staff file. This moves up from *Later*: it matters for security at every size.
 - **Deputy approver** while the Director is on leave, so nothing waits.
 - **Approving and paying in one step** stays allowed for a Director who is also the Administrator. It is marked in the access log and in TJS Pay as *approved and paid by the same person*.
 
-## 5. Fixes to what is built
+## 6. Fixes to what is built
 
 - **Rename internal role keys** to match what people are called: `admin` → `front_desk`, `manager` → `administrator`, `supervisor` without a department → `director`, `supervisor` with one → `dept_head`, `therapist` and `diagnostician` → `clinician` (the department's discipline already gives the title). A one-time migration converts existing clinics and clinic-server data, and TJS Pay keeps understanding the old names.
 - **Who edits staff files**: HR, and the Administrator when there is no HR person. The Director reads. Fix the branches plan to say so (it says the Director edits).
@@ -96,7 +147,7 @@ At setup the first person chooses the clinic's size. This sets defaults. Everyth
 - **Front desk alerts**: a separate non-clinical alerts field (access needs, interpreter, who may collect a child) that the front desk sees. Clinical alerts stay hidden from them.
 - **Supabase migrations** get the same roles, combinations and approvals before the hosted backend is used.
 
-## 6. Not needed for these clinics
+## 7. Not needed for these clinics
 
 | Left out | Why |
 |---|---|
@@ -111,7 +162,7 @@ At setup the first person chooses the clinic's size. This sets defaults. Everyth
 
 1. Role keys renamed, with migration (no visible change).
 2. Several roles per person, the four switches, Director's clinical access setting.
-3. Clinic size presets at setup.
+3. Setup step "Your team", Settings → Clinic structure, and the growth suggestions.
 4. Approvals reshaped: hire approval, automatic leavers, deputy approver.
 5. Smaller fixes (staff files, leave balances, front desk alerts).
 6. Supabase migrations brought in line.
